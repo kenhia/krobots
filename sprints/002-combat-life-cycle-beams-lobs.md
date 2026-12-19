@@ -648,3 +648,8 @@ with its brief beside it. It confirms C1 and C3 to C6, finds one blocker
 | **D3** | `a_lob_range_limit_reached_by_rounding_is_the_limit`, now with an aim 0.5e-9 m past each limit, where the raw and canonical distances give different impacts | planted: scatter fed the raw distance |
 | | `every_piece_of_combat_state_is_in_the_hash` changes `launch_distance` alone | planted: `launch_distance` not hashed |
 | **D4** | status sentence in the ruleset, the reference configuration and the roadmap replaced with the wording Astra proposed in the review | — |
+
+Astra's focused confirmation of D1 to D4
+([sprint-002-cp5-astra.md](planning/reference-config/reviews/sprint-002-cp5-astra.md))
+came back clear: "SPRINT 002: CLEAR TO SHIP", with no new defects. The
+overseer cleared the ship on proposal 5554.
