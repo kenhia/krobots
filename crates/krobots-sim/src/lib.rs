@@ -19,6 +19,7 @@ pub mod geom;
 pub mod movement;
 pub mod reference;
 pub mod roster;
+pub mod sensing;
 pub mod unit;
 pub mod validity;
 

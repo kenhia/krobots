@@ -283,3 +283,62 @@ The checkpoint 1 residue from Astra's Part 1 table is done (bd0a624): K1
 non-adjacent overlap, K2 entry pairing under duplicate numbers, K7 blocked
 floor node, K8 reach 628, K9 sensor count and full emitter records, K10
 separate reversals.
+## Checkpoint 3
+
+### 5524 sensing, obstacle discovery by block and the team picture
+
+`sensing.rs`. Each sensor is tested alone (range, arc, line of sight). A
+sight line is blocked by static obstacles, closed launch pads and the
+footprints of active unprotected or stunned units, other than the
+observer and the observed unit. Obstacles are cut once per field into
+blocks on the 40 m grid (`FieldBlocks`); a block is discovered when a point
+of the obstacle's real boundary inside its closed square is sensed, so
+grid edges never discover anything, and a point on a shared grid line
+reveals both blocks. Enemy gates and closed pads are found the same way on
+their boundaries; because the visible region is star-shaped about the
+observer, a sensed point anywhere in a region implies a sensed point on its
+boundary.
+
+Exactness without sampling: along one boundary piece, visibility can only
+change where the piece meets the range circle, an arc edge, a sight line
+through an occluder's vertex or tangent, or an occluder's boundary. The
+code tests those parameters and the midpoints between them. A test finds a
+block visible only through a 0.2 m gap between two units.
+
+The team picture holds contacts (team-local `ContactId`, last
+observation: position, velocity, size, team, state with the protected
+flag, tick), discovered obstacles (team-local `ObstacleId` and the clipped
+block geometry), discovered enemy gates (rectangle, team) and observed
+pads (last seen closed, first seen open). New identities are numbered by
+what the team itself sees: contacts by observed position, obstacles by
+first discovered cell, so they depend on neither unit order nor engine
+identity. The public view carries no engine-wide identifier.
+
+Tests: obstacle 1's 20 blocks (the bottom row at y = 520 has zero area and
+is not a block); a unit west of it discovers exactly the four west-face
+blocks with one obstacle identity; S2 does not lend range to proximity;
+inclusive range and arc boundaries; footprints and closed pads block,
+protected units do not, an opened pad is seen open; a grazing sight line
+is not blocked and one 0.1 m deeper is; a circle discovered a block at a
+time; enemy gates only; protected, stunned and disabled units do not
+sense; contacts keep their identity and go stale; and the picture is
+identical across four unit orders over three ticks.
+
+Numerical conventions (not rules): `SIGHT_EPSILON` (1e-9 m, how far a
+sight line must pass into an occluder to be blocked) and
+`BOUNDARY_EPSILON` (1e-9, on range and arc tests at critical points).
+
+Ambiguities, built to the narrowest reading:
+
+- **S1, ref-6 §4.4:** "The open sight segment to that point must cross no
+  vision-blocking footprint or obstacle". Read as passing through the
+  interior: a sight line that only touches an occluder is not blocked,
+  matching tangential contact in movement.
+- **S2, ref-6 §2.1:** "Seeing the pad open or its location subsequently
+  clear establishes that the obstacle is gone." Read as: a pad in the
+  picture is marked open on the first tick a sensing unit passes the same
+  test on its disc that would have observed it closed.
+- **S3, ruleset §6.1:** "observed launch pads". The picture records every
+  closed pad a unit senses, its own team's included (a team knows its own
+  schedule anyway, and friendly units can see them after leaving
+  protection, ref-6 §2.1).
