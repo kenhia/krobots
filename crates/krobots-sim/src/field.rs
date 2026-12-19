@@ -7,11 +7,9 @@
 use crate::geom::{ConvexPolygon, PolygonError, Rect, Shape, Vec2};
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// A gate's inward direction. **Ruleset gap:** ref-4 §9.1 orders pads
-/// "furthest along the inward heading first, then by the other coordinate
-/// ascending", which is defined only when the inward heading lies along an
-/// axis. The four axis directions are therefore the only ones a field can
-/// state; a diagonal gate needs the council to define its pad order.
+/// A gate's inward direction. ref-5 §9.1 [council]: "In V0, gate areas are
+/// axis-aligned rectangles and their inward headings are one of `+x`, `−x`,
+/// `+y` or `−y`."
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Inward {
     /// Heading 0, toward +x.
@@ -57,10 +55,11 @@ pub fn order_pads(pads: &mut [Vec2], inward: Inward) {
             Inward::MinusY => (p.y, p.x),
         }
     };
+    // `total_cmp`, so a non-finite pad (which validation refuses) cannot
+    // panic the sort.
     pads.sort_by(|a, b| {
-        key(a)
-            .partial_cmp(&key(b))
-            .expect("pad coordinates are finite")
+        let (ka, kb) = (key(a), key(b));
+        ka.0.total_cmp(&kb.0).then(ka.1.total_cmp(&kb.1))
     });
 }
 
@@ -80,9 +79,23 @@ pub struct Gate {
 impl Gate {
     /// A gate whose area is cut into square cells of side `cell`, with a pad
     /// at the centre of each cell, ordered by [`order_pads`].
+    ///
+    /// Inputs that cannot make a sensible grid (a cell size that is not
+    /// finite and positive, an area that is not proper, or more than
+    /// [`MAX_CELL_PADS`] cells) give a gate with no pads, which field
+    /// validation then refuses, rather than a panic or a huge allocation.
     pub fn with_cell_pads(number: u32, area: Rect, inward: Inward, cell: f64) -> Self {
-        let cols = (area.width() / cell).round() as usize;
-        let rows = (area.height() / cell).round() as usize;
+        let cols = (area.width() / cell).round();
+        let rows = (area.height() / cell).round();
+        let sensible = cell.is_finite()
+            && cell > 0.0
+            && area.is_proper()
+            && cols * rows <= MAX_CELL_PADS as f64;
+        let (cols, rows) = if sensible {
+            (cols as usize, rows as usize)
+        } else {
+            (0, 0)
+        };
         let mut pads = Vec::with_capacity(cols * rows);
         for c in 0..cols {
             for r in 0..rows {
@@ -106,6 +119,9 @@ impl Gate {
         self.area.centre()
     }
 }
+
+/// The most cells [`Gate::with_cell_pads`] will lay out.
+pub const MAX_CELL_PADS: usize = 10_000;
 
 /// A static obstacle. It blocks movement and line of sight (ruleset §2).
 #[derive(Clone, Debug, PartialEq)]
@@ -143,7 +159,8 @@ impl Field {
         self.width.hypot(self.height)
     }
 
-    /// The gate with this number.
+    /// The gate with this number. Gate numbers are unique in a valid field
+    /// (ref-5 §9.1); with duplicates this returns the first.
     pub fn gate(&self, number: u32) -> Option<&Gate> {
         self.gates.iter().find(|g| g.number == number)
     }
@@ -209,6 +226,87 @@ mod tests {
 
     fn pts(v: &[(f64, f64)]) -> Vec<Vec2> {
         v.iter().map(|&(x, y)| Vec2::new(x, y)).collect()
+    }
+
+    /// Every pad of every gate, from the ref-4 §9.1 table as written:
+    /// gate 1 columns x = 195 … 45, gate 2 columns x = 1205 … 1355, each
+    /// with y = 405 … 495 within a column; gate 3 rows y = 125 … 35, each
+    /// with x = 625 … 775 within a row.
+    #[test]
+    fn k9_all_72_pads_match_ref4_in_order() {
+        let f = Field::crossroads();
+        let ys = [405.0, 435.0, 465.0, 495.0];
+        let column_major = |xs: [f64; 6]| -> Vec<Vec2> {
+            xs.iter()
+                .flat_map(|&x| ys.iter().map(move |&y| Vec2::new(x, y)))
+                .collect()
+        };
+        assert_eq!(
+            f.gate(1).unwrap().pads,
+            column_major([195.0, 165.0, 135.0, 105.0, 75.0, 45.0])
+        );
+        assert_eq!(
+            f.gate(2).unwrap().pads,
+            column_major([1205.0, 1235.0, 1265.0, 1295.0, 1325.0, 1355.0])
+        );
+        let xs = [625.0, 655.0, 685.0, 715.0, 745.0, 775.0];
+        let gate3: Vec<Vec2> = [125.0, 95.0, 65.0, 35.0]
+            .iter()
+            .flat_map(|&y| xs.iter().map(move |&x| Vec2::new(x, y)))
+            .collect();
+        assert_eq!(f.gate(3).unwrap().pads, gate3);
+    }
+
+    /// Every obstacle, from the ref-4 §9.1 table as written.
+    #[test]
+    fn k9_all_eleven_obstacles_match_ref4() {
+        use crate::geom::Circle;
+        let rect = |x0, y0, x1, y1| {
+            Shape::Polygon(
+                Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1))
+                    .to_polygon()
+                    .unwrap(),
+            )
+        };
+        let disc = |x, y, r| {
+            Shape::Circle(Circle {
+                centre: Vec2::new(x, y),
+                radius: r,
+            })
+        };
+        let tri = |p: [(f64, f64); 3]| Shape::Polygon(polygon(&p).unwrap());
+        let want = [
+            rect(620.0, 380.0, 780.0, 520.0),
+            rect(360.0, 200.0, 390.0, 420.0),
+            rect(1010.0, 480.0, 1040.0, 700.0),
+            rect(560.0, 180.0, 700.0, 210.0),
+            disc(450.0, 650.0, 60.0),
+            disc(950.0, 250.0, 60.0),
+            disc(700.0, 720.0, 45.0),
+            disc(250.0, 300.0, 35.0),
+            disc(1150.0, 600.0, 35.0),
+            tri([(1100.0, 150.0), (1200.0, 170.0), (1130.0, 260.0)]),
+            tri([(200.0, 700.0), (300.0, 730.0), (230.0, 810.0)]),
+        ];
+        let f = Field::crossroads();
+        assert_eq!(f.obstacles.len(), want.len());
+        for (i, (o, w)) in f.obstacles.iter().zip(want.iter()).enumerate() {
+            assert_eq!(o.number, i as u32 + 1);
+            assert_eq!(&o.shape, w, "obstacle {}", o.number);
+        }
+    }
+
+    #[test]
+    fn k3_nonsense_cell_grids_give_no_pads_instead_of_panicking() {
+        let area = Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(180.0, 120.0));
+        for cell in [0.0, -30.0, f64::NAN, f64::INFINITY, 1e-9] {
+            let g = Gate::with_cell_pads(1, area, Inward::PlusX, cell);
+            assert!(g.pads.is_empty(), "cell {cell}");
+        }
+        let flat = Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(180.0, 0.0));
+        assert!(Gate::with_cell_pads(1, flat, Inward::PlusX, 30.0)
+            .pads
+            .is_empty());
     }
 
     #[test]

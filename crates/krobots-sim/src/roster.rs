@@ -51,7 +51,7 @@ pub enum RosterError {
         /// The maximum.
         max: u32,
     },
-    /// Fewer than [`MIN_ROSTER_UNITS`] units (no minimum is set in ref-4).
+    /// Fewer than [`MIN_ROSTER_UNITS`] units.
     TooFewUnits {
         /// Units in the roster.
         count: usize,
@@ -90,8 +90,7 @@ pub struct BuiltRoster {
 impl Rules {
     /// Builds a roster, or returns every reason it is illegal.
     ///
-    /// An empty roster is not refused: ref-4 states a maximum and no
-    /// minimum. See [`MIN_ROSTER_UNITS`].
+    /// A roster holds between [`MIN_ROSTER_UNITS`] and the maximum.
     pub fn build_roster(&self, roster: &Roster) -> Result<BuiltRoster, Vec<RosterError>> {
         let mut errors = Vec::new();
         let mut units = Vec::with_capacity(roster.units.len());
@@ -111,13 +110,11 @@ impl Rules {
                 max: p.max_roster_units,
             });
         }
-        if let Some(min) = MIN_ROSTER_UNITS {
-            if roster.units.len() < min {
-                errors.push(RosterError::TooFewUnits {
-                    count: roster.units.len(),
-                    min,
-                });
-            }
+        if roster.units.len() < MIN_ROSTER_UNITS {
+            errors.push(RosterError::TooFewUnits {
+                count: roster.units.len(),
+                min: MIN_ROSTER_UNITS,
+            });
         }
         let total: u32 = units.iter().map(|u| u.price).sum();
         let standard_total: u32 = units
@@ -155,11 +152,10 @@ impl Rules {
     }
 }
 
-/// The fewest units a roster may hold, if there is a minimum. **Ruleset
-/// gap:** ref-4 §2 and ruleset §3.1 give a maximum (24) and no minimum, so
-/// the narrowest reading enforces none and an empty roster builds. Raised
-/// with the council in the sprint 001 record; an answer is a one-line change.
-pub const MIN_ROSTER_UNITS: Option<usize> = None;
+/// The fewest units a roster may hold. Ruleset v7 §3.1 [council]: "A roster
+/// contains at least one unit and at most 24 units. It need not contain an
+/// armed unit."
+pub const MIN_ROSTER_UNITS: usize = 1;
 
 #[cfg(test)]
 mod tests {
@@ -173,6 +169,31 @@ mod tests {
             Chassis::S,
             vec![Part::new(D1), Part::new(P1)],
         ))
+    }
+
+    #[test]
+    fn a1_an_empty_roster_is_refused_and_one_scout_is_enough() {
+        let empty = Roster::new("nobody", vec![]);
+        assert_eq!(
+            Rules::ref4().build_roster(&empty).unwrap_err(),
+            vec![RosterError::TooFewUnits { count: 0, min: 1 }]
+        );
+        let one = Roster::new("lonely", vec![UnitChoice::Scout]);
+        assert_eq!(Rules::ref4().build_roster(&one).unwrap().total, 30);
+    }
+
+    #[test]
+    fn exactly_the_budget_is_legal() {
+        // K9: three Heavies, a Beam battery and two Minimum units: 1000.
+        let r = Roster::from_groups(
+            "full spend",
+            vec![
+                (3, crate::reference::heavy()),
+                (1, crate::reference::beam_battery()),
+                (2, minimum_unit()),
+            ],
+        );
+        assert_eq!(Rules::ref4().build_roster(&r).unwrap().total, 1000);
     }
 
     #[test]

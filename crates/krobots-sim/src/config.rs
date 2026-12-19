@@ -26,6 +26,10 @@ pub struct MatchParams {
     pub deployment_interval: u32,
     /// Deployment protection length in ticks.
     pub protection_ticks: u32,
+    /// Radius of a launch pad's disc (ref-5 §2.1). One number shared by
+    /// field validation and deployment; it must be at least the largest
+    /// legal unit's radius.
+    pub launch_pad_radius: f64,
     /// Reboot time in ticks without a fast boot.
     pub reboot_ticks: u32,
     /// Reboot time in ticks with an R2 fast boot fitted (ref-4 §4.7).
@@ -48,6 +52,7 @@ impl MatchParams {
             coach_period: 20,
             deployment_interval: 2,
             protection_ticks: 60,
+            launch_pad_radius: 12.0,
             reboot_ticks: 150,
             fast_reboot_ticks: 90,
             stun_grace_percent: 40,
@@ -144,6 +149,12 @@ mod tests {
         let p = MatchParams::ref4();
         assert_eq!(p.stun_grace(p.reboot_ticks), 60);
         assert_eq!(p.stun_grace(p.fast_reboot_ticks), 36);
+    }
+
+    #[test]
+    fn stun_grace_rounds_up_when_it_does_not_divide() {
+        // K9: 0.4 × 151 = 60.4, which must become 61, not 60.
+        assert_eq!(MatchParams::ref4().stun_grace(151), 61);
     }
 
     #[test]

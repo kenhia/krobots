@@ -187,6 +187,24 @@ pub struct UnitSpec {
     pub energy_per_metre: f64,
 }
 
+/// Something wrong with the rules data, found by [`Rules::check`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum RulesProblem {
+    /// A catalogue id on more than one row.
+    DuplicateRow(crate::catalogue::DuplicateRow),
+    /// A parameter that must be finite and positive is not.
+    NotPositive(&'static str),
+    /// A parameter that must be finite and not negative is not.
+    Negative(&'static str),
+    /// The launch pad cannot hold the largest legal unit.
+    PadTooSmall {
+        /// Launch pad radius.
+        pad: f64,
+        /// Largest legal unit radius.
+        largest_unit: f64,
+    },
+}
+
 /// The rules a unit is built under.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rules {
@@ -206,6 +224,53 @@ impl Rules {
             params: MatchParams::ref4(),
             movement: MovementParams::ref4(),
         }
+    }
+
+    /// Problems with the rules data itself. A simulation or validator must
+    /// refuse rules with any of these before computing with them (K3, K10,
+    /// sprint 001 checkpoint 1). Empty for ref-5.
+    pub fn check(&self) -> Vec<RulesProblem> {
+        let mut out: Vec<RulesProblem> = self
+            .catalogue
+            .duplicate_ids()
+            .into_iter()
+            .map(RulesProblem::DuplicateRow)
+            .collect();
+        let mv = &self.movement;
+        let positive = [
+            ("speed_cap", mv.speed_cap),
+            ("speed_factor", mv.speed_factor),
+            ("accel_divisor", mv.accel_divisor),
+            ("turn_cap", mv.turn_cap),
+            ("turn_factor", mv.turn_factor),
+            ("launch_pad_radius", self.params.launch_pad_radius),
+        ];
+        for (name, v) in positive {
+            if !(v.is_finite() && v > 0.0) {
+                out.push(RulesProblem::NotPositive(name));
+            }
+        }
+        let non_negative = [
+            ("reverse_fraction", mv.reverse_fraction),
+            ("energy_per_metre_per_mass", mv.energy_per_metre_per_mass),
+            ("lob_scatter_fraction", self.catalogue.lob_scatter_fraction),
+        ];
+        for (name, v) in non_negative {
+            if !(v.is_finite() && v >= 0.0) {
+                out.push(RulesProblem::Negative(name));
+            }
+        }
+        if self.params.max_roster_units == 0 {
+            out.push(RulesProblem::NotPositive("max_roster_units"));
+        }
+        let largest = self.catalogue.largest_radius();
+        if self.params.launch_pad_radius < largest {
+            out.push(RulesProblem::PadTooSmall {
+                pad: self.params.launch_pad_radius,
+                largest_unit: largest,
+            });
+        }
+        out
     }
 
     /// Builds any roster choice.
@@ -561,6 +626,121 @@ mod tests {
             assert_eq!(physics(u), physics(&built[0]));
         }
         assert!((built[0].recharge - 3.9).abs() < 1e-12);
+    }
+
+    #[test]
+    fn ref5_rules_have_no_problems_and_bad_ones_are_reported() {
+        assert_eq!(Rules::ref4().check(), vec![]);
+        let mut r = Rules::ref4();
+        r.movement.accel_divisor = 0.0;
+        r.movement.speed_cap = f64::NAN;
+        r.params.launch_pad_radius = 10.0;
+        r.catalogue
+            .components
+            .push(r.catalogue.components[0].clone());
+        let p = r.check();
+        assert!(p.contains(&RulesProblem::NotPositive("accel_divisor")));
+        assert!(p.contains(&RulesProblem::NotPositive("speed_cap")));
+        assert!(p.contains(&RulesProblem::PadTooSmall {
+            pad: 10.0,
+            largest_unit: 12.0
+        }));
+        assert!(p.contains(&RulesProblem::DuplicateRow(
+            crate::catalogue::DuplicateRow::Component(D1)
+        )));
+    }
+
+    #[test]
+    fn stacking_adds_drives_power_and_keeps_every_emitter() {
+        // K9: a builder that kept only the last drive, power or emitter
+        // would fail this.
+        let d = CustomDesign::new(
+            "stack",
+            Chassis::L,
+            vec![
+                Part::new(D1),
+                Part::new(D2),
+                Part::new(P1),
+                Part::new(P2),
+                Part::new(B1),
+                Part::new(B1),
+                Part::new(L1),
+                Part::new(Plate),
+            ],
+        );
+        let u = Rules::ref4().build_custom(&d).unwrap();
+        assert_eq!(u.thrust, 200.0);
+        assert_eq!(u.energy_capacity, 350.0);
+        assert!((u.recharge - 1.7).abs() < 1e-12);
+        assert_eq!(u.emitters.len(), 3);
+        assert_eq!(u.ip, 9);
+        assert_eq!(u.slots_used, 11);
+        assert_eq!(
+            u.mass,
+            180.0 + 10.0 + 20.0 + 8.0 + 16.0 + 8.0 + 8.0 + 30.0 + 15.0
+        );
+    }
+
+    #[test]
+    fn every_legal_recovery_combination() {
+        // K9: (R1 count, R2 count) → (reboots, reboot ticks, grace).
+        let rules = Rules::ref4();
+        let cases = [
+            (0, 0, 1, 150, 60),
+            (1, 0, 2, 150, 60),
+            (2, 0, 3, 150, 60),
+            (0, 1, 1, 90, 36),
+            (1, 1, 2, 90, 36),
+            (2, 1, 3, 90, 36),
+        ];
+        for (r1, r2, reboots, ticks, grace) in cases {
+            let mut parts = vec![Part::new(D1), Part::new(P1)];
+            parts.extend(std::iter::repeat_n(Part::new(R1), r1));
+            parts.extend(std::iter::repeat_n(Part::new(R2), r2));
+            let u = rules
+                .build_custom(&CustomDesign::new("r", Chassis::M, parts))
+                .unwrap();
+            assert_eq!(
+                (u.reboots, u.reboot_ticks, u.stun_grace_ticks),
+                (reboots, ticks, grace),
+                "R1 {r1} R2 {r2}"
+            );
+        }
+    }
+
+    #[test]
+    fn complete_sensor_and_emitter_records() {
+        // K9: the scout's sensor, and every fitted record carried through
+        // whole, not just its range.
+        let rules = Rules::ref4();
+        let scout = rules.build_scout();
+        assert_eq!(scout.sensors.len(), 2);
+        assert_eq!(scout.sensors[1].spec, rules.catalogue.scout.sensor);
+        assert_eq!(scout.sensors[1].spec.arc, std::f64::consts::TAU);
+        let d = CustomDesign::new(
+            "all",
+            Chassis::L,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::sensor(S1, Mount::Right),
+                Part::sensor(S2, Mount::Front),
+                Part::sensor(S3, Mount::Rear),
+                Part::new(B3),
+            ],
+        );
+        let u = rules.build_custom(&d).unwrap();
+        for (fitted, id) in u.sensors[1..].iter().zip([S1, S2, S3]) {
+            match rules.catalogue.component(id).kind {
+                ComponentKind::Sensor(s) => assert_eq!(fitted.spec, s),
+                _ => unreachable!(),
+            }
+        }
+        assert_eq!(u.sensors[1].bearing, -std::f64::consts::FRAC_PI_2);
+        match (u.emitters[0], rules.catalogue.component(B3).kind) {
+            (Emitter::Beam(B3, got), ComponentKind::Beam(want)) => assert_eq!(got, want),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

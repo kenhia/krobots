@@ -278,6 +278,19 @@ pub struct Catalogue {
     pub trooper: StandardDesign,
     /// Discount on a standard combat design's parts, percent (ruleset §3.2).
     pub standard_discount_percent: u32,
+    /// Maximum lob scatter as a fraction of launch distance (ref-5 §4.6:
+    /// `ρ = 0.03 × launch_distance × sqrt(u)`). Shared by field validity
+    /// check 3 and, from sprint 002, by firing, so the two cannot drift.
+    pub lob_scatter_fraction: f64,
+}
+
+/// A catalogue id that appears on more than one row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DuplicateRow {
+    /// A chassis listed twice.
+    Chassis(Chassis),
+    /// A component listed twice.
+    Component(ComponentId),
 }
 
 /// Price of a discounted standard design: the parts total less the discount,
@@ -465,7 +478,31 @@ impl Catalogue {
                 price: 137,
             },
             standard_discount_percent: 5,
+            lob_scatter_fraction: 0.03,
         }
+    }
+
+    /// Chassis and component ids that appear on more than one row. Lookups
+    /// take the first matching row, so a catalogue with duplicates would
+    /// depend on row order (K10, sprint 001 checkpoint 1). Reported in id
+    /// order.
+    pub fn duplicate_ids(&self) -> Vec<DuplicateRow> {
+        let mut out = Vec::new();
+        let mut chassis: Vec<Chassis> = self.chassis.iter().map(|c| c.chassis).collect();
+        chassis.sort();
+        for w in chassis.windows(2) {
+            if w[0] == w[1] && out.last() != Some(&DuplicateRow::Chassis(w[0])) {
+                out.push(DuplicateRow::Chassis(w[0]));
+            }
+        }
+        let mut ids: Vec<ComponentId> = self.components.iter().map(|c| c.id).collect();
+        ids.sort();
+        for w in ids.windows(2) {
+            if w[0] == w[1] && out.last() != Some(&DuplicateRow::Component(w[0])) {
+                out.push(DuplicateRow::Component(w[0]));
+            }
+        }
+        out
     }
 
     /// The row for a chassis.
@@ -532,12 +569,244 @@ mod tests {
     #[test]
     fn every_component_and_chassis_has_one_row() {
         let cat = Catalogue::ref4();
-        assert_eq!(cat.chassis.len(), 3);
+        let chassis: Vec<Chassis> = cat.chassis.iter().map(|c| c.chassis).collect();
+        assert_eq!(chassis, [Chassis::S, Chassis::M, Chassis::L]);
         assert_eq!(cat.components.len(), 17);
         let mut ids: Vec<_> = cat.components.iter().map(|c| c.id).collect();
         ids.sort();
         ids.dedup();
         assert_eq!(ids.len(), 17);
+        assert_eq!(cat.duplicate_ids(), vec![]);
+    }
+
+    #[test]
+    fn k10_duplicate_rows_are_reported() {
+        let mut cat = Catalogue::ref4();
+        cat.chassis.push(cat.chassis[0].clone());
+        cat.components.push(cat.components[3].clone());
+        assert_eq!(
+            cat.duplicate_ids(),
+            vec![
+                DuplicateRow::Chassis(Chassis::S),
+                DuplicateRow::Component(ComponentId::Plate)
+            ]
+        );
+    }
+
+    /// ref-4 §3 typed out independently: price, radius, mass, base IP,
+    /// slots.
+    #[test]
+    fn chassis_rows_match_ref4_3() {
+        let cat = Catalogue::ref4();
+        let rows = [
+            (Chassis::S, 20, 5.0, 40.0, 2, 4),
+            (Chassis::M, 45, 8.0, 90.0, 4, 7),
+            (Chassis::L, 80, 12.0, 180.0, 7, 11),
+        ];
+        for (c, price, radius, mass, ip, slots) in rows {
+            let s = cat.chassis(c);
+            assert_eq!(
+                (s.price, s.radius, s.mass, s.base_ip, s.slots),
+                (price, radius, mass, ip, slots)
+            );
+        }
+    }
+
+    /// ref-4 §4.1 to §4.7 typed out independently: price, mass, slots,
+    /// per-unit limit and the full effect record.
+    #[test]
+    fn component_rows_match_ref4_4() {
+        use ComponentId::*;
+        use ComponentKind as K;
+        let cat = Catalogue::ref4();
+        let a120 = 120f64.to_radians();
+        let rows: [(ComponentId, u32, f64, u32, Option<u32>, ComponentKind); 17] = [
+            (D1, 10, 10.0, 1, None, K::Drive { thrust: 60.0 }),
+            (D2, 22, 20.0, 1, None, K::Drive { thrust: 140.0 }),
+            (D3, 40, 40.0, 2, None, K::Drive { thrust: 300.0 }),
+            (Plate, 12, 15.0, 1, None, K::Armor { ip: 2 }),
+            (
+                P1,
+                8,
+                8.0,
+                1,
+                None,
+                K::Power {
+                    capacity: 100.0,
+                    recharge: 0.5,
+                },
+            ),
+            (
+                P2,
+                20,
+                16.0,
+                2,
+                None,
+                K::Power {
+                    capacity: 250.0,
+                    recharge: 1.2,
+                },
+            ),
+            (
+                P3,
+                40,
+                30.0,
+                3,
+                None,
+                K::Power {
+                    capacity: 600.0,
+                    recharge: 2.5,
+                },
+            ),
+            (
+                S1,
+                10,
+                6.0,
+                1,
+                None,
+                K::Sensor(SensorSpec {
+                    range: 160.0,
+                    arc: a120,
+                }),
+            ),
+            (
+                S2,
+                25,
+                12.0,
+                2,
+                None,
+                K::Sensor(SensorSpec {
+                    range: 260.0,
+                    arc: a120,
+                }),
+            ),
+            (
+                S3,
+                45,
+                20.0,
+                3,
+                None,
+                K::Sensor(SensorSpec {
+                    range: 220.0,
+                    arc: TAU,
+                }),
+            ),
+            (
+                B1,
+                15,
+                8.0,
+                1,
+                None,
+                K::Beam(BeamSpec {
+                    power: 1,
+                    range: 150.0,
+                    cooldown: 20,
+                    energy: 8.0,
+                    reveal_radius: 200.0,
+                }),
+            ),
+            (
+                B2,
+                35,
+                20.0,
+                2,
+                None,
+                K::Beam(BeamSpec {
+                    power: 2,
+                    range: 220.0,
+                    cooldown: 30,
+                    energy: 18.0,
+                    reveal_radius: 250.0,
+                }),
+            ),
+            (
+                B3,
+                65,
+                40.0,
+                3,
+                None,
+                K::Beam(BeamSpec {
+                    power: 3,
+                    range: 300.0,
+                    cooldown: 45,
+                    energy: 35.0,
+                    reveal_radius: 300.0,
+                }),
+            ),
+            (
+                L1,
+                45,
+                30.0,
+                3,
+                None,
+                K::Lob(LobSpec {
+                    power: 2,
+                    min_range: 120.0,
+                    max_range: 400.0,
+                    flight: 40,
+                    blast_radius: 20.0,
+                    cooldown: 80,
+                    energy: 40.0,
+                    reveal_radius: 500.0,
+                }),
+            ),
+            (
+                L2,
+                85,
+                60.0,
+                5,
+                None,
+                K::Lob(LobSpec {
+                    power: 3,
+                    min_range: 200.0,
+                    max_range: 600.0,
+                    flight: 60,
+                    blast_radius: 28.0,
+                    cooldown: 120,
+                    energy: 70.0,
+                    reveal_radius: 700.0,
+                }),
+            ),
+            (
+                R1,
+                15,
+                5.0,
+                1,
+                Some(2),
+                K::Recovery(RecoveryEffect::SpareBoot),
+            ),
+            (
+                R2,
+                15,
+                5.0,
+                1,
+                Some(1),
+                K::Recovery(RecoveryEffect::FastBoot),
+            ),
+        ];
+        for (id, price, mass, slots, limit, kind) in rows {
+            let c = cat.component(id);
+            assert_eq!(
+                (c.price, c.mass, c.slots, c.max_per_unit, c.kind),
+                (price, mass, slots, limit, kind),
+                "{id:?}"
+            );
+        }
+        assert_eq!(
+            cat.proximity,
+            SensorSpec {
+                range: 40.0,
+                arc: TAU
+            }
+        );
+        assert_eq!(
+            cat.scout.sensor,
+            SensorSpec {
+                range: 200.0,
+                arc: TAU
+            }
+        );
+        assert_eq!(cat.lob_scatter_fraction, 0.03);
     }
 
     #[test]

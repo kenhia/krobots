@@ -218,6 +218,7 @@ mod tests {
     #[test]
     fn every_design_matches_ref4_9_2() {
         let rules = Rules::ref4();
+        assert_eq!(designs().len(), TABLE_9_2.len());
         for (choice, row) in designs().iter().zip(TABLE_9_2) {
             let (name, price, mass, used, total, ip, speed) = row;
             let u = rules.build(choice).unwrap();
@@ -245,6 +246,7 @@ mod tests {
     #[test]
     fn every_roster_is_legal_and_matches_ref4() {
         let rules = Rules::ref4();
+        assert_eq!(rosters().len(), ROSTER_TABLE.len());
         for (roster, row) in rosters().iter().zip(ROSTER_TABLE) {
             let (name, units, total, standard) = row;
             let b = rules.build_roster(roster).unwrap();
@@ -252,6 +254,43 @@ mod tests {
             assert_eq!(b.units.len(), units, "{name} units");
             assert_eq!(b.total, total, "{name} total");
             assert_eq!(b.standard_total, standard, "{name} standard units");
+        }
+    }
+
+    /// K9: each roster's composition in deployment order, as runs of
+    /// `(count, unit name)` typed from ref-4 §9.3 to §9.5, so a substitution
+    /// with equal totals or a reordering is caught.
+    #[test]
+    fn every_roster_has_the_documented_composition_in_order() {
+        let want: [&[(usize, &str)]; 8] = [
+            &[
+                (4, "XS scout"),
+                (1, "Trooper"),
+                (3, "Skirmisher"),
+                (2, "Mortar carrier"),
+                (1, "Heavy"),
+            ],
+            &[(6, "XS scout"), (13, "Skirmisher")],
+            &[(12, "Twin-beam runner"), (1, "XS scout")],
+            &[(7, "Beam battery"), (1, "XS scout")],
+            &[(8, "Light mortar"), (4, "XS scout")],
+            &[(10, "XS scout"), (13, "Minimum armed")],
+            &[(10, "XS scout"), (11, "Minimum armed"), (3, "Minimum unit")],
+            &[(24, "Minimum unit")],
+        ];
+        let rules = Rules::ref4();
+        let all = rosters();
+        assert_eq!(all.len(), want.len());
+        for (roster, runs) in all.iter().zip(want) {
+            let built = rules.build_roster(roster).unwrap();
+            let mut got: Vec<(usize, &str)> = Vec::new();
+            for u in &built.units {
+                match got.last_mut() {
+                    Some((n, name)) if *name == u.name => *n += 1,
+                    _ => got.push((1, u.name.as_str())),
+                }
+            }
+            assert_eq!(got, runs, "{}", roster.name);
         }
     }
 

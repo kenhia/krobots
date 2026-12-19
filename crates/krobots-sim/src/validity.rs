@@ -1,52 +1,124 @@
-//! Field validity (ruleset §2, ref-4 §9.1).
+//! Field validity (ruleset §2, ref-5 §9.1).
 //!
-//! A field is valid when it is well formed and passes the four checks in
-//! ref-4 §9.1:
+//! A field is valid when the rules data is sound, the field is well formed
+//! (ref-5 §9.1, the paragraph before the checks) and it passes the four
+//! checks:
 //!
-//! 1. every gate has a route to every other gate wide enough for an L
-//!    chassis;
-//! 2. no static obstacle overlaps a gate area, and gate areas do not
+//! 1. every deployment pad of every gate is connected to every pad of every
+//!    other gate for a disc of the largest legal chassis radius;
+//! 2. no static obstacle overlaps a gate area, and no two gate areas
 //!    overlap;
 //! 3. no hostile shot can land in a gate area before deployment is over;
 //! 4. the field diagonal is at least twice the longest lob range.
 //!
-//! [`check_field`] returns every violation, not the first. Closed launch
-//! pads take no part in any of this (ref-4 §2.1).
+//! [`check_field`] reports every violation it can determine. It does not
+//! run a calculation whose inputs are already known to be bad: problems in
+//! the rules data stop everything, and a field that is not well formed is
+//! not put through the four checks (K3, sprint 001 checkpoint 1). Closed
+//! launch pads take no part in any of this (ref-5 §2.1).
 
 use crate::catalogue::{Catalogue, ComponentId};
-use crate::field::{Field, Gate};
-use crate::geom::{Rect, Shape, Vec2};
-use crate::unit::Rules;
+use crate::field::{order_pads, Field, Gate};
+use crate::geom::{Shape, Vec2};
+use crate::unit::{Rules, RulesProblem};
 
 /// Why a field is not valid.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FieldViolation {
+    /// The rules data the field is checked against is itself unsound.
+    Rules(RulesProblem),
+    /// Well-formedness: the field's size is not finite and positive.
+    BadDimensions {
+        /// Width.
+        width: f64,
+        /// Height.
+        height: f64,
+    },
+    /// Well-formedness: fewer than two gates.
+    TooFewGates {
+        /// Gates on the field.
+        count: usize,
+    },
+    /// Well-formedness: two gates share a number.
+    DuplicateGateNumber {
+        /// The number.
+        number: u32,
+    },
+    /// Well-formedness: two static obstacles share a number.
+    DuplicateObstacleNumber {
+        /// The number.
+        number: u32,
+    },
+    /// Well-formedness: a gate area has a non-finite coordinate or no area.
+    BadGateArea {
+        /// Gate number.
+        gate: u32,
+    },
     /// Well-formedness: a gate area is not wholly inside the field.
     GateOutsideField {
         /// Gate number.
         gate: u32,
     },
-    /// Well-formedness: a gate has fewer pads than a full roster
-    /// (ruleset §2: "enough reserved deployment positions for a full
-    /// roster").
-    TooFewPads {
+    /// Well-formedness: a circle obstacle has a non-finite centre or a
+    /// radius that is not finite and positive. (Polygons are refused at
+    /// construction.)
+    BadObstacle {
+        /// Obstacle number.
+        obstacle: u32,
+    },
+    /// Well-formedness: a static obstacle is not wholly inside the field.
+    ObstacleOutsideField {
+        /// Obstacle number.
+        obstacle: u32,
+    },
+    /// Well-formedness: a gate does not have exactly one pad per roster
+    /// place.
+    WrongPadCount {
         /// Gate number.
         gate: u32,
         /// Pads it has.
         pads: usize,
-        /// Pads a full roster needs.
+        /// Pads it must have.
         needed: u32,
     },
-    /// Well-formedness: a pad centre lies outside its gate area.
-    PadOutsideGate {
+    /// Well-formedness: a pad is not finite, or its full launch-pad disc
+    /// does not lie inside its gate.
+    BadPad {
         /// Gate number.
         gate: u32,
         /// The pad's position in deployment order.
         pad: usize,
     },
-    /// Check 1: no route between two gates wide enough for the largest
-    /// chassis.
-    NoRoute {
+    /// Well-formedness: two launch-pad discs of one gate overlap
+    /// (coincident pads included).
+    PadsOverlap {
+        /// Gate number.
+        gate: u32,
+        /// One pad's position in deployment order.
+        a: usize,
+        /// The other's.
+        b: usize,
+    },
+    /// Well-formedness: the pads are not in the deployment order ref-5
+    /// §9.1 prescribes.
+    PadsOutOfOrder {
+        /// Gate number.
+        gate: u32,
+    },
+    /// Check 1: a pad has no clear swept path to its gate's centre for the
+    /// largest chassis.
+    PadNotConnected {
+        /// Gate number.
+        gate: u32,
+        /// The pad's position in deployment order.
+        pad: usize,
+    },
+    /// Check 1: the validator's grid search could not certify a route
+    /// between two gate centres for the largest chassis. This is the V0
+    /// authoring restriction in ref-5 §9.1, not a proof that no route
+    /// exists: a geometrically possible route too narrow or poorly aligned
+    /// for the 1 m grid is not certified.
+    RouteNotCertified {
         /// One gate.
         from: u32,
         /// The other.
@@ -89,14 +161,21 @@ pub enum FieldViolation {
     },
 }
 
-/// Runs every check and returns every violation. An empty list means the
-/// field is valid under these rules.
+/// Checks a field against a set of rules and returns every violation. An
+/// empty list means the field is valid under these rules.
 pub fn check_field(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
-    let mut v = well_formed(field, rules);
-    v.extend(check_routes(field, rules.catalogue.largest_radius()));
+    let problems = rules.check();
+    if !problems.is_empty() {
+        return problems.into_iter().map(FieldViolation::Rules).collect();
+    }
+    let wf = well_formed(field, rules);
+    if !wf.is_empty() {
+        return wf;
+    }
+    let mut v = check_routes(field, rules.catalogue.largest_radius());
     v.extend(check_gate_overlaps(field));
     v.extend(
-        earliest_impacts(field, rules)
+        impact_bounds(field, rules)
             .into_iter()
             .filter(|b| !b.passes())
             .map(|b| FieldViolation::EarlyImpact {
@@ -111,70 +190,203 @@ pub fn check_field(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
     v
 }
 
-fn well_formed(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
+// --------------------------------------------------------- well-formedness
+
+/// ref-5 §9.1 [council], before the four checks: "The field has finite,
+/// positive dimensions. Every gate rectangle and static obstacle lies
+/// wholly inside the field, including its boundary. Contact with the field
+/// edge is allowed. Every gate has a unique number and 24 distinct
+/// deployment pads in deployment order. Each pad's full 12 m radius disc
+/// lies inside its gate, and pad interiors do not overlap. Static obstacle
+/// numbers are unique. All coordinates are finite, circles have positive
+/// radius, and polygons are simple, convex and of positive area."
+///
+/// The pad count and radius come from the rules (`max_roster_units`,
+/// `launch_pad_radius`), so an alternative configuration stays consistent.
+pub fn well_formed(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
     let mut v = Vec::new();
+    let (w, h) = (field.width, field.height);
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        // Nothing else can be placed against bounds that do not exist.
+        return vec![FieldViolation::BadDimensions {
+            width: w,
+            height: h,
+        }];
+    }
+    if field.gates.len() < 2 {
+        v.push(FieldViolation::TooFewGates {
+            count: field.gates.len(),
+        });
+    }
+    for number in duplicates(field.gates.iter().map(|g| g.number)) {
+        v.push(FieldViolation::DuplicateGateNumber { number });
+    }
+    for number in duplicates(field.obstacles.iter().map(|o| o.number)) {
+        v.push(FieldViolation::DuplicateObstacleNumber { number });
+    }
     let bounds = field.bounds();
     let needed = rules.params.max_roster_units;
+    let r = rules.params.launch_pad_radius;
     for g in &field.gates {
+        if !g.area.is_proper() {
+            v.push(FieldViolation::BadGateArea { gate: g.number });
+            continue;
+        }
         if !bounds.contains_rect(&g.area) {
             v.push(FieldViolation::GateOutsideField { gate: g.number });
         }
-        if g.pads.len() < needed as usize {
-            v.push(FieldViolation::TooFewPads {
+        if g.pads.len() != needed as usize {
+            v.push(FieldViolation::WrongPadCount {
                 gate: g.number,
                 pads: g.pads.len(),
                 needed,
             });
         }
+        let mut pads_ok = true;
         for (i, p) in g.pads.iter().enumerate() {
-            if !g.area.contains(*p) {
-                v.push(FieldViolation::PadOutsideGate {
+            let disc_inside = p.x.is_finite()
+                && p.y.is_finite()
+                && p.x - r >= g.area.min.x
+                && p.x + r <= g.area.max.x
+                && p.y - r >= g.area.min.y
+                && p.y + r <= g.area.max.y;
+            if !disc_inside {
+                v.push(FieldViolation::BadPad {
+                    gate: g.number,
+                    pad: i,
+                });
+                pads_ok = false;
+            }
+        }
+        if !pads_ok {
+            continue;
+        }
+        for i in 0..g.pads.len() {
+            for j in i + 1..g.pads.len() {
+                if g.pads[i].dist(g.pads[j]) < 2.0 * r {
+                    v.push(FieldViolation::PadsOverlap {
+                        gate: g.number,
+                        a: i,
+                        b: j,
+                    });
+                }
+            }
+        }
+        let mut ordered = g.pads.clone();
+        order_pads(&mut ordered, g.inward);
+        if ordered != g.pads {
+            v.push(FieldViolation::PadsOutOfOrder { gate: g.number });
+        }
+    }
+    for o in &field.obstacles {
+        if let Shape::Circle(c) = &o.shape {
+            let ok = c.centre.x.is_finite()
+                && c.centre.y.is_finite()
+                && c.radius.is_finite()
+                && c.radius > 0.0;
+            if !ok {
+                v.push(FieldViolation::BadObstacle { obstacle: o.number });
+                continue;
+            }
+        }
+        if !bounds.contains_rect(&o.shape.bounds()) {
+            v.push(FieldViolation::ObstacleOutsideField { obstacle: o.number });
+        }
+    }
+    v
+}
+
+/// Values that occur more than once, each reported once, ascending.
+fn duplicates(values: impl Iterator<Item = u32>) -> Vec<u32> {
+    let mut all: Vec<u32> = values.collect();
+    all.sort_unstable();
+    let mut out = Vec::new();
+    for w in all.windows(2) {
+        if w[0] == w[1] && out.last() != Some(&w[0]) {
+            out.push(w[0]);
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- check 1
+
+/// Grid spacing for the route search, metres. ref-5 §9.1 check 1 [council]:
+/// "For V0, a field must demonstrate this connectivity using the
+/// validator's 1 m grid and swept-segment checks." The search is sound
+/// (every route it finds is real, because each step is tested as a swept
+/// segment) and conservative (a corridor within about a metre of the
+/// chassis width, or poorly aligned to the grid, may not be certified).
+pub const ROUTE_GRID_STEP: f64 = 1.0;
+
+/// The most grid nodes the route search will allocate. A larger field is
+/// reported as uncertified rather than exhausting memory.
+pub const ROUTE_GRID_MAX_NODES: usize = 50_000_000;
+
+/// Check 1, ref-5 §9.1 [council]: "With units and temporary launch pads
+/// absent, a disc of the largest legal chassis radius must be able to travel
+/// from every deployment pad of every gate to every deployment pad of every
+/// other gate without penetrating a static obstacle or crossing the field
+/// boundary. Tangential contact is allowed. A gate centre may represent all
+/// its pads when each pad has a clear swept path to that centre."
+///
+/// So: every pad must have a clear straight swept path to its gate centre,
+/// and every pair of gate centres must be connected on the grid. Gates are
+/// assumed well formed.
+pub fn check_routes(field: &Field, radius: f64) -> Vec<FieldViolation> {
+    let inset = |p: Vec2| {
+        p.x >= radius
+            && p.y >= radius
+            && p.x <= field.width - radius
+            && p.y <= field.height - radius
+    };
+    let clear = |a: Vec2, b: Vec2| {
+        // The field inset is convex, so a segment with both ends inside it
+        // stays inside it.
+        inset(a)
+            && inset(b)
+            && field
+                .obstacles
+                .iter()
+                .all(|o| o.shape.dist_to_segment(a, b) >= radius)
+    };
+    let mut v = Vec::new();
+    for g in &field.gates {
+        for (i, p) in g.pads.iter().enumerate() {
+            if !clear(*p, g.centre()) {
+                v.push(FieldViolation::PadNotConnected {
                     gate: g.number,
                     pad: i,
                 });
             }
         }
     }
-    v
-}
 
-// ---------------------------------------------------------------- check 1
-
-/// Grid spacing for the route search, metres. The search is **sound but not
-/// complete**: every route it finds is a real one, because each step is
-/// tested as a swept segment, but a corridor whose width is within about
-/// one step of 24 m can be missed. **Ruleset gap:** ref-4 §9.1 check 1 says
-/// "a route … wide enough for an L chassis (24 m)" and does not say where a
-/// route starts and ends or how exactly it is measured; see
-/// [`route_endpoint`].
-pub const ROUTE_GRID_STEP: f64 = 1.0;
-
-/// Where a gate's route starts and ends: the centre of its gate area, the
-/// narrowest reading of "a route to every other gate". Gate areas hold no
-/// obstacle (check 2), so the centre is clear for any chassis that fits in
-/// the area.
-pub fn route_endpoint(g: &Gate) -> Vec2 {
-    g.centre()
-}
-
-/// Check 1: a disc of `radius` can travel between every pair of gate
-/// endpoints without overlapping an obstacle or crossing the field edge.
-/// Touching is allowed: a boundary is not overlap.
-pub fn check_routes(field: &Field, radius: f64) -> Vec<FieldViolation> {
     let grid = ClearanceGrid::build(field, radius, ROUTE_GRID_STEP);
-    let labels = grid.components();
-    let label_of = |g: &Gate| grid.node_near(route_endpoint(g)).map(|i| labels[i]);
-    let mut v = Vec::new();
-    for (i, a) in field.gates.iter().enumerate() {
-        for b in &field.gates[i + 1..] {
-            let connected = matches!(
-                (label_of(a), label_of(b)),
-                (Some(la), Some(lb)) if la != 0 && la == lb
-            );
+    let labels = grid.as_ref().map(|g| g.components());
+    let labels_of = |g: &Gate| -> Vec<u32> {
+        let (Some(grid), Some(labels)) = (&grid, &labels) else {
+            return Vec::new();
+        };
+        let c = g.centre();
+        let mut found: Vec<u32> = grid
+            .nodes_around(c)
+            .into_iter()
+            .filter(|&i| labels[i] != 0 && clear(c, grid.point(i)))
+            .map(|i| labels[i])
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    };
+    let gate_labels: Vec<Vec<u32>> = field.gates.iter().map(labels_of).collect();
+    for i in 0..field.gates.len() {
+        for j in i + 1..field.gates.len() {
+            let connected = gate_labels[i].iter().any(|l| gate_labels[j].contains(l));
             if !connected {
-                v.push(FieldViolation::NoRoute {
-                    from: a.number,
-                    to: b.number,
+                v.push(FieldViolation::RouteNotCertified {
+                    from: field.gates[i].number,
+                    to: field.gates[j].number,
                 });
             }
         }
@@ -193,17 +405,23 @@ struct ClearanceGrid<'a> {
 }
 
 impl<'a> ClearanceGrid<'a> {
-    fn build(field: &'a Field, radius: f64, step: f64) -> Self {
-        let nx = (field.width / step).floor() as usize + 1;
-        let ny = (field.height / step).floor() as usize + 1;
+    /// `None` when the grid would exceed [`ROUTE_GRID_MAX_NODES`].
+    fn build(field: &'a Field, radius: f64, step: f64) -> Option<Self> {
+        let nx = (field.width / step).floor() + 1.0;
+        let ny = (field.height / step).floor() + 1.0;
+        let nodes = nx * ny;
+        if nodes.is_nan() || nodes > ROUTE_GRID_MAX_NODES as f64 {
+            return None;
+        }
+        let (nx, ny) = (nx as usize, ny as usize);
         let cap = radius + step;
         let mut clearance = vec![cap; nx * ny];
         for o in &field.obstacles {
             let b = o.shape.bounds();
-            let x0 = (((b.min.x - cap) / step).floor().max(0.0)) as usize;
-            let y0 = (((b.min.y - cap) / step).floor().max(0.0)) as usize;
-            let x1 = (((b.max.x + cap) / step).ceil() as usize).min(nx - 1);
-            let y1 = (((b.max.y + cap) / step).ceil() as usize).min(ny - 1);
+            let x0 = ((b.min.x - cap) / step).floor().max(0.0) as usize;
+            let y0 = ((b.min.y - cap) / step).floor().max(0.0) as usize;
+            let x1 = (((b.max.x + cap) / step).ceil().max(0.0) as usize).min(nx - 1);
+            let y1 = (((b.max.y + cap) / step).ceil().max(0.0) as usize).min(ny - 1);
             for j in y0..=y1 {
                 for i in x0..=x1 {
                     let p = Vec2::new(i as f64 * step, j as f64 * step);
@@ -215,14 +433,14 @@ impl<'a> ClearanceGrid<'a> {
                 }
             }
         }
-        Self {
+        Some(Self {
             field,
             radius,
             step,
             nx,
             ny,
             clearance,
-        }
+        })
     }
 
     fn point(&self, i: usize) -> Vec2 {
@@ -243,10 +461,10 @@ impl<'a> ClearanceGrid<'a> {
     }
 
     /// A step between two free nodes is passable when the swept disc
-    /// touches no obstacle. Clearance is 1-Lipschitz, so if both ends clear
-    /// by half a step more than the radius the segment does too; otherwise
-    /// test the segment exactly. The field edge is linear and needs no
-    /// segment test.
+    /// penetrates no obstacle. Clearance is 1-Lipschitz, so if both ends
+    /// clear by half a step more than the radius the segment does too;
+    /// otherwise test the segment exactly. The field edge is linear and
+    /// needs no segment test.
     fn passable(&self, a: usize, b: usize) -> bool {
         let comfy = self.radius + self.step / 2.0;
         if self.clearance[a] >= comfy && self.clearance[b] >= comfy {
@@ -297,41 +515,40 @@ impl<'a> ClearanceGrid<'a> {
         label
     }
 
-    /// The grid node at a point, if the point is on the grid. A route
-    /// endpoint off the grid is snapped to the nearest node and the snap is
-    /// tested as a swept segment like any other step.
-    fn node_near(&self, p: Vec2) -> Option<usize> {
-        let i = (p.x / self.step).round();
-        let j = (p.y / self.step).round();
-        if i < 0.0 || j < 0.0 || i as usize >= self.nx || j as usize >= self.ny {
-            return None;
+    /// The grid nodes at the corners of the cell containing `p` (one node if
+    /// `p` is on the grid). Any of them may serve as the route's endpoint,
+    /// so one obstructed corner does not decide the result (K7).
+    fn nodes_around(&self, p: Vec2) -> Vec<usize> {
+        let fx = (p.x / self.step).floor();
+        let fy = (p.y / self.step).floor();
+        let mut out = Vec::with_capacity(4);
+        for (i, j) in [
+            (fx, fy),
+            (fx + 1.0, fy),
+            (fx, fy + 1.0),
+            (fx + 1.0, fy + 1.0),
+        ] {
+            if i >= 0.0 && j >= 0.0 && (i as usize) < self.nx && (j as usize) < self.ny {
+                let idx = j as usize * self.nx + i as usize;
+                if !out.contains(&idx) {
+                    out.push(idx);
+                }
+            }
         }
-        let idx = j as usize * self.nx + i as usize;
-        let node = self.point(idx);
-        let clear = self
-            .field
-            .obstacles
-            .iter()
-            .all(|o| o.shape.dist_to_segment(p, node) >= self.radius);
-        clear.then_some(idx)
+        out
     }
 }
 
 // ---------------------------------------------------------------- check 2
 
-/// Whether two regions that only touch along a boundary "overlap" for check
-/// 2. **Ruleset gap:** ref-4 §9.1 says "No static obstacle overlaps a gate
-/// area, and gate areas do not overlap" without saying whether touching
-/// counts. The narrowest reading is the ordinary meaning of overlap, a
-/// shared region of positive area, so touching is allowed.
-pub const TOUCHING_IS_OVERLAP: bool = false;
-
-/// Check 2.
+/// Check 2, ref-5 §9.1 [council]: "No static obstacle overlaps a gate area,
+/// and no two gate areas overlap. Overlap means a shared region of positive
+/// area. A shared boundary point or edge is allowed."
 pub fn check_gate_overlaps(field: &Field) -> Vec<FieldViolation> {
     let mut v = Vec::new();
     for g in &field.gates {
         for o in &field.obstacles {
-            if overlaps(&o.shape, &g.area) {
+            if o.shape.overlaps_rect_interior(&g.area) {
                 v.push(FieldViolation::ObstacleInGate {
                     obstacle: o.number,
                     gate: g.number,
@@ -350,14 +567,6 @@ pub fn check_gate_overlaps(field: &Field) -> Vec<FieldViolation> {
         }
     }
     v
-}
-
-fn overlaps(shape: &Shape, r: &Rect) -> bool {
-    if TOUCHING_IS_OVERLAP {
-        shape.meets_rect(r)
-    } else {
-        shape.overlaps_rect_interior(r)
-    }
 }
 
 // ---------------------------------------------------------------- check 3
@@ -398,29 +607,53 @@ impl ImpactBound {
 
 /// Distance the check-3 attacker covers in `n` movement steps: it starts at
 /// rest, gains `accel` a step and is capped at `cap` (4 m/tick and 4/15 in
-/// ref-4, giving `4n(n+1)/30` up to 15 steps and `4n − 28` after).
+/// ref-5, giving `4n(n+1)/30` up to 15 steps and `4n − 28` after).
 pub fn attacker_travel(n: u32, cap: f64, accel: f64) -> f64 {
     (1..=n).map(|k| cap.min(accel * f64::from(k))).sum()
 }
 
-/// The fewest movement steps that cover `distance`.
+/// Distance short of the target that still counts as covered when finding
+/// the step count. A numerical convention of this validator, not a rule: it
+/// keeps a figure that lands exactly on a step boundary in decimal from
+/// being pushed a step later by binary rounding. Its cost is that a field
+/// whose attacker needs to travel less than this much past a step boundary
+/// is judged one step early, which can only reject a safe field, never
+/// accept an unsafe one.
+pub const IMPACT_TRAVEL_TOLERANCE: f64 = 1e-9;
+
+/// The fewest movement steps that cover `distance`. Callers guarantee a
+/// finite distance and positive `cap` and `accel` ([`Rules::check`]).
 fn steps_to_cover(distance: f64, cap: f64, accel: f64) -> u32 {
-    // A tolerance well below a millimetre, so a figure that lands exactly on
-    // a step boundary in decimal is not pushed a step later by binary
-    // rounding.
-    const TOLERANCE: f64 = 1e-9;
     let mut n = 0;
     let mut covered = 0.0;
-    while covered < distance - TOLERANCE {
+    while covered < distance - IMPACT_TRAVEL_TOLERANCE {
         n += 1;
         covered += cap.min(accel * f64::from(n));
     }
     n
 }
 
-/// Check 3's bound for every ordered pair of gates and every catalogue
-/// emitter, in gate order then catalogue order.
-pub fn earliest_impacts(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
+/// Check 3's bound for every ordered pair of distinct gates and every
+/// catalogue emitter, in gate order then catalogue order. Refused, with the
+/// reasons, when the rules or the field are not sound enough to compute it.
+pub fn earliest_impacts(
+    field: &Field,
+    rules: &Rules,
+) -> Result<Vec<ImpactBound>, Vec<FieldViolation>> {
+    let problems = rules.check();
+    if !problems.is_empty() {
+        return Err(problems.into_iter().map(FieldViolation::Rules).collect());
+    }
+    let wf = well_formed(field, rules);
+    if !wf.is_empty() {
+        return Err(wf);
+    }
+    Ok(impact_bounds(field, rules))
+}
+
+/// Check 3, ref-5 §9.1. Pairs are distinct gate entries, never compared by
+/// number (K2).
+fn impact_bounds(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
     let cat = &rules.catalogue;
     let cap = rules.movement.speed_cap;
     let accel = rules.movement.max_acceleration();
@@ -433,14 +666,14 @@ pub fn earliest_impacts(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
         weapons.push((id, b.range + target_radius, 0));
     }
     for (id, l) in cat.lobs() {
-        let scatter = LOB_SCATTER_FRACTION * l.max_range;
+        let scatter = cat.lob_scatter_fraction * l.max_range;
         weapons.push((id, l.max_range + scatter + l.blast_radius, l.flight));
     }
 
     let mut out = Vec::new();
-    for src in &field.gates {
-        for dst in &field.gates {
-            if src.number == dst.number {
+    for (si, src) in field.gates.iter().enumerate() {
+        for (di, dst) in field.gates.iter().enumerate() {
+            if si == di {
                 continue;
             }
             let pad_distance = src
@@ -470,10 +703,6 @@ pub fn earliest_impacts(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
     out
 }
 
-/// Maximum lob scatter as a fraction of launch distance (ref-4 §4.6:
-/// `ρ = 0.03 × launch_distance × sqrt(u)`, at most `0.03 × distance`).
-pub const LOB_SCATTER_FRACTION: f64 = 0.03;
-
 // ---------------------------------------------------------------- check 4
 
 /// Check 4: the diagonal is at least twice the longest lob range.
@@ -490,8 +719,8 @@ pub fn check_diagonal(field: &Field, cat: &Catalogue) -> Vec<FieldViolation> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::field::{Inward, Obstacle};
-    use crate::geom::Circle;
+    use crate::field::{Gate, Inward, Obstacle};
+    use crate::geom::{Circle, Rect};
 
     fn rules() -> Rules {
         Rules::ref4()
@@ -501,20 +730,62 @@ mod tests {
         (x * 10.0).round() / 10.0
     }
 
+    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+        Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1))
+    }
+
     fn wall(n: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> Obstacle {
         Obstacle {
             number: n,
-            shape: Shape::Polygon(
-                Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1))
-                    .to_polygon()
-                    .unwrap(),
-            ),
+            shape: Shape::Polygon(rect(x0, y0, x1, y1).to_polygon().unwrap()),
         }
     }
+
+    fn disc(n: u32, x: f64, y: f64, r: f64) -> Obstacle {
+        Obstacle {
+            number: n,
+            shape: Shape::Circle(Circle {
+                centre: Vec2::new(x, y),
+                radius: r,
+            }),
+        }
+    }
+
+    fn gate(n: u32, x0: f64, y0: f64, inward: Inward) -> Gate {
+        Gate::with_cell_pads(n, rect(x0, y0, x0 + 180.0, y0 + 120.0), inward, 30.0)
+    }
+
+    // A plain two-gate field that passes everything, for the failure tests.
+    fn open_field() -> Field {
+        Field {
+            name: "open".into(),
+            width: 1400.0,
+            height: 900.0,
+            gates: vec![
+                gate(1, 30.0, 390.0, Inward::PlusX),
+                gate(2, 1190.0, 390.0, Inward::MinusX),
+            ],
+            obstacles: vec![],
+        }
+    }
+
+    fn bound(bounds: &[ImpactBound], from: u32, to: u32, w: ComponentId) -> &ImpactBound {
+        bounds
+            .iter()
+            .find(|b| b.from == from && b.to == to && b.weapon == w)
+            .unwrap()
+    }
+
+    // ------------------------------------------------ Crossroads and ref-4
 
     #[test]
     fn crossroads_passes_all_four_checks() {
         assert_eq!(check_field(&Field::crossroads(), &rules()), vec![]);
+    }
+
+    #[test]
+    fn the_open_field_is_valid() {
+        assert_eq!(check_field(&open_field(), &rules()), vec![]);
     }
 
     #[test]
@@ -525,18 +796,16 @@ mod tests {
         assert_eq!(g(1).dist(g(3)).round(), 688.0);
         assert_eq!(g(2).dist(g(3)).round(), 688.0);
         assert_eq!(f.diagonal().round(), 1664.0);
-        let bounds = earliest_impacts(&f, &rules());
-        let nearest = bounds
-            .iter()
-            .map(|b| b.pad_distance)
-            .fold(f64::INFINITY, f64::min);
-        assert_eq!(r1(nearest), 492.4);
+        let bounds = earliest_impacts(&f, &rules()).unwrap();
         for (from, to) in [(1, 3), (2, 3), (3, 1), (3, 2)] {
-            let b = bounds
-                .iter()
-                .find(|b| b.from == from && b.to == to)
-                .unwrap();
+            let b = bound(&bounds, from, to, ComponentId::B1);
             assert_eq!(r1(b.pad_distance), 492.4, "{from}->{to}");
+        }
+        for (from, to) in [(1, 2), (2, 1)] {
+            assert_eq!(
+                bound(&bounds, from, to, ComponentId::B1).pad_distance,
+                995.0
+            );
         }
     }
 
@@ -559,8 +828,9 @@ mod tests {
         }
     }
 
-    /// ref-4 §9.1's table, on the nearest pair of gates: weapon, effective
-    /// reach, distance to travel, launch tick, earliest impact tick.
+    /// ref-4 §9.1's table, on the nearest pairs of gates: weapon, effective
+    /// reach, distance to travel, launch tick, earliest impact tick. The
+    /// 1–2 pair is Astra's independent figures (cp1 review).
     #[test]
     fn earliest_impact_table_is_reproduced() {
         use ComponentId::*;
@@ -571,13 +841,11 @@ mod tests {
             (L1, 432.0, 60.4, 22, 62),
             (L2, 646.0, 0.0, 0, 60),
         ];
-        let bounds = earliest_impacts(&Field::crossroads(), &rules());
+        let bounds = earliest_impacts(&Field::crossroads(), &rules()).unwrap();
+        assert_eq!(bounds.len(), 6 * 5);
         for (from, to) in [(1, 3), (2, 3), (3, 1), (3, 2)] {
             for (weapon, reach, travel, launch, impact) in table {
-                let b = bounds
-                    .iter()
-                    .find(|b| b.from == from && b.to == to && b.weapon == weapon)
-                    .unwrap();
+                let b = bound(&bounds, from, to, weapon);
                 assert_eq!(r1(b.reach), reach, "{weapon:?} reach");
                 assert_eq!(r1(b.travel), travel, "{weapon:?} travel");
                 assert_eq!(b.launch_tick, launch, "{weapon:?} launch");
@@ -585,40 +853,265 @@ mod tests {
                 assert!(b.passes());
             }
         }
-        // "The earliest is tick 52, six ticks after the last deployment."
+        for (from, to) in [(1, 2), (2, 1)] {
+            for (weapon, impact) in [(B1, 215), (B2, 197), (B3, 177), (L1, 187), (L2, 154)] {
+                assert_eq!(bound(&bounds, from, to, weapon).impact_tick, impact);
+            }
+        }
         let earliest = bounds.iter().map(|b| b.impact_tick).min().unwrap();
         assert_eq!(earliest, 52);
         assert_eq!(rules().params.last_deployment_tick(), 46);
     }
 
-    // A plain two-gate field that passes everything, for the failure tests.
-    fn open_field() -> Field {
-        Field {
-            name: "open".into(),
-            width: 1400.0,
-            height: 900.0,
-            gates: vec![
-                crate::field::Gate::with_cell_pads(
-                    1,
-                    Rect::from_corners(Vec2::new(30.0, 390.0), Vec2::new(210.0, 510.0)),
-                    Inward::PlusX,
-                    30.0,
-                ),
-                crate::field::Gate::with_cell_pads(
-                    2,
-                    Rect::from_corners(Vec2::new(1190.0, 390.0), Vec2::new(1370.0, 510.0)),
-                    Inward::MinusX,
-                    30.0,
-                ),
-            ],
-            obstacles: vec![],
+    // ------------------------------------------------------------- K1 pads
+
+    #[test]
+    fn k1_coincident_pads_are_refused() {
+        let mut f = open_field();
+        let first = f.gates[0].pads[0];
+        f.gates[0].pads = vec![first; 24];
+        let v = check_field(&f, &rules());
+        assert!(v.contains(&FieldViolation::PadsOverlap {
+            gate: 1,
+            a: 0,
+            b: 1
+        }));
+        assert!(v.contains(&FieldViolation::PadsOverlap {
+            gate: 1,
+            a: 22,
+            b: 23
+        }));
+    }
+
+    #[test]
+    fn k1_pads_20_m_apart_overlap() {
+        let mut f = open_field();
+        // Pad 1 is (195, 435); move it to 20 m below pad 0 at (195, 405).
+        f.gates[0].pads[1] = Vec2::new(195.0, 425.0);
+        assert!(
+            check_field(&f, &rules()).contains(&FieldViolation::PadsOverlap {
+                gate: 1,
+                a: 0,
+                b: 1
+            })
+        );
+    }
+
+    #[test]
+    fn k1_a_pad_disc_must_lie_inside_its_gate() {
+        let mut f = open_field();
+        // 1 m inside the gate's right edge: the centre is in, the disc is not.
+        f.gates[0].pads[0] = Vec2::new(209.0, 405.0);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::BadPad { gate: 1, pad: 0 }]
+        );
+        let mut f = open_field();
+        f.gates[0].pads[0] = Vec2::new(f64::NAN, 405.0);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::BadPad { gate: 1, pad: 0 }]
+        );
+    }
+
+    #[test]
+    fn k1_pads_out_of_deployment_order_are_refused() {
+        let mut f = open_field();
+        f.gates[1].pads.reverse();
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::PadsOutOfOrder { gate: 2 }]
+        );
+        let mut f = open_field();
+        f.gates[0].pads.swap(5, 6);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::PadsOutOfOrder { gate: 1 }]
+        );
+    }
+
+    #[test]
+    fn k1_exactly_one_pad_per_roster_place() {
+        let mut f = open_field();
+        f.gates[0].pads.truncate(20);
+        assert!(
+            check_field(&f, &rules()).contains(&FieldViolation::WrongPadCount {
+                gate: 1,
+                pads: 20,
+                needed: 24
+            })
+        );
+        // A 25th pad, well clear of the others, is refused too.
+        let mut f = open_field();
+        f.gates[0] = Gate::with_cell_pads(1, rect(30.0, 390.0, 240.0, 510.0), Inward::PlusX, 30.0);
+        assert_eq!(f.gates[0].pads.len(), 28);
+        assert!(
+            check_field(&f, &rules()).contains(&FieldViolation::WrongPadCount {
+                gate: 1,
+                pads: 28,
+                needed: 24
+            })
+        );
+    }
+
+    #[test]
+    fn k1_the_pad_must_hold_the_largest_unit() {
+        let mut r = rules();
+        r.params.launch_pad_radius = 11.0;
+        assert_eq!(
+            check_field(&open_field(), &r),
+            vec![FieldViolation::Rules(RulesProblem::PadTooSmall {
+                pad: 11.0,
+                largest_unit: 12.0
+            })]
+        );
+    }
+
+    // ------------------------------------------------------ K2 numbering
+
+    #[test]
+    fn k2_duplicate_gate_numbers_are_refused_and_do_not_hide_check_3() {
+        // Two gates close enough for a B3 to fire on tick 0, both numbered 1.
+        let mut f = open_field();
+        f.gates[1] = gate(1, 445.0, 390.0, Inward::MinusX);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::DuplicateGateNumber { number: 1 }]
+        );
+        // Renumbered, check 3 finds them.
+        f.gates[1].number = 2;
+        assert!(check_field(&f, &rules())
+            .iter()
+            .any(|x| matches!(x, FieldViolation::EarlyImpact { from: 1, to: 2, .. })));
+    }
+
+    #[test]
+    fn k2_impact_pairs_are_entries_not_numbers() {
+        // With duplicate numbers the public bound refuses rather than
+        // silently skipping pairs.
+        let mut f = open_field();
+        f.gates[1].number = 1;
+        assert_eq!(
+            earliest_impacts(&f, &rules()),
+            Err(vec![FieldViolation::DuplicateGateNumber { number: 1 }])
+        );
+    }
+
+    #[test]
+    fn k2_duplicate_obstacle_numbers_are_refused() {
+        let mut f = open_field();
+        f.obstacles.push(disc(4, 700.0, 200.0, 20.0));
+        f.obstacles.push(disc(4, 700.0, 700.0, 20.0));
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::DuplicateObstacleNumber { number: 4 }]
+        );
+    }
+
+    #[test]
+    fn k2_a_field_needs_two_gates() {
+        let mut f = open_field();
+        f.gates.truncate(1);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::TooFewGates { count: 1 }]
+        );
+        f.gates.clear();
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::TooFewGates { count: 0 }]
+        );
+    }
+
+    // ------------------------------------------------- K3 malformed input
+
+    #[test]
+    fn k3_a_gate_with_no_pads_is_refused_promptly() {
+        let mut f = open_field();
+        f.gates[0].pads.clear();
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::WrongPadCount {
+                gate: 1,
+                pads: 0,
+                needed: 24
+            }]
+        );
+        assert!(earliest_impacts(&f, &rules()).is_err());
+    }
+
+    #[test]
+    fn k3_a_zero_area_gate_is_refused_without_panicking() {
+        let mut f = open_field();
+        f.gates[0].area = rect(30.0, 390.0, 30.0, 510.0);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::BadGateArea { gate: 1 }]
+        );
+    }
+
+    #[test]
+    fn k3_non_finite_or_empty_dimensions_are_refused() {
+        for (w, h) in [
+            (f64::INFINITY, 900.0),
+            (1400.0, f64::NAN),
+            (0.0, 900.0),
+            (-5.0, 900.0),
+        ] {
+            let mut f = open_field();
+            f.width = w;
+            f.height = h;
+            let v = check_field(&f, &rules());
+            assert_eq!(v.len(), 1, "{w} x {h}");
+            assert!(matches!(v[0], FieldViolation::BadDimensions { .. }));
         }
     }
 
     #[test]
-    fn the_open_field_is_valid() {
-        assert_eq!(check_field(&open_field(), &rules()), vec![]);
+    fn k3_bad_movement_parameters_are_refused_before_computing() {
+        let mut r = rules();
+        r.movement.accel_divisor = 0.0;
+        assert_eq!(
+            earliest_impacts(&Field::crossroads(), &r),
+            Err(vec![FieldViolation::Rules(RulesProblem::NotPositive(
+                "accel_divisor"
+            ))])
+        );
+        let mut r = rules();
+        r.movement.speed_cap = -4.0;
+        assert_eq!(
+            check_field(&Field::crossroads(), &r),
+            vec![FieldViolation::Rules(RulesProblem::NotPositive(
+                "speed_cap"
+            ))]
+        );
     }
+
+    #[test]
+    fn k3_bad_circles_and_obstacles_outside_the_field_are_refused() {
+        let mut f = open_field();
+        f.obstacles.push(disc(1, 700.0, 450.0, 0.0));
+        f.obstacles.push(disc(2, 700.0, 200.0, f64::NAN));
+        f.obstacles.push(disc(3, 1390.0, 100.0, 20.0));
+        f.obstacles.push(disc(4, 700.0, 880.0, 20.0)); // touches the edge: allowed
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![
+                FieldViolation::BadObstacle { obstacle: 1 },
+                FieldViolation::BadObstacle { obstacle: 2 },
+                FieldViolation::ObstacleOutsideField { obstacle: 3 },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_gate_outside_the_field_is_refused() {
+        let mut f = open_field();
+        f.gates[1] = gate(2, 1300.0, 390.0, Inward::MinusX);
+        assert!(check_field(&f, &rules()).contains(&FieldViolation::GateOutsideField { gate: 2 }));
+    }
+
+    // ------------------------------------------------------- check 1, K7
 
     #[test]
     fn check_1_rejects_a_field_cut_in_two() {
@@ -626,29 +1119,12 @@ mod tests {
         f.obstacles.push(wall(1, 690.0, 0.0, 710.0, 900.0));
         assert_eq!(
             check_field(&f, &rules()),
-            vec![FieldViolation::NoRoute { from: 1, to: 2 }]
+            vec![FieldViolation::RouteNotCertified { from: 1, to: 2 }]
         );
     }
 
     #[test]
     fn check_1_measures_the_width_of_a_gap() {
-        // A wall with a gap at the top: 20 m is too narrow for 24 m; 30 m
-        // is wide enough.
-        let narrow = {
-            let mut f = open_field();
-            f.obstacles.push(wall(1, 690.0, 20.0, 710.0, 900.0));
-            f
-        };
-        assert_eq!(
-            check_routes(&narrow, 12.0),
-            vec![FieldViolation::NoRoute { from: 1, to: 2 }]
-        );
-        let wide = {
-            let mut f = open_field();
-            f.obstacles.push(wall(1, 690.0, 30.0, 710.0, 900.0));
-            f
-        };
-        assert_eq!(check_routes(&wide, 12.0), vec![]);
         // A gap between two discs of radius 40, closed above and below by
         // walls that end inside the discs: 26 m passes, 22 m does not.
         let between = |gap: f64| {
@@ -657,34 +1133,73 @@ mod tests {
             let bottom = 450.0 + gap / 2.0 + 40.0;
             f.obstacles.push(wall(1, 690.0, 0.0, 710.0, top));
             f.obstacles.push(wall(2, 690.0, bottom, 710.0, 900.0));
-            for (n, y) in [(3, top), (4, bottom)] {
-                f.obstacles.push(Obstacle {
-                    number: n,
-                    shape: Shape::Circle(Circle {
-                        centre: Vec2::new(700.0, y),
-                        radius: 40.0,
-                    }),
-                });
-            }
+            f.obstacles.push(disc(3, 700.0, top, 40.0));
+            f.obstacles.push(disc(4, 700.0, bottom, 40.0));
             f
         };
         assert_eq!(check_routes(&between(26.0), 12.0), vec![]);
         assert_eq!(
             check_routes(&between(22.0), 12.0),
-            vec![FieldViolation::NoRoute { from: 1, to: 2 }]
+            vec![FieldViolation::RouteNotCertified { from: 1, to: 2 }]
+        );
+    }
+
+    fn corridor(top: f64, bottom: f64) -> Field {
+        let mut f = open_field();
+        f.obstacles.push(wall(1, 600.0, 0.0, 800.0, top));
+        f.obstacles.push(wall(2, 600.0, bottom, 800.0, 900.0));
+        f
+    }
+
+    #[test]
+    fn k7_an_exact_24_m_corridor_on_a_grid_row_is_certified() {
+        // Tangential contact is allowed (ref-5 §9.1 check 1).
+        assert_eq!(check_field(&corridor(438.0, 462.0), &rules()), vec![]);
+    }
+
+    #[test]
+    fn k7_an_offset_24_5_m_corridor_is_not_certified() {
+        // 437.5–462.0 leaves the L centre a band 449.5–450.0, which holds
+        // the grid row y = 450: certified. Shifted down 0.75 m the band is
+        // 450.25–450.75 and holds no grid row: a real route the V0 grid
+        // cannot certify. This is the authoring restriction ref-5 §9.1
+        // states, not a proof that no route exists.
+        assert_eq!(check_field(&corridor(437.5, 462.0), &rules()), vec![]);
+        assert_eq!(
+            check_field(&corridor(438.25, 462.75), &rules()),
+            vec![FieldViolation::RouteNotCertified { from: 1, to: 2 }]
         );
     }
 
     #[test]
-    fn check_2_rejects_an_obstacle_in_a_gate_and_overlapping_gates() {
+    fn k7_a_gate_centre_off_the_grid_uses_the_nodes_around_it() {
         let mut f = open_field();
-        f.obstacles.push(Obstacle {
-            number: 9,
-            shape: Shape::Circle(Circle {
-                centre: Vec2::new(220.0, 450.0),
-                radius: 15.0,
-            }),
-        });
+        f.gates[0] = Gate::with_cell_pads(1, rect(30.5, 390.5, 210.5, 510.5), Inward::PlusX, 30.0);
+        assert_eq!(f.gates[0].centre(), Vec2::new(120.5, 450.5));
+        assert_eq!(check_field(&f, &rules()), vec![]);
+    }
+
+    #[test]
+    fn check_1_every_pad_needs_a_clear_path_to_its_centre() {
+        // An obstacle touching gate 1's edge from outside cannot reach a
+        // 12 m disc on any pad's path, because the pad discs lie inside the
+        // gate. With a 20 m disc (check_routes called directly) the path
+        // from pad (195, 435) passes within 18.5 m of it and is reported.
+        let mut f = open_field();
+        f.obstacles.push(disc(1, 225.0, 450.0, 15.0)); // touches gate 1's edge
+        assert_eq!(check_field(&f, &rules()), vec![]);
+        // Directly: a pad path blocked by an obstacle is reported.
+        assert!(check_routes(&f, 20.0)
+            .iter()
+            .any(|x| matches!(x, FieldViolation::PadNotConnected { gate: 1, .. })));
+    }
+
+    // ------------------------------------------------------------ check 2
+
+    #[test]
+    fn check_2_obstacle_in_a_gate_and_overlapping_gates() {
+        let mut f = open_field();
+        f.obstacles.push(disc(9, 220.0, 450.0, 15.0));
         assert_eq!(
             check_gate_overlaps(&f),
             vec![FieldViolation::ObstacleInGate {
@@ -692,34 +1207,27 @@ mod tests {
                 gate: 1
             }]
         );
-        // Touching only is not overlap (TOUCHING_IS_OVERLAP = false).
-        f.obstacles[0].shape = Shape::Circle(Circle {
-            centre: Vec2::new(225.0, 450.0),
-            radius: 15.0,
-        });
+        // Touching only is not overlap (ref-5 §9.1 check 2).
+        f.obstacles[0] = disc(9, 225.0, 450.0, 15.0);
         assert_eq!(check_gate_overlaps(&f), vec![]);
 
         let mut g = open_field();
-        g.gates[1] = crate::field::Gate::with_cell_pads(
-            2,
-            Rect::from_corners(Vec2::new(200.0, 400.0), Vec2::new(380.0, 520.0)),
-            Inward::MinusX,
-            30.0,
-        );
+        g.gates[1] = gate(2, 200.0, 400.0, Inward::MinusX);
         assert!(check_field(&g, &rules()).contains(&FieldViolation::GatesOverlap { a: 1, b: 2 }));
+        // Gates sharing an edge do not overlap.
+        let mut g = open_field();
+        g.gates[1] = gate(2, 210.0, 390.0, Inward::MinusX);
+        assert!(!check_field(&g, &rules())
+            .iter()
+            .any(|x| matches!(x, FieldViolation::GatesOverlap { .. })));
     }
+
+    // ------------------------------------------------------- check 3, K8
 
     #[test]
     fn check_3_rejects_gates_that_are_too_close() {
-        // Gate 2 moved to 250 m from gate 1's nearest pad: a B3 needs no
-        // travel at all and fires on tick 0.
         let mut f = open_field();
-        f.gates[1] = crate::field::Gate::with_cell_pads(
-            2,
-            Rect::from_corners(Vec2::new(445.0, 390.0), Vec2::new(625.0, 510.0)),
-            Inward::MinusX,
-            30.0,
-        );
+        f.gates[1] = gate(2, 445.0, 390.0, Inward::MinusX);
         let v = check_field(&f, &rules());
         assert!(v.contains(&FieldViolation::EarlyImpact {
             from: 1,
@@ -735,35 +1243,94 @@ mod tests {
 
     #[test]
     fn check_3_is_strict() {
-        // Place gate 2 so the fastest B3 impact is exactly tick 46: travel
-        // for 47 steps is 4 × 47 − 28 = 160 m, plus 312 m reach.
+        // B3 landing exactly on tick 46: travel for 47 steps is 4 × 47 − 28
+        // = 160 m, plus 312 m reach, from the pad at x = 195.
         let mut f = open_field();
-        let x0 = 195.0 + 160.0 + 312.0;
-        f.gates[1] = crate::field::Gate::with_cell_pads(
-            2,
-            Rect::from_corners(Vec2::new(x0, 390.0), Vec2::new(x0 + 180.0, 510.0)),
-            Inward::MinusX,
-            30.0,
-        );
-        let b3 = earliest_impacts(&f, &rules())
-            .into_iter()
-            .find(|b| b.from == 1 && b.to == 2 && b.weapon == ComponentId::B3)
-            .unwrap();
+        f.gates[1] = gate(2, 195.0 + 160.0 + 312.0, 390.0, Inward::MinusX);
+        let bounds = earliest_impacts(&f, &rules()).unwrap();
+        let b3 = bound(&bounds, 1, 2, ComponentId::B3);
         assert_eq!(b3.impact_tick, 46);
         assert!(!b3.passes());
     }
 
+    /// K8: each input to check 3 changed on its own, expected ticks worked
+    /// by hand on Crossroads' nearest pair (1→3, 492.392 m).
     #[test]
-    fn check_4_rejects_a_small_field() {
+    fn k8_check_3_follows_every_input() {
+        use ComponentId::*;
+        let f = Field::crossroads();
+        let tick = |r: &Rules, w| bound(&earliest_impacts(&f, r).unwrap(), 1, 3, w).impact_tick;
+        let set_beam = |r: &mut Rules, id, range| {
+            for c in &mut r.catalogue.components {
+                if let (true, crate::catalogue::ComponentKind::Beam(b)) = (c.id == id, &mut c.kind)
+                {
+                    b.range = range;
+                }
+            }
+        };
+
+        // B3 range 300 → 250: reach 262, travel 230.39, 4n − 28 ≥ 230.39
+        // at n = 65, launch 64.
+        let mut r = rules();
+        set_beam(&mut r, B3, 250.0);
+        assert_eq!(tick(&r, B3), 64);
+
+        // L radius 12 → 10: B1 reach 160, travel 332.39, n = 91, launch 90.
+        let mut r = rules();
+        r.catalogue.chassis[2].radius = 10.0;
+        assert_eq!(tick(&r, B1), 90);
+
+        // L1 flight 40 → 50: launch 22, impact 72.
+        let mut r = rules();
+        for c in &mut r.catalogue.components {
+            if let crate::catalogue::ComponentKind::Lob(l) = &mut c.kind {
+                if c.id == L1 {
+                    l.flight = 50;
+                }
+            }
+        }
+        assert_eq!(tick(&r, L1), 72);
+
+        // Speed cap 4 → 5 (acceleration 1/3): 40 m in 15 steps, then 5n −
+        // 35 ≥ 180.39 at n = 44, launch 43.
+        let mut r = rules();
+        r.movement.speed_cap = 5.0;
+        assert_eq!(tick(&r, B3), 43);
+
+        // Acceleration divisor 15 → 10: 22 m in 10 steps, then 4n − 18 ≥
+        // 180.39 at n = 50, launch 49.
+        let mut r = rules();
+        r.movement.accel_divisor = 10.0;
+        assert_eq!(tick(&r, B3), 49);
+
+        // Scatter 3% → 0: L2 reach 628, still 0 m to travel, impact 60;
+        // L1 reach 420, travel 72.39, 4n − 28 ≥ 72.39 at n = 26, launch
+        // 25, impact 65.
+        let mut r = rules();
+        r.catalogue.lob_scatter_fraction = 0.0;
+        assert_eq!((tick(&r, L1), tick(&r, L2)), (65, 60));
+
+        // Deployment interval 2 → 3: the last deployment is tick 69, and
+        // B3's 52 now fails.
+        let mut r = rules();
+        r.params.deployment_interval = 3;
+        assert!(check_field(&f, &r).contains(&FieldViolation::EarlyImpact {
+            from: 1,
+            to: 3,
+            weapon: B3,
+            tick: 52,
+            last_deployment: 69,
+        }));
+    }
+
+    // ------------------------------------------------------------ check 4
+
+    #[test]
+    fn check_4_rejects_a_small_field_and_accepts_equality() {
         let mut f = open_field();
         f.width = 800.0;
         f.height = 600.0;
-        f.gates[1] = crate::field::Gate::with_cell_pads(
-            2,
-            Rect::from_corners(Vec2::new(590.0, 390.0), Vec2::new(770.0, 510.0)),
-            Inward::MinusX,
-            30.0,
-        );
+        f.gates[1] = gate(2, 590.0, 390.0, Inward::MinusX);
         assert_eq!(
             check_diagonal(&f, &rules().catalogue),
             vec![FieldViolation::DiagonalTooShort {
@@ -771,39 +1338,38 @@ mod tests {
                 needed: 1200.0
             }]
         );
+        // 720 × 960 has a diagonal of exactly 1200: passes (K9).
+        f.width = 720.0;
+        f.height = 960.0;
+        assert_eq!(f.diagonal(), 1200.0);
+        assert_eq!(check_diagonal(&f, &rules().catalogue), vec![]);
     }
 
-    #[test]
-    fn malformed_gates_are_rejected() {
-        let mut f = open_field();
-        f.gates[0].pads.truncate(20);
-        f.gates[1].area = Rect::from_corners(Vec2::new(1300.0, 390.0), Vec2::new(1480.0, 510.0));
-        let v = check_field(&f, &rules());
-        assert!(v.contains(&FieldViolation::TooFewPads {
-            gate: 1,
-            pads: 20,
-            needed: 24
-        }));
-        assert!(v.contains(&FieldViolation::GateOutsideField { gate: 2 }));
-        assert!(v
-            .iter()
-            .any(|x| matches!(x, FieldViolation::PadOutsideGate { gate: 2, .. })));
-    }
+    // ------------------------------------------------------ K10 fairness
 
     #[test]
-    fn gate_order_does_not_change_the_verdict() {
-        // Fairness: listing the gates in another order finds the same
-        // violations, up to the order they are reported in.
+    fn k10_gate_and_obstacle_order_do_not_change_the_verdict() {
+        // A field with several kinds of violation at once.
         let mut f = open_field();
-        f.obstacles.push(wall(1, 690.0, 0.0, 710.0, 900.0));
+        f.gates.push(gate(3, 300.0, 390.0, Inward::MinusX)); // too close to gate 1
+        f.obstacles.push(wall(1, 690.0, 0.0, 710.0, 900.0)); // cuts 1 and 3 from 2
+        f.obstacles.push(disc(2, 1200.0, 450.0, 15.0)); // inside gate 2
+        f.obstacles.push(disc(3, 900.0, 100.0, 30.0)); // harmless
         let mut g = f.clone();
         g.gates.reverse();
+        g.obstacles.reverse();
+
+        // Unordered pairs are normalised; ordered impact pairs keep their
+        // direction.
         let norm = |v: Vec<FieldViolation>| {
             let mut s: Vec<String> = v
                 .into_iter()
                 .map(|x| match x {
-                    FieldViolation::NoRoute { from, to } => {
-                        format!("NoRoute {}-{}", from.min(to), from.max(to))
+                    FieldViolation::RouteNotCertified { from, to } => {
+                        format!("Route {}-{}", from.min(to), from.max(to))
+                    }
+                    FieldViolation::GatesOverlap { a, b } => {
+                        format!("GatesOverlap {}-{}", a.min(b), a.max(b))
                     }
                     other => format!("{other:?}"),
                 })
@@ -811,9 +1377,12 @@ mod tests {
             s.sort();
             s
         };
-        assert_eq!(
-            norm(check_field(&f, &rules())),
-            norm(check_field(&g, &rules()))
-        );
+        let a = norm(check_field(&f, &rules()));
+        let kinds: std::collections::BTreeSet<&str> = a
+            .iter()
+            .map(|s| s.split([' ', '{']).next().unwrap())
+            .collect();
+        assert!(kinds.len() >= 4, "{kinds:?}");
+        assert_eq!(a, norm(check_field(&g, &rules())));
     }
 }
