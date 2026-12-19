@@ -81,16 +81,21 @@ impl Gate {
     /// at the centre of each cell, ordered by [`order_pads`].
     ///
     /// Inputs that cannot make a sensible grid (a cell size that is not
-    /// finite and positive, an area that is not proper, or more than
-    /// [`MAX_CELL_PADS`] cells) give a gate with no pads, which field
-    /// validation then refuses, rather than a panic or a huge allocation.
+    /// finite and positive, an area that is not proper, fewer than one cell
+    /// either way, or more than [`MAX_CELL_PADS`] cells in either dimension
+    /// or in all) give a gate with no pads, which field validation then
+    /// refuses, rather than a panic, a huge allocation or a long empty loop
+    /// (review M4).
     pub fn with_cell_pads(number: u32, area: Rect, inward: Inward, cell: f64) -> Self {
         let cols = (area.width() / cell).round();
         let rows = (area.height() / cell).round();
+        let max = MAX_CELL_PADS as f64;
         let sensible = cell.is_finite()
             && cell > 0.0
             && area.is_proper()
-            && cols * rows <= MAX_CELL_PADS as f64;
+            && (1.0..=max).contains(&cols)
+            && (1.0..=max).contains(&rows)
+            && cols * rows <= max;
         let (cols, rows) = if sensible {
             (cols as usize, rows as usize)
         } else {

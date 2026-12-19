@@ -196,6 +196,8 @@ pub enum RulesProblem {
     NotPositive(&'static str),
     /// A parameter that must be finite and not negative is not.
     Negative(&'static str),
+    /// A derived figure would not fit its type.
+    TooLarge(&'static str),
     /// The launch pad cannot hold the largest legal unit.
     PadTooSmall {
         /// Launch pad radius.
@@ -262,6 +264,18 @@ impl Rules {
         }
         if self.params.max_roster_units == 0 {
             out.push(RulesProblem::NotPositive("max_roster_units"));
+        }
+        // Derived figures the validator divides by or counts in ticks (M4).
+        let accel = mv.max_acceleration();
+        let inputs_ok = [mv.speed_cap, mv.accel_divisor]
+            .iter()
+            .all(|v| v.is_finite() && *v > 0.0);
+        if inputs_ok && !(accel.is_finite() && accel > 0.0) {
+            out.push(RulesProblem::NotPositive("max_acceleration"));
+        }
+        let last = self.params.max_roster_units.saturating_sub(1);
+        if last.checked_mul(self.params.deployment_interval).is_none() {
+            out.push(RulesProblem::TooLarge("last deployment tick"));
         }
         let largest = self.catalogue.largest_radius();
         if self.params.launch_pad_radius < largest {

@@ -621,16 +621,55 @@ pub fn attacker_travel(n: u32, cap: f64, accel: f64) -> f64 {
 /// accept an unsafe one.
 pub const IMPACT_TRAVEL_TOLERANCE: f64 = 1e-9;
 
-/// The fewest movement steps that cover `distance`. Callers guarantee a
-/// finite distance and positive `cap` and `accel` ([`Rules::check`]).
+/// The fewest movement steps that cover `distance`, saturating at
+/// `u32::MAX` (a count that large is later than any representable tick, so
+/// the check-3 comparison stays correct). Callers guarantee a finite
+/// distance and positive, finite `cap` and `accel` ([`Rules::check`]).
+///
+/// Closed form plus a bounded correction, so tiny but legal figures (a
+/// 1e-9 m/tick speed cap, say) cost no more than ref-6's (review M4).
 fn steps_to_cover(distance: f64, cap: f64, accel: f64) -> u32 {
-    let mut n = 0;
-    let mut covered = 0.0;
-    while covered < distance - IMPACT_TRAVEL_TOLERANCE {
-        n += 1;
-        covered += cap.min(accel * f64::from(n));
+    let d = distance - IMPACT_TRAVEL_TOLERANCE;
+    if d <= 0.0 {
+        return 0;
     }
-    n
+    // kc: the first step at which speed reaches the cap.
+    // Rounding can put the estimate one off either way; beyond 2^53 the
+    // adjustment cannot move it and is not needed, so it is bounded.
+    let mut kc = (cap / accel).ceil().max(1.0);
+    for _ in 0..2 {
+        if kc > 1.0 && accel * (kc - 1.0) >= cap {
+            kc -= 1.0;
+        }
+        if accel * kc < cap {
+            kc += 1.0;
+        }
+    }
+    // Distance covered after n steps (attacker_travel in closed form).
+    let covered = |n: f64| {
+        if n < kc {
+            accel * n * (n + 1.0) / 2.0
+        } else {
+            accel * (kc - 1.0) * kc / 2.0 + cap * (n - kc + 1.0)
+        }
+    };
+    let ramp = covered(kc - 1.0);
+    let mut n = if d <= ramp {
+        ((-1.0 + (1.0 + 8.0 * d / accel).sqrt()) / 2.0).ceil()
+    } else {
+        kc - 1.0 + ((d - ramp) / cap).ceil()
+    };
+    if n.is_nan() || n >= f64::from(u32::MAX) {
+        return u32::MAX;
+    }
+    // The estimate is within a step or two of the answer.
+    while covered(n) < d {
+        n += 1.0;
+    }
+    while n > 0.0 && covered(n - 1.0) >= d {
+        n -= 1.0;
+    }
+    n.min(f64::from(u32::MAX)) as u32
 }
 
 /// Check 3's bound for every ordered pair of distinct gates and every
@@ -694,7 +733,7 @@ fn impact_bounds(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
                     travel,
                     steps,
                     launch_tick,
-                    impact_tick: launch_tick + flight,
+                    impact_tick: launch_tick.saturating_add(flight),
                     last_deployment,
                 });
             }
@@ -1384,5 +1423,76 @@ mod tests {
             .collect();
         assert!(kinds.len() >= 4, "{kinds:?}");
         assert_eq!(a, norm(check_field(&g, &rules())));
+    }
+
+    /// M4: the closed form agrees with the step-by-step sum it replaced,
+    /// for ref-6 and for awkward figures, at every distance that is a step
+    /// boundary and just either side of one.
+    #[test]
+    fn m4_steps_to_cover_matches_the_sum() {
+        for (cap, accel) in [
+            (4.0, 4.0 / 15.0),
+            (5.0, 0.5),
+            (3.0, 0.7),
+            (1.0, 1.0),
+            (2.5, 3.0),
+        ] {
+            assert_eq!(steps_to_cover(0.0, cap, accel), 0);
+            for n in 1..=200u32 {
+                let at = attacker_travel(n, cap, accel);
+                assert_eq!(steps_to_cover(at, cap, accel), n, "{cap} {accel} at {n}");
+                assert_eq!(steps_to_cover(at + 1e-6, cap, accel), n + 1);
+                assert_eq!(steps_to_cover(at - 1e-6, cap, accel), n);
+            }
+        }
+    }
+
+    /// M4: finite but extreme figures finish at once. A 1e-9 m/tick speed
+    /// cap needs more steps than a u32 holds to cross Crossroads, which
+    /// saturates and passes check 3 (no shot can arrive early).
+    #[test]
+    fn m4_a_tiny_speed_cap_finishes_promptly() {
+        let mut r = rules();
+        r.movement.speed_cap = 1e-9;
+        let started = std::time::Instant::now();
+        let bounds = earliest_impacts(&Field::crossroads(), &r).unwrap();
+        assert!(started.elapsed().as_secs_f64() < 1.0);
+        assert!(bounds.iter().all(|b| b.passes()));
+        assert!(bounds.iter().any(|b| b.steps == u32::MAX));
+        assert_eq!(steps_to_cover(1e300, 1e-300, 1e-300), u32::MAX);
+        assert_eq!(steps_to_cover(100.0, 4.0, 1e-300), u32::MAX);
+    }
+
+    /// M4: rules whose derived figures do not fit are refused up front.
+    #[test]
+    fn m4_unrepresentable_deployment_ticks_and_zero_acceleration_are_refused() {
+        let mut r = rules();
+        r.params.deployment_interval = u32::MAX;
+        assert!(r
+            .check()
+            .contains(&RulesProblem::TooLarge("last deployment tick")));
+        let mut r = rules();
+        r.movement.speed_cap = 1e-300;
+        r.movement.accel_divisor = 1e300;
+        assert!(r
+            .check()
+            .contains(&RulesProblem::NotPositive("max_acceleration")));
+    }
+
+    /// M4: a gate a kilometre long and a third of a cell high has no rows;
+    /// one with too many columns on its own has none either. Both come back
+    /// at once with no pads.
+    #[test]
+    fn m4_degenerate_cell_grids_give_no_pads_promptly() {
+        let started = std::time::Instant::now();
+        let thin = Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(1e15, 10.0));
+        assert!(Gate::with_cell_pads(1, thin, Inward::PlusX, 30.0)
+            .pads
+            .is_empty());
+        let long = Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(3.0e5 + 30.0, 30.0));
+        assert!(Gate::with_cell_pads(1, long, Inward::PlusX, 30.0)
+            .pads
+            .is_empty());
+        assert!(started.elapsed().as_secs_f64() < 1.0);
     }
 }
