@@ -251,9 +251,10 @@ mod tests {
     }
 
     /// The same property played out: 24 Heavies (L chassis) at every gate
-    /// deploy on schedule and drive straight inward at full speed. No unit
-    /// is ever stopped by a closed pad, and all of them (72 on Crossroads's
-    /// three gates) are on the field after tick 46.
+    /// deploy on schedule and drive straight inward at full speed. All 72
+    /// (three Crossroads gates) are on the field after step 1 of tick 46,
+    /// no unit is ever stopped by a closed pad, and every one has made
+    /// real progress inward by tick 60.
     #[test]
     fn twenty_four_heavies_per_gate_deploy_and_drive_out_unhindered() {
         let rules = Rules::ref5();
@@ -264,17 +265,20 @@ mod tests {
             .iter()
             .map(|g| Schedule::new(g, &rules.params, 24).unwrap())
             .collect();
+        // (body, gate index, pad centre, deployment tick)
         let mut bodies: Vec<Body> = Vec::new();
+        let mut origin: Vec<(usize, Vec2, u32)> = Vec::new();
         for tick in 0..=60 {
-            for s in &schedules {
+            for (g, s) in schedules.iter().enumerate() {
                 for slot in s.deploying_on(tick) {
                     bodies.push(spawn(&heavy, slot));
+                    origin.push((g, slot.pad.centre, slot.tick));
                 }
             }
+            let expected = 3 * (tick.min(46) as usize / 2 + 1);
+            assert_eq!(bodies.len(), expected, "tick {tick}");
             let closed: Vec<Circle> = schedules.iter().flat_map(|s| s.closed_pads(tick)).collect();
-            if tick > 46 {
-                assert!(closed.is_empty());
-            }
+            assert_eq!(closed.len(), 72 - expected, "tick {tick}");
             let env = Surroundings::of(&field, closed);
             let cmds = vec![
                 Some(MoveCommand {
@@ -286,15 +290,63 @@ mod tests {
             let out = resolve_movement(&env, &mut bodies, &cmds);
             for (i, o) in out.iter().enumerate() {
                 assert!(
-                    !matches!(o.stopped_by, Some(Stop::Pad(_))),
+                    !o.stopped_by.iter().any(|s| matches!(s, Stop::Pad(_))),
                     "tick {tick}: unit {i} stopped by a closed pad"
                 );
             }
         }
-        assert_eq!(bodies.len(), 24 * field.gates.len());
         assert_eq!(bodies.len(), 72);
+        for (b, &(g, pad, d)) in bodies.iter().zip(&origin) {
+            let inward = field.gates[g].inward.vector();
+            let progress = (b.pos - pad).dot(inward);
+            // Ticks 0..=60 less the deployment tick, accelerating at vmax/15:
+            // even the last (tick 46, 15 ticks) covers well over 10 m.
+            assert!(progress > 10.0, "unit from tick {d}: {progress}");
+        }
     }
 
+    /// The other side of it: closed pads really are in the way. On
+    /// Crossroads no deployed unit can reach a pad behind it before it opens
+    /// (the column behind opens 8 ticks later), so a Trooper is placed just
+    /// outside gate 1, 1 m below the last pad (23, tick 46), and drives up
+    /// into it on tick 10. It is stopped touching the pad.
+    #[test]
+    fn a_closed_pad_stops_a_unit_driving_into_it() {
+        let rules = Rules::ref5();
+        let field = Field::crossroads();
+        let gate = &field.gates[0];
+        let s = Schedule::new(gate, &rules.params, 24).unwrap();
+        let last = s.slots[23];
+        assert_eq!((last.tick, last.pad.centre), (46, Vec2::new(45.0, 495.0)));
+        let trooper = rules.build_trooper();
+        let mut b = spawn(&trooper, &last);
+        b.pos = Vec2::new(45.0, 495.0 + 12.0 + trooper.radius + 1.0);
+        b.heading = std::f64::consts::FRAC_PI_2; // up the screen
+        b.speed = trooper.top_speed;
+        let mut bodies = vec![b];
+        let closed: Vec<Circle> = s.closed_pads(10).collect();
+        let k = closed
+            .iter()
+            .position(|c| c.centre == last.pad.centre)
+            .unwrap();
+        let env = Surroundings::of(&field, closed);
+        let cmd = Some(MoveCommand {
+            target_speed: trooper.top_speed,
+            turn: 0.0,
+        });
+        let out = resolve_movement(&env, &mut bodies, &[cmd]);
+        assert_eq!(out[0].stopped_by, vec![Stop::Pad(k)]);
+        assert!((out[0].distance - 1.0).abs() < 1e-9);
+        assert!((bodies[0].pos.dist(last.pad.centre) - (12.0 + trooper.radius)).abs() < 1e-9);
+        // Once the pad has opened (after tick 46) the way is clear.
+        let env = Surroundings::of(&field, s.closed_pads(46).collect());
+        let mut bodies = vec![spawn(&trooper, &last)];
+        bodies[0].pos = Vec2::new(45.0, 495.0 + 12.0 + trooper.radius + 1.0);
+        bodies[0].heading = std::f64::consts::FRAC_PI_2;
+        bodies[0].speed = trooper.top_speed;
+        let out = resolve_movement(&env, &mut bodies, &[cmd]);
+        assert!(!out[0].stopped());
+    }
     #[test]
     fn protection_ends_at_the_start_of_tick_d_plus_60() {
         let rules = Rules::ref5();
@@ -329,10 +381,12 @@ mod tests {
         assert!(!p.is_on());
     }
 
+    /// Played out: a Trooper deployed on pad 0 of gate 1 at tick 0 drives
+    /// inward. Protection is lost in the movement step of the first tick
+    /// that ends with its centre outside the gate rectangle (tick 15), and
+    /// not a tick later.
     #[test]
-    fn a_unit_driving_out_loses_protection_before_tick_60() {
-        // Played out: a Trooper deployed on pad 0 of gate 1 at tick 0 drives
-        // inward; it leaves the gate well before tick 60.
+    fn a_unit_driving_out_loses_protection_on_the_tick_it_leaves() {
         let rules = Rules::ref5();
         let field = Field::crossroads();
         let gate = &field.gates[0];
@@ -341,9 +395,9 @@ mod tests {
         let mut bodies = vec![spawn(&trooper, &s.slots[0])];
         let mut p = Protection::new(0, &rules.params);
         let env = Surroundings::of(&field, vec![]);
-        let mut lost_on = None;
         for tick in 0..60 {
             p.start_of_tick(tick);
+            assert!(p.is_on(), "tick {tick}: lost before leaving");
             resolve_movement(
                 &env,
                 &mut bodies,
@@ -353,12 +407,13 @@ mod tests {
                 })],
             );
             p.after_movement(bodies[0].pos, gate);
-            if !p.is_on() && lost_on.is_none() {
-                lost_on = Some(tick);
-                assert!(!gate.area.contains(bodies[0].pos));
+            if !gate.area.contains(bodies[0].pos) {
+                assert!(!p.is_on());
+                assert_eq!(tick, 15);
+                return;
             }
+            assert!(p.is_on());
         }
-        let t = lost_on.expect("left the gate");
-        assert!(t < 60, "lost on tick {t}");
+        panic!("never left the gate");
     }
 }
