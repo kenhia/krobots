@@ -696,6 +696,12 @@ fn every_piece_of_combat_state_is_in_the_hash() {
         &|s| s.in_flight[0].impact.x += 1.0,
         &|s| s.in_flight[0] = lob,
     );
+    check(
+        &mut s,
+        "launch distance",
+        &|s| s.in_flight[0].launch_distance += 1e-9,
+        &|s| s.in_flight[0] = lob,
+    );
     check(&mut s, "lob log", &|s| s.lobs[0].lands_on += 1, &|s| {
         s.lobs[0] = lob
     });

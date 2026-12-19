@@ -64,14 +64,13 @@ pub fn in_blast(impact: Vec2, blast_radius: f64, centre: Vec2) -> bool {
 /// [council]: "An aim coordinate within this tolerance of a field boundary
 /// is set to that boundary").
 pub fn aim_coordinate(c: f64, size: f64) -> Option<f64> {
-    if (0.0..=size).contains(&c) {
-        Some(c)
-    } else if (c - 0.0).abs() <= LOB_EPSILON {
+    // Nearness to a boundary first, from inside or out (D1, korg:5564).
+    if c.abs() <= LOB_EPSILON {
         Some(0.0)
     } else if (c - size).abs() <= LOB_EPSILON {
         Some(size)
     } else {
-        None
+        (0.0..=size).contains(&c).then_some(c)
     }
 }
 

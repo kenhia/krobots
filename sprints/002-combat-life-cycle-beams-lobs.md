@@ -632,3 +632,19 @@ same hash.
 
 The hashes differ from checkpoint 3 only because `LobShot::launch_distance`
 is now part of the hash. Every count in every run is the same as before.
+
+### Confirmation review and last fixes
+
+The overseer's reply is korg:5564. Astra's confirmation review is
+[sprint-002-cp4-astra.md](planning/reference-config/reviews/sprint-002-cp4-astra.md),
+with its brief beside it. It confirms C1 and C3 to C6, finds one blocker
+(D1) and raises three small points.
+
+| Fix | Test | Failed before as |
+| --- | --- | --- |
+| **D1** `aim_coordinate` checks nearness to each boundary first, from inside or outside, and only then accepts an interior coordinate or refuses an exterior one | `an_aim_just_inside_the_field_edge_is_set_onto_it_before_the_range` (Astra's two L1 examples: from x 119.99999999925 the aim is fired at 120; from x 400.0000000015 it is refused) | `AimOutOfRange` where `Fired` was expected |
+| | `a_lob_aim_within_the_tolerance_of_the_field_edge_is_on_it`, extended with an aim 1e-10 m inside each edge | the aim was left unmoved |
+| **D2** the beam vertex test requires `along ≥ 0`; a vertex behind the origin is left to the origin's own distance test | `a_vertex_behind_the_origin_is_not_met` (0.9e-9 m behind, 0.9e-9 m beside) | planted: the old `along ≥ −ε` returned a contact at 0 |
+| **D3** | `a_lob_range_limit_reached_by_rounding_is_the_limit`, now with an aim 0.5e-9 m past each limit, where the raw and canonical distances give different impacts | planted: scatter fed the raw distance |
+| | `every_piece_of_combat_state_is_in_the_hash` changes `launch_distance` alone | planted: `launch_distance` not hashed |
+| **D4** | status sentence in the ruleset, the reference configuration and the roadmap replaced with the wording Astra proposed in the review | — |

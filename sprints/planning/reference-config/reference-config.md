@@ -7,8 +7,11 @@ verbatim). He accepted all of them, so the passages that were marked
 (§11). He added two things, each marked "ref-8": reachability is checked for
 a disc 10% larger than the largest chassis (§9.1), and a starting survey
 (§2.2, one new match parameter). ref-7 is frozen as
-`drafts/reference-config-v7.md`. The simulator implements ref-8 as of
-sprint 002. Astra reviewed this text; its
+`drafts/reference-config-v7.md`. As of sprint 002, the simulator follows draft
+v9 and ref-8 for the simulation core, sensing, unit life cycle and weapons.
+Firing reveals, hit reports, scoring, arena broadcasts and segment end are
+scheduled for sprint 003. Coaches, orders and the spec scout's fixed
+controller follow later. Astra reviewed this text; its
 corrections are in ([reviews/ken-rulings-astra.md](reviews/ken-rulings-astra.md)).
 
 Before the combat build Astra also settled three things a builder would have

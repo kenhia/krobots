@@ -222,7 +222,39 @@ fn a_lob_range_limit_reached_by_rounding_is_the_limit() {
         assert_eq!(l.impact, impact(aim, limit, 0.03, u, v));
         let beyond = Vec2::new(to + outward, y);
         assert_eq!(request_from(from, beyond).0, range, "{beyond:?}");
+        // D3 (korg:5564): 0.5e-9 m past the limit, where the raw and the
+        // canonical distance give different impacts: the canonical one is
+        // used for scatter.
+        let near = Vec2::new(to + outward * 0.5e-3, y);
+        let (r, l, seed) = request_from(from, near);
+        assert_eq!(r, FireResult::Fired, "{near:?}");
+        let l = l.unwrap();
+        assert_eq!(l.launch_distance, limit);
+        let (u, v) = scatter_draws(seed, 1, unit_uid(TeamId(1), 0).0, 0);
+        let raw = impact(near, from.dist(near), 0.03, u, v);
+        let canonical = impact(near, limit, 0.03, u, v);
+        assert_ne!(raw, canonical, "the fixture distinguishes them");
+        assert_eq!(l.impact, canonical);
     }
+}
+
+/// D1 (korg:5564), Astra's L1 examples at y = 300: an aim 7.5e-10 m inside
+/// the left edge is set to x = 0 before the range is measured (ref-8 §4.6
+/// [council]: "Test the field boundary first. An aim coordinate within this
+/// tolerance of a field boundary is set to that boundary. Calculate the
+/// launch distance [...] to the resulting aim point."). From x =
+/// 119.99999999925 that is 120 m less 7.5e-10: fired, at 120. From x =
+/// 400.0000000015 it is 1.5e-9 m beyond 400: refused.
+#[test]
+fn an_aim_just_inside_the_field_edge_is_set_onto_it_before_the_range() {
+    let aim = Vec2::new(0.000_000_000_75, 300.0);
+    let (r, l, _) = request_from(Vec2::new(119.999_999_999_25, 300.0), aim);
+    assert_eq!(r, FireResult::Fired);
+    let l = l.unwrap();
+    assert_eq!((l.aim, l.launch_distance), (Vec2::new(0.0, 300.0), 120.0));
+    let (r, l, _) = request_from(Vec2::new(400.000_000_001_5, 300.0), aim);
+    assert_eq!(r, FireResult::Refused(Refusal::AimOutOfRange));
+    assert!(l.is_none());
 }
 
 /// C2, the field boundary on both axes: "Test the field boundary first. An
@@ -259,6 +291,11 @@ fn a_lob_aim_within_the_tolerance_of_the_field_edge_is_on_it() {
         let (r, l, _) = request_from(from, aim);
         assert_eq!(r, FireResult::Fired, "{aim:?}");
         assert_eq!(l.unwrap().aim, on);
+        // D1 (korg:5564): 1e-10 m inside the edge is set onto it too.
+        let inside = on - (aim - on);
+        let (r, l, _) = request_from(from, inside);
+        assert_eq!(r, FireResult::Fired, "{inside:?}");
+        assert_eq!(l.unwrap().aim, on, "{inside:?}");
         let out = on + (aim - on) * 1e4;
         assert_eq!(request_from(from, out).0, off, "{out:?}");
     }

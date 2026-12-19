@@ -15,8 +15,11 @@ The fuller version of this plan, with what each step has to prove, is
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
   reachability margin, a starting survey and one contact identity per enemy
-  unit. The simulator implements v9 and ref-8 as of sprint 002, except
-  what sprint 003 builds.
+  unit. As of sprint 002, the simulator follows draft v9 and ref-8 for the
+  simulation core, sensing, unit life cycle and weapons. Firing reveals, hit
+  reports, scoring, arena broadcasts and segment end are scheduled for
+  sprint 003. Coaches, orders and the spec scout's fixed controller follow
+  later.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second

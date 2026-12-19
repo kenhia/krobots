@@ -130,8 +130,10 @@ pub fn ray_polygon(from: Vec2, dir: Vec2, p: &ConvexPolygon) -> Option<f64> {
     for &v in p.vertices() {
         let ov = v - from;
         let along = ov.dot(dir);
-        if ov.cross(dir).abs() <= BEAM_EPSILON && along >= -BEAM_EPSILON {
-            take(along.max(0.0));
+        // A vertex behind the origin is covered by the origin's own
+        // distance test below (D2, korg:5564).
+        if ov.cross(dir).abs() <= BEAM_EPSILON && along >= 0.0 {
+            take(along);
         }
     }
     if p.edges()
@@ -717,6 +719,20 @@ mod tests {
             let p = ConvexPolygon::new(vs).unwrap();
             assert_eq!(ray_polygon(from, east(), &p), None);
         }
+    }
+
+    /// D2 (korg:5564): a vertex just behind the origin, within the
+    /// tolerance of the ray's line but farther than the tolerance from the
+    /// origin itself, is not met: the ray starts at its origin. Here the
+    /// vertex is 0.9e-9 m behind and 0.9e-9 m beside it, 1.27e-9 m away.
+    #[test]
+    fn a_vertex_behind_the_origin_is_not_met() {
+        let from = Vec2::new(100.0, 300.0);
+        let v = Vec2::new(100.0 - 0.9e-9, 300.0 - 0.9e-9);
+        assert!(from.dist(v) > BEAM_EPSILON);
+        let p =
+            ConvexPolygon::new(vec![v, Vec2::new(95.0, 295.0), Vec2::new(90.0, 299.9)]).unwrap();
+        assert_eq!(ray_polygon(from, east(), &p), None);
     }
 
     #[test]

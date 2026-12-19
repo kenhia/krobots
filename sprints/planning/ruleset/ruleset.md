@@ -7,10 +7,12 @@ now [agreed]. He amended one (§2: the field boundary is known "if the match
 provides it") and added two rules, each marked "v9": a starting survey (§2,
 detail in reference configuration ref-8 §2.2) and one contact identity per
 enemy unit for the whole team (§6.1). He also accepted C7, so a missed beam
-ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. The
-simulator implements draft v9 as of sprint 002, except firing reveals, hit
-reports, scoring, arena broadcasts and the segment-end rules, which are
-sprint 003. Astra reviewed this text and its corrections are in
+ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. As of sprint
+002, the simulator follows draft v9 and ref-8 for the simulation core,
+sensing, unit life cycle and weapons. Firing reveals, hit reports, scoring,
+arena broadcasts and segment end are scheduled for sprint 003. Coaches, orders
+and the spec scout's fixed controller follow later. Astra reviewed this text
+and its corrections are in
 ([../reference-config/reviews/ken-rulings-astra.md](../reference-config/reviews/ken-rulings-astra.md)).
 
 Before the combat build, Astra also named six places where a builder would
