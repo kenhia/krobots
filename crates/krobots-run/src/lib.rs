@@ -343,9 +343,9 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     ));
     for t in s.teams() {
         line(format!(
-            "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads",
+            "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads, {} firing reveals, {} hit reports",
             t.gate, t.entrant, t.roster, t.roster_units, t.deployed, t.program, t.version,
-            t.contacts, t.blocks, t.gates, t.pads
+            t.contacts, t.blocks, t.gates, t.pads, t.reveals, t.hit_reports
         ));
     }
     let units = s.units();

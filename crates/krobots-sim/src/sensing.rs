@@ -869,8 +869,86 @@ pub struct KnownObstacle {
     pub blocks: Vec<(Cell, BlockShape)>,
 }
 
+/// A firing reveal (ruleset v10 §5.3 [council]): "A firing reveal contains
+/// exactly the firing tick and the firing unit's centre at launch. It
+/// contains no team, unit or contact identity, weapon or emitter
+/// identification, heading, aim point, impact position, result, receiver
+/// identity or receiver count." It is delivered on the tick after `tick`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FiringReveal {
+    /// The firing tick.
+    pub tick: u32,
+    /// The firing unit's centre at launch.
+    pub pos: Vec2,
+}
+
+impl FiringReveal {
+    /// The canonical order (ruleset v10 §6.1 [council]): "by delivery tick,
+    /// then by its disclosed contents: launch tick, launch x, launch y".
+    /// The delivery tick is the firing tick plus one, so the firing tick
+    /// stands for both.
+    fn order(&self, other: &Self) -> std::cmp::Ordering {
+        self.tick
+            .cmp(&other.tick)
+            .then(pos_order(self.pos, other.pos))
+    }
+
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.tick));
+        h.vec(self.pos);
+    }
+}
+
+/// A hit report (ruleset v10 §5.3 [council]): "The report contains exactly
+/// that unit's friendly roster position, the impact tick, the shot's launch
+/// tick and the firing unit's centre at launch. It contains no firing-team
+/// or firing-unit identity, weapon or emitter identification, power, IP
+/// removed, impact position, scoring information or other result." It is
+/// delivered on the tick after `impact_tick`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitReport {
+    /// The roster position of the friendly unit that was hit.
+    pub roster_index: usize,
+    /// The tick the shot landed.
+    pub impact_tick: u32,
+    /// The tick the shot was launched (the same as the impact tick for a
+    /// beam).
+    pub launch_tick: u32,
+    /// The firing unit's centre at launch.
+    pub launch_pos: Vec2,
+}
+
+impl HitReport {
+    /// The canonical order (ruleset v10 §6.1 [council]): "by delivery tick,
+    /// then by its disclosed contents: launch tick, launch x, launch y, and,
+    /// for hit reports, friendly roster position." The delivery tick is the
+    /// impact tick plus one, so the impact tick stands for it.
+    fn order(&self, other: &Self) -> std::cmp::Ordering {
+        self.impact_tick
+            .cmp(&other.impact_tick)
+            .then(self.launch_tick.cmp(&other.launch_tick))
+            .then(pos_order(self.launch_pos, other.launch_pos))
+            .then(self.roster_index.cmp(&other.roster_index))
+    }
+
+    fn hash_into(&self, h: &mut Fnv) {
+        h.len(self.roster_index);
+        h.word(u64::from(self.impact_tick));
+        h.word(u64::from(self.launch_tick));
+        h.vec(self.launch_pos);
+    }
+}
+
 /// What a controller may see of its team's picture (ruleset §6): plain
 /// observation records and nothing that could reveal an engine identity.
+///
+/// Besides ordinary knowledge it holds the team's combat observation
+/// histories (ruleset v10 §6.1 [council]): "separate histories of firing
+/// reveals and hit reports (§5.3). Events from tick `t` become available
+/// together in step 2 of tick `t + 1`, before any coach or controller
+/// runs, and remain in the picture for the rest of the segment." Each
+/// history is in its canonical order and keeps identical records as
+/// separate entries; nothing links a reveal, a report and a contact.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Picture {
     /// Enemy contacts' last observations, by contact identity. Stale
@@ -884,6 +962,10 @@ pub struct Picture {
     pub pads: Vec<KnownPad>,
     /// Enemy teams the team has labelled so far. Its own team is label 0.
     pub teams_seen: usize,
+    /// Every firing reveal delivered so far, in canonical order.
+    pub reveals: Vec<FiringReveal>,
+    /// Every hit report delivered so far, in canonical order.
+    pub hit_reports: Vec<HitReport>,
 }
 
 type ObstacleKnowledge = (ObstacleId, BTreeMap<Cell, BlockShape>);
@@ -904,6 +986,13 @@ pub(crate) struct TeamPicture {
     gates: BTreeMap<TeamId, KnownGate>,
     pads: BTreeMap<(u64, u64), KnownPad>,
     labels: BTreeMap<TeamId, TeamLabel>,
+    /// Combat observations recorded in step 7 and not yet delivered, each in
+    /// canonical order.
+    pending_reveals: Vec<FiringReveal>,
+    pending_reports: Vec<HitReport>,
+    /// Combat observations delivered so far, in canonical order.
+    reveals: Vec<FiringReveal>,
+    reports: Vec<HitReport>,
 }
 
 impl TeamPicture {
@@ -940,6 +1029,10 @@ impl TeamPicture {
             gates: BTreeMap::new(),
             pads: BTreeMap::new(),
             labels,
+            pending_reveals: Vec::new(),
+            pending_reports: Vec::new(),
+            reveals: Vec::new(),
+            reports: Vec::new(),
         }
     }
 
@@ -951,7 +1044,68 @@ impl TeamPicture {
             gates: self.gates(),
             pads: self.pads(),
             teams_seen: self.labels.len() - 1,
+            reveals: self.reveals.clone(),
+            hit_reports: self.reports.clone(),
         }
+    }
+
+    /// Brings `view`, an earlier [`TeamPicture::view`] of this picture, up
+    /// to date. The combat histories only grow, so only their new entries
+    /// are copied rather than the whole history every tick.
+    pub(crate) fn refresh_view(&self, view: &mut Picture) {
+        view.contacts = self.contacts();
+        view.obstacles = self.obstacles();
+        view.gates = self.gates();
+        view.pads = self.pads();
+        view.teams_seen = self.labels.len() - 1;
+        let have = view.reveals.len();
+        view.reveals.extend_from_slice(&self.reveals[have..]);
+        let have = view.hit_reports.len();
+        view.hit_reports.extend_from_slice(&self.reports[have..]);
+    }
+
+    /// Records combat observations for delivery at the next observation
+    /// step (ruleset v10 §10.1 step 7), in canonical order whatever order
+    /// they are given in.
+    pub(crate) fn record_combat(&mut self, reveals: &[FiringReveal], reports: &[HitReport]) {
+        self.pending_reveals.extend_from_slice(reveals);
+        self.pending_reveals.sort_by(FiringReveal::order);
+        self.pending_reports.extend_from_slice(reports);
+        self.pending_reports.sort_by(HitReport::order);
+    }
+
+    /// Delivers every recorded combat observation (ruleset v10 §6.1
+    /// [council]: "Events from tick `t` become available together in step 2
+    /// of tick `t + 1`"). Everything pending was recorded on the previous
+    /// tick, so appending keeps each history ordered by delivery tick.
+    pub(crate) fn deliver_combat(&mut self) {
+        self.reveals.append(&mut self.pending_reveals);
+        self.reports.append(&mut self.pending_reports);
+    }
+
+    /// Combat observations recorded and not yet delivered.
+    #[cfg(test)]
+    pub(crate) fn pending_combat(&self) -> (&[FiringReveal], &[HitReport]) {
+        (&self.pending_reveals, &self.pending_reports)
+    }
+
+    /// For the hash-coverage tests: mutable handles on the pending reveals,
+    /// pending reports, delivered reveals and delivered reports.
+    #[cfg(test)]
+    pub(crate) fn combat_mut(
+        &mut self,
+    ) -> (
+        &mut Vec<FiringReveal>,
+        &mut Vec<HitReport>,
+        &mut Vec<FiringReveal>,
+        &mut Vec<HitReport>,
+    ) {
+        (
+            &mut self.pending_reveals,
+            &mut self.pending_reports,
+            &mut self.reveals,
+            &mut self.reports,
+        )
     }
 
     pub(crate) fn contacts(&self) -> Vec<Observation> {
@@ -1030,6 +1184,16 @@ impl TeamPicture {
         for (team, label) in &self.labels {
             h.word(u64::from(team.0));
             h.word(u64::from(label.0));
+        }
+        // Pending and delivered combat observations (ruleset v10 §10.3
+        // [council]: "Include pending and delivered observations").
+        for list in [&self.pending_reveals, &self.reveals] {
+            h.len(list.len());
+            list.iter().for_each(|r| r.hash_into(h));
+        }
+        for list in [&self.pending_reports, &self.reports] {
+            h.len(list.len());
+            list.iter().for_each(|r| r.hash_into(h));
         }
     }
 }

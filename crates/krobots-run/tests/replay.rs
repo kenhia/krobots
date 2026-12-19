@@ -69,6 +69,10 @@ fn a_whole_segment_replays_identically_and_ignores_every_order() {
         assert!(first.hits().iter().any(|h| h.firer_gate == gate && h.valid));
     }
     assert!(!first.events().is_empty());
+    // Firing gives shooters away and hits are reported (WI 5552).
+    for t in &first.teams() {
+        assert!(t.reveals > 0 && t.hit_reports > 0, "{t:?}");
+    }
 
     let again = play(&m, Shuffle::default()).unwrap();
     assert_same(&first, &again, "again");

@@ -10,7 +10,9 @@
 //! and recharges energy. Step 2 builds one snapshot of the whole field
 //! *after every team's step 1* and makes every team's observations from it,
 //! once, so no team's deployment can be seen or missed because of the order
-//! teams are held in. Step 3 runs each active unit's controller on that
+//! teams are held in; in the same step each team receives the firing
+//! reveals and hit reports recorded on the previous tick (ruleset v10
+//! §6.1 [council]). Step 3 runs each active unit's controller on that
 //! snapshot and collects every command; a stunned or disabled unit's
 //! controller does not run (ruleset §4 v9 [council]). Step 4 resolves all
 //! movement together (stunned units stand still and block, disabled
@@ -21,10 +23,14 @@
 //! positions after movement and the life states at the start of the
 //! combat phase both every accepted beam ([`crate::beam`]) and every lob
 //! landing this tick ([`crate::lob`]); a lob accepted this tick is put in
-//! the air and lands `flight` ticks later. Step 6 adds up each unit's hits,
-//! beams, lobs and scripted ones ([`Segment::script_hits`]) together, and
-//! applies the state changes ([`crate::life`]). Step 7 tests
-//! for the segment's end; it makes no second sensing pass.
+//! the air and lands `flight` ticks later. Every accepted shot reveals its
+//! launch to each opposing team with an active, unprotected unit within the
+//! emitter's reveal radius (ruleset v10 §5.3 [council]). Step 6 adds up
+//! each unit's hits, beams, lobs and scripted ones ([`Segment::script_hits`])
+//! together, and applies the state changes ([`crate::life`]). Step 7
+//! records this tick's reveals and a hit report for every valid weapon hit,
+//! for delivery at the next observation step, and tests for the segment's
+//! end; it makes no second sensing pass.
 //!
 //! **Entry.** [`Segment::new`] checks the rules data, then the field
 //! (ref-8 §9.1), before it builds anything.
@@ -79,7 +85,8 @@ use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draw
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::sensing::{
-    sense, survey, FieldBlocks, PadState, Picture, SeenUnit, TeamId, TeamPicture, UnitUid, World,
+    sense, survey, FieldBlocks, FiringReveal, HitReport, PadState, Picture, SeenUnit, TeamId,
+    TeamPicture, UnitUid, World,
 };
 use crate::unit::{Emitter, Rules, RulesProblem, UnitSpec};
 use crate::validity::{check_field, FieldViolation};
@@ -696,6 +703,10 @@ pub struct TeamSummary {
     pub gates: usize,
     /// Launch pads observed.
     pub pads: usize,
+    /// Firing reveals delivered (ruleset v10 §5.3).
+    pub reveals: usize,
+    /// Hit reports delivered (ruleset v10 §5.3).
+    pub hit_reports: usize,
 }
 
 /// One segment in play.
@@ -970,9 +981,13 @@ impl Segment {
             pads: &pads,
             units: &seen,
         };
+        // The previous tick's firing reveals and hit reports arrive in the
+        // same step, whether or not any receiving unit is still active
+        // (ruleset v10 §6.1 [council]).
         for team in &mut self.teams {
+            team.picture.deliver_combat();
             sense(&world, &mut team.picture, t);
-            team.view = team.picture.view();
+            team.picture.refresh_view(&mut team.view);
         }
 
         // Step 3: every active unit's controller, on that snapshot.
@@ -1108,6 +1123,18 @@ impl Segment {
                 radius: u.body.radius,
             })
             .collect();
+        // Who can receive a firing reveal: active, unprotected units, in
+        // their positions and states after movement and before any combat
+        // state changes (ruleset v10 §5.3 [council]). A stunned unit is a
+        // footprint but receives nothing; one stunned or disabled in step 6
+        // keeps what it received.
+        let receivers: Vec<(TeamId, Vec2)> = self
+            .units
+            .iter()
+            .filter(|u| u.vitals.is_active() && !u.protection.is_on())
+            .map(|u| (u.team, u.body.pos))
+            .collect();
+        let mut reveals: Vec<(TeamId, FiringReveal)> = Vec::new();
         let mut shots: Vec<BeamShot> = Vec::new();
         // (target index, record with validity still to be decided)
         let mut weapon_hits: Vec<(usize, HitRecord)> = Vec::new();
@@ -1158,6 +1185,23 @@ impl Segment {
             let others: Vec<Footprint> =
                 footprints.iter().filter(|f| f.key != i).copied().collect();
             for shot in accepted {
+                let radius = match &shot {
+                    Accepted::Beam(_, _, b) => b.reveal_radius,
+                    Accepted::Lob(_, _, _, l) => l.reveal_radius,
+                };
+                reveals.extend(
+                    reveal_teams(firer.team, firer.body.pos, radius, &receivers)
+                        .into_iter()
+                        .map(|team| {
+                            (
+                                team,
+                                FiringReveal {
+                                    tick: t,
+                                    pos: firer.body.pos,
+                                },
+                            )
+                        }),
+                );
                 let (emitter, heading, beam) = match shot {
                     Accepted::Beam(emitter, heading, beam) => (emitter, heading, beam),
                     Accepted::Lob(emitter, aim, distance, lob) => {
@@ -1337,10 +1381,38 @@ impl Segment {
         });
         self.events.extend(events);
         records.sort_by_key(HitRecord::key);
+
+        // Step 7: record this tick's combat observations for delivery at
+        // the next observation step. Every valid weapon hit gives the hit
+        // unit's team one report, friendly lob hits included; an invalid
+        // hit, a foul, a miss and a scripted hit give none (ruleset v10
+        // §5.3 [council]). Each team's records are put in canonical order
+        // from their permitted fields alone (§10.3), so neither the engine's
+        // hit order nor which receiver saw a shot can show through. Events
+        // on the final tick stay pending: they are recorded for the result
+        // and replay and cause no further observation step (§10.1).
+        let reports: Vec<(TeamId, HitReport)> = records
+            .iter()
+            .filter(|h| h.valid)
+            .map(|h| {
+                (
+                    TeamId(h.target_gate),
+                    HitReport {
+                        roster_index: h.target_roster_index,
+                        impact_tick: h.tick,
+                        launch_tick: h.launch_tick,
+                        launch_pos: h.launch_pos,
+                    },
+                )
+            })
+            .collect();
+        for team in &mut self.teams {
+            team.picture
+                .record_combat(&of_team(&reveals, team.id), &of_team(&reports, team.id));
+        }
         self.hits.extend(records);
 
-        // Step 7: the segment ends after its last tick. No second sensing
-        // pass (T1).
+        // The segment ends after its last tick. No second sensing pass (T1).
         self.tick += 1;
     }
 
@@ -1453,6 +1525,8 @@ impl Segment {
                     blocks: p.obstacles.iter().map(|o| o.blocks.len()).sum(),
                     gates: p.gates.len(),
                     pads: p.pads.len(),
+                    reveals: p.reveals.len(),
+                    hit_reports: p.hit_reports.len(),
                 }
             })
             .collect()
@@ -1539,6 +1613,38 @@ impl Segment {
         }
         h.finish()
     }
+}
+
+/// A centre distance within this of a firing reveal radius counts as equal
+/// to it (ref-9 §4.9 [council]: "A centre distance within `1e-9 m` of the
+/// firing reveal radius is treated as equal to that radius").
+pub const REVEAL_TOLERANCE: f64 = 1e-9;
+
+/// The opposing teams a shot from `from` reveals itself to, by engine team
+/// identity (ruleset v10 §5.3 [council]): each team other than the firing
+/// one with at least one receiver whose centre is within `radius` of the
+/// firing unit's centre, inclusively and within [`REVEAL_TOLERANCE`].
+/// Sensors, obstacles, pads and other units make no difference. However
+/// many of a team's units are in range, it is named once.
+fn reveal_teams(
+    firer: TeamId,
+    from: Vec2,
+    radius: f64,
+    receivers: &[(TeamId, Vec2)],
+) -> std::collections::BTreeSet<TeamId> {
+    receivers
+        .iter()
+        .filter(|(team, pos)| *team != firer && pos.dist(from) <= radius + REVEAL_TOLERANCE)
+        .map(|(team, _)| *team)
+        .collect()
+}
+
+/// The records in `list` that belong to `team`, in list order.
+fn of_team<T: Copy>(list: &[(TeamId, T)], team: TeamId) -> Vec<T> {
+    list.iter()
+        .filter(|(id, _)| *id == team)
+        .map(|(_, r)| *r)
+        .collect()
 }
 
 fn spec_of_unit<'a>(teams: &'a [TeamRun], u: &Unit) -> &'a UnitSpec {
@@ -1807,6 +1913,8 @@ mod combat_tests;
 mod firing_tests;
 #[cfg(test)]
 mod lob_tests;
+#[cfg(test)]
+mod reveal_tests;
 
 #[cfg(test)]
 mod tests {
