@@ -1,4 +1,4 @@
-//! Roster legality (ref-4 §2, ruleset §3).
+//! Roster legality (ref-5 §2, ruleset §3).
 //!
 //! A roster is the units a team buys, in its deployment order. It is legal
 //! when every unit builds, there are at most 24 of them, the total is within
@@ -175,11 +175,11 @@ mod tests {
     fn a1_an_empty_roster_is_refused_and_one_scout_is_enough() {
         let empty = Roster::new("nobody", vec![]);
         assert_eq!(
-            Rules::ref4().build_roster(&empty).unwrap_err(),
+            Rules::ref5().build_roster(&empty).unwrap_err(),
             vec![RosterError::TooFewUnits { count: 0, min: 1 }]
         );
         let one = Roster::new("lonely", vec![UnitChoice::Scout]);
-        assert_eq!(Rules::ref4().build_roster(&one).unwrap().total, 30);
+        assert_eq!(Rules::ref5().build_roster(&one).unwrap().total, 30);
     }
 
     #[test]
@@ -193,13 +193,13 @@ mod tests {
                 (2, minimum_unit()),
             ],
         );
-        assert_eq!(Rules::ref4().build_roster(&r).unwrap().total, 1000);
+        assert_eq!(Rules::ref5().build_roster(&r).unwrap().total, 1000);
     }
 
     #[test]
     fn twenty_five_units_is_too_many() {
         let r = Roster::from_groups("crowd", vec![(25, UnitChoice::Scout)]);
-        let e = Rules::ref4().build_roster(&r).unwrap_err();
+        let e = Rules::ref5().build_roster(&r).unwrap_err();
         assert!(e.contains(&RosterError::TooManyUnits { count: 25, max: 24 }));
     }
 
@@ -219,7 +219,7 @@ mod tests {
         ));
         let r = Roster::from_groups("heavies", vec![(4, heavy)]);
         assert_eq!(
-            Rules::ref4().build_roster(&r).unwrap_err(),
+            Rules::ref5().build_roster(&r).unwrap_err(),
             vec![RosterError::OverBudget {
                 total: 1048,
                 budget: 1000
@@ -229,13 +229,13 @@ mod tests {
 
     #[test]
     fn standard_cap_is_inclusive() {
-        // Ten scouts is exactly 300 (ref-4 §10 intent 7); eleven is over.
+        // Ten scouts is exactly 300 (ref-5 §10 intent 7); eleven is over.
         let ok = Roster::from_groups("ten", vec![(10, UnitChoice::Scout)]);
-        let built = Rules::ref4().build_roster(&ok).unwrap();
+        let built = Rules::ref5().build_roster(&ok).unwrap();
         assert_eq!(built.standard_total, 300);
         let over = Roster::from_groups("eleven", vec![(11, UnitChoice::Scout)]);
         assert_eq!(
-            Rules::ref4().build_roster(&over).unwrap_err(),
+            Rules::ref5().build_roster(&over).unwrap_err(),
             vec![RosterError::StandardCapExceeded {
                 standard: 330,
                 cap: 300
@@ -243,12 +243,12 @@ mod tests {
         );
         // Two Troopers (274) fit; two Troopers and a scout (304) do not.
         let tt = Roster::from_groups("tt", vec![(2, UnitChoice::Trooper)]);
-        assert_eq!(Rules::ref4().build_roster(&tt).unwrap().standard_total, 274);
+        assert_eq!(Rules::ref5().build_roster(&tt).unwrap().standard_total, 274);
         let tts = Roster::from_groups(
             "tts",
             vec![(2, UnitChoice::Trooper), (1, UnitChoice::Scout)],
         );
-        assert!(Rules::ref4().build_roster(&tts).is_err());
+        assert!(Rules::ref5().build_roster(&tts).is_err());
     }
 
     #[test]
@@ -259,7 +259,7 @@ mod tests {
             vec![Part::new(D1)],
         ));
         let r = Roster::new("r", vec![minimum_unit(), bad]);
-        let e = Rules::ref4().build_roster(&r).unwrap_err();
+        let e = Rules::ref5().build_roster(&r).unwrap_err();
         assert_eq!(
             e,
             vec![RosterError::Design {
@@ -275,7 +275,7 @@ mod tests {
             "order",
             vec![UnitChoice::Trooper, UnitChoice::Scout, minimum_unit()],
         );
-        let b = Rules::ref4().build_roster(&r).unwrap();
+        let b = Rules::ref5().build_roster(&r).unwrap();
         let names: Vec<_> = b.units.iter().map(|u| u.name.as_str()).collect();
         assert_eq!(names, ["Trooper", "XS scout", "Minimum unit"]);
     }

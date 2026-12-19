@@ -723,7 +723,7 @@ mod tests {
     use crate::geom::{Circle, Rect};
 
     fn rules() -> Rules {
-        Rules::ref4()
+        Rules::ref5()
     }
 
     fn r1(x: f64) -> f64 {
@@ -776,7 +776,7 @@ mod tests {
             .unwrap()
     }
 
-    // ------------------------------------------------ Crossroads and ref-4
+    // ------------------------------------------------ Crossroads and ref-5
 
     #[test]
     fn crossroads_passes_all_four_checks() {
@@ -789,7 +789,7 @@ mod tests {
     }
 
     #[test]
-    fn crossroads_figures_match_ref4() {
+    fn crossroads_figures_match_ref5() {
         let f = Field::crossroads();
         let g = |n| f.gate(n).unwrap().centre();
         assert_eq!(g(1).dist(g(2)).round(), 1160.0);
@@ -828,7 +828,7 @@ mod tests {
         }
     }
 
-    /// ref-4 §9.1's table, on the nearest pairs of gates: weapon, effective
+    /// ref-5 §9.1's table, on the nearest pairs of gates: weapon, effective
     /// reach, distance to travel, launch tick, earliest impact tick. The
     /// 1–2 pair is Astra's independent figures (cp1 review).
     #[test]

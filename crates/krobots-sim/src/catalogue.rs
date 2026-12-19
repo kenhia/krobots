@@ -1,4 +1,4 @@
-//! The chassis and component catalogue (ref-4 §3, §4, §8).
+//! The chassis and component catalogue (ref-5 §3, §4, §8).
 //!
 //! The catalogue is data: one table of chassis and one of components, each
 //! row a price, a mass, a slot count and what the part does. Construction
@@ -44,7 +44,7 @@ impl From<Chassis> for SizeClass {
     }
 }
 
-/// One chassis row (ref-4 §3).
+/// One chassis row (ref-5 §3).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ChassisSpec {
     /// Which chassis.
@@ -61,7 +61,7 @@ pub struct ChassisSpec {
     pub slots: u32,
 }
 
-/// Every component in the catalogue, by its ref-4 name.
+/// Every component in the catalogue, by its ref-5 name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ComponentId {
     /// Drive D1.
@@ -100,7 +100,7 @@ pub enum ComponentId {
     R2,
 }
 
-/// A sensor's reach (ref-4 §4.4).
+/// A sensor's reach (ref-5 §4.4).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SensorSpec {
     /// Range in metres, inclusive.
@@ -110,7 +110,7 @@ pub struct SensorSpec {
     pub arc: f64,
 }
 
-/// A beam emitter (ref-4 §4.5).
+/// A beam emitter (ref-5 §4.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BeamSpec {
     /// IP a hit removes.
@@ -125,7 +125,7 @@ pub struct BeamSpec {
     pub reveal_radius: f64,
 }
 
-/// A lob emitter (ref-4 §4.6).
+/// A lob emitter (ref-5 §4.6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LobSpec {
     /// IP a hit removes.
@@ -146,7 +146,7 @@ pub struct LobSpec {
     pub reveal_radius: f64,
 }
 
-/// What a recovery part does (ref-4 §4.7).
+/// What a recovery part does (ref-5 §4.7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecoveryEffect {
     /// One more reboot.
@@ -197,13 +197,13 @@ pub struct ComponentSpec {
     /// Slots taken.
     pub slots: u32,
     /// Most of this component one unit may fit, if limited beyond slots
-    /// (ref-4 §4.8: R1 at most 2, R2 at most 1).
+    /// (ref-5 §4.8: R1 at most 2, R2 at most 1).
     pub max_per_unit: Option<u32>,
     /// What it does.
     pub kind: ComponentKind,
 }
 
-/// The fixed XS spec scout (ref-4 §8.1).
+/// The fixed XS spec scout (ref-5 §8.1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ScoutSpec {
     /// Price in credits.
@@ -225,7 +225,7 @@ pub struct ScoutSpec {
 }
 
 /// A standard design built from catalogue parts and sold at a fixed
-/// catalogue price (ref-4 §7, §8.2).
+/// catalogue price (ref-5 §7, §8.2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct StandardDesign {
     /// Its name.
@@ -238,7 +238,7 @@ pub struct StandardDesign {
     pub price: u32,
 }
 
-/// Where a sensor's arc is centred, as a heading offset (ref-4 §4.4).
+/// Where a sensor's arc is centred, as a heading offset (ref-5 §4.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mount {
     /// Offset 0.
@@ -294,7 +294,7 @@ pub enum DuplicateRow {
 }
 
 /// Price of a discounted standard design: the parts total less the discount,
-/// rounded to the nearest credit, halves up (ref-4 §7).
+/// rounded to the nearest credit, halves up (ref-5 §7).
 pub fn discounted_price(parts_total: u32, discount_percent: u32) -> u32 {
     (parts_total * (100 - discount_percent) + 50) / 100
 }
@@ -304,8 +304,8 @@ fn deg(d: f64) -> f64 {
 }
 
 impl Catalogue {
-    /// The ref-4 catalogue.
-    pub fn ref4() -> Self {
+    /// The ref-5 catalogue.
+    pub fn ref5() -> Self {
         use ComponentId::*;
         use ComponentKind as K;
         let c = |id, price, mass, slots, max_per_unit, kind| ComponentSpec {
@@ -537,7 +537,7 @@ impl Catalogue {
         })
     }
 
-    /// The largest footprint radius any legal unit can have (12 m in ref-4:
+    /// The largest footprint radius any legal unit can have (12 m in ref-5:
     /// the L chassis).
     pub fn largest_radius(&self) -> f64 {
         self.chassis
@@ -546,7 +546,7 @@ impl Catalogue {
             .fold(self.scout.radius, f64::max)
     }
 
-    /// The longest lob maximum range in the catalogue (600 m in ref-4).
+    /// The longest lob maximum range in the catalogue (600 m in ref-5).
     pub fn longest_lob_range(&self) -> f64 {
         self.lobs().map(|(_, l)| l.max_range).fold(0.0, f64::max)
     }
@@ -558,8 +558,8 @@ mod tests {
 
     #[test]
     fn trooper_price_follows_the_rounding_rule() {
-        // 95% of 144 is 136.8, which rounds to 137 (ref-4 §7).
-        let cat = Catalogue::ref4();
+        // 95% of 144 is 136.8, which rounds to 137 (ref-5 §7).
+        let cat = Catalogue::ref5();
         assert_eq!(discounted_price(144, cat.standard_discount_percent), 137);
         assert_eq!(cat.trooper.price, 137);
         // Halves round up: 95% of 10 is 9.5.
@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn every_component_and_chassis_has_one_row() {
-        let cat = Catalogue::ref4();
+        let cat = Catalogue::ref5();
         let chassis: Vec<Chassis> = cat.chassis.iter().map(|c| c.chassis).collect();
         assert_eq!(chassis, [Chassis::S, Chassis::M, Chassis::L]);
         assert_eq!(cat.components.len(), 17);
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn k10_duplicate_rows_are_reported() {
-        let mut cat = Catalogue::ref4();
+        let mut cat = Catalogue::ref5();
         cat.chassis.push(cat.chassis[0].clone());
         cat.components.push(cat.components[3].clone());
         assert_eq!(
@@ -593,11 +593,11 @@ mod tests {
         );
     }
 
-    /// ref-4 §3 typed out independently: price, radius, mass, base IP,
+    /// ref-5 §3 typed out independently: price, radius, mass, base IP,
     /// slots.
     #[test]
-    fn chassis_rows_match_ref4_3() {
-        let cat = Catalogue::ref4();
+    fn chassis_rows_match_ref5_3() {
+        let cat = Catalogue::ref5();
         let rows = [
             (Chassis::S, 20, 5.0, 40.0, 2, 4),
             (Chassis::M, 45, 8.0, 90.0, 4, 7),
@@ -612,13 +612,13 @@ mod tests {
         }
     }
 
-    /// ref-4 §4.1 to §4.7 typed out independently: price, mass, slots,
+    /// ref-5 §4.1 to §4.7 typed out independently: price, mass, slots,
     /// per-unit limit and the full effect record.
     #[test]
-    fn component_rows_match_ref4_4() {
+    fn component_rows_match_ref5_4() {
         use ComponentId::*;
         use ComponentKind as K;
-        let cat = Catalogue::ref4();
+        let cat = Catalogue::ref5();
         let a120 = 120f64.to_radians();
         let rows: [(ComponentId, u32, f64, u32, Option<u32>, ComponentKind); 17] = [
             (D1, 10, 10.0, 1, None, K::Drive { thrust: 60.0 }),
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn extremes_used_by_the_validity_checks() {
-        let cat = Catalogue::ref4();
+        let cat = Catalogue::ref5();
         assert_eq!(cat.largest_radius(), 12.0);
         assert_eq!(cat.longest_lob_range(), 600.0);
     }

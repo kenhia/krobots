@@ -134,3 +134,38 @@ Ambiguities found:
   that is not checked.
 - **A6. Three checks or four?** The work item says four, the overseer's
   brief says three, ref-4 §9.1 lists four. All four are built.
+
+### Checkpoint 1 review and fixes
+
+Reviewed by the overseer (handoff korg:5531) and Astra
+([reviews/sprint-001-cp1-astra.md](planning/reference-config/reviews/sprint-001-cp1-astra.md)).
+Every number was right. Six blocking defects and four non-blocking ones:
+
+| | What was wrong | Fix | Commit |
+| --- | --- | --- | --- |
+| K1 | Pads were not validated as usable: coincident, overlapping, disc outside the gate, out of order all passed | Pads validated as deployed; `launch_pad_radius` in `MatchParams`, shared with deployment | 9453263 |
+| K2 | Duplicate gate numbers skipped check 3; no minimum gate count | Duplicate gate and obstacle numbers refused; at least two gates; pairs by entry | 9453263 |
+| K3 | Malformed fields could panic or spin (empty pad list, zero-area gate, infinite size, bad movement parameters) | `Rules::check`, well-formedness first, checks skipped when it fails, `earliest_impacts` returns `Result`, guarded grid and pad layout | 20060b5, 9453263 |
+| K4 | `ConvexPolygon::new` accepted a five-point star and a doubled triangle | Every other vertex strictly inside every edge; non-finite refused | 20060b5 |
+| K5 | Recharge summed in part-list order: 3.9000000000000004 or 3.9 | Additive statistics in canonical (component id) order | 03a8ef6 |
+| K6 | Collinear segment contact depended on segment direction | Inclusive coordinate bounds, no projection | 20060b5 |
+| K7 | Route search conservative; one endpoint node | Four nodes around the centre; `RouteNotCertified`; exact and offset corridor tests | 9453263 |
+| K8 | Scatter fraction was a module constant; tolerance undocumented; check 3 tested on ref-4 only | Scatter in the catalogue; `IMPACT_TRAVEL_TOLERANCE` documented; each input varied alone | 9453263 |
+| K9 | Tests a wrong implementation could pass | Every row the review listed now has a test | 9453263, 1 in 03a8ef6 |
+| K10 | Shuffle test too narrow; duplicate catalogue rows unchecked | Multi-violation shuffle over gate and obstacle order; `Catalogue::duplicate_ids` | 9453263 |
+
+K4, K5 and K6 were written as failing tests and seen to fail before the fix.
+K1 to K3 and K7 to K10 were written together with the validity rewrite: the
+new tests use violation kinds the old code did not have, so they could not
+be run against it.
+
+The council's rulings on A1 to A5 (Claude and Astra agree; Ken has not
+ruled) are applied word for word, marked [council]: ruleset draft v7 §3.1
+(A1) and reference configuration ref-5 §9.1 (A2 to A5). `RULES_VERSION` is
+`draft-7`, `CONFIG_VERSION` is `ref-5`, and the `ref4()` constructors are
+renamed `ref5()`; ref-5 changes no number, so every figure the tests cite
+is unchanged. The "ruleset gap" constants are gone: `MIN_ROSTER_UNITS = 1`,
+overlap is positive area, `Inward` cites ref-5. A6 needed nothing.
+
+The pad tests now assert all 72 pads (earlier they checked representative
+positions only).

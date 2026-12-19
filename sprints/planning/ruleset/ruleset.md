@@ -1,6 +1,12 @@
-# krobots ruleset — draft v6
+# krobots ruleset — draft v7
 
-Status: draft v6, 2026-12-18. This is v5 (Ken's notes on v3, then Astra's
+Status: draft v7, 2026-12-19. This is v6 plus one [council] change from
+sprint 001 checkpoint 1 (ruling A1, agreed by Claude and Astra, not yet
+ruled on by Ken): a roster holds at least one unit (§3.1), marked "v7". The
+other checkpoint 1 rulings (A2 to A5) are in the reference configuration,
+ref-5 §9.1. v6 is frozen as `drafts/ruleset-v6.md`.
+
+Draft v6, 2026-12-18. This is v5 (Ken's notes on v3, then Astra's
 round 4 and round 5 corrections) plus the rulings Ken gave when he accepted
 the reference configuration
 ([../reference-config/notes/ken-on-ref-2.md](../reference-config/notes/ken-on-ref-2.md)).
@@ -145,7 +151,8 @@ free-form. [Ken]
     shots then resolve together with every other team's.
 - A custom unit must have a drive and a power component. It need not have an
   emitter. Custom units are chassis S or larger. [Ken]
-- A roster has at most 24 units. [council]
+- v7: A roster contains at least one unit and at most 24 units. It need not
+  contain an armed unit. [council]
 
 ### 3.2 Standard units
 

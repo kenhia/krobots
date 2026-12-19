@@ -1,6 +1,11 @@
-# krobots reference configuration — ref-4
+# krobots reference configuration — ref-5
 
-Status: **ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
+Status: ref-5 is ref-4 plus five [council] rulings from sprint 001
+checkpoint 1 (A1 to A5), agreed by Claude and Astra and not yet ruled on by
+Ken: §9.1 field well-formedness, validity checks 1 and 2, and V0 gate
+headings; the roster minimum is in ruleset v7 §3.1 (§14).
+
+**ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
 ("Accept all as recommended"), together with the three points that went past
 ruleset v5. He gave notes with it
 ([notes/ken-on-ref-2.md](notes/ken-on-ref-2.md), verbatim). Ref-3 took them in, Astra corrected it
@@ -21,8 +26,8 @@ Earlier drafts are in [drafts/](drafts/).
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-6.
-Configuration version: ref-4.
+how the game works; this says how big everything is. Rules version: draft-7.
+Configuration version: ref-5.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -499,6 +504,10 @@ and five scouts.
 The rule behind the table: pads furthest along the inward heading first, then
 by the other coordinate ascending.
 
+In V0, gate areas are axis-aligned rectangles and their inward headings are
+one of `+x`, `−x`, `+y` or `−y`. Deployment pads are ordered furthest along
+that heading first, then by the other coordinate ascending. [council]
+
 A two-team segment uses gates 1 and 2.
 
 **Obstacles:**
@@ -520,11 +529,31 @@ A two-team segment uses gates 1 and 2.
 The field is deliberately not symmetric. Gate 3 is closer to the middle and
 has a wall in front of it.
 
+**Well-formedness.** The field has finite, positive dimensions. Every gate
+rectangle and static obstacle lies wholly inside the field, including its
+boundary. Contact with the field edge is allowed. Every gate has a unique
+number and 24 distinct deployment pads in deployment order. Each pad's full
+12 m radius disc lies inside its gate, and pad interiors do not overlap.
+Static obstacle numbers are unique. All coordinates are finite, circles have
+positive radius, and polygons are simple, convex and of positive area.
+[council]
+
 **Validity checks** for any field:
 
-1. Every gate has a route to every other gate wide enough for an L chassis
-   (24 m).
-2. No static obstacle overlaps a gate area, and gate areas do not overlap.
+1. With units and temporary launch pads absent, a disc of the largest legal
+   chassis radius must be able to travel from every deployment pad of every
+   gate to every deployment pad of every other gate without penetrating a
+   static obstacle or crossing the field boundary. Tangential contact is
+   allowed. A gate centre may represent all its pads when each pad has a
+   clear swept path to that centre. [council]
+
+   For V0, a field must demonstrate this connectivity using the validator's
+   1 m grid and swept-segment checks. A geometrically possible route too
+   narrow or poorly aligned for that search may require the field author to
+   widen or reposition it. [council]
+2. No static obstacle overlaps a gate area, and no two gate areas overlap.
+   Overlap means a shared region of positive area. A shared boundary point
+   or edge is allowed. [council]
 3. **No hostile shot can land in a gate area before deployment is over.**
    For every ordered pair of gates, the earliest possible hostile impact
    against a unit whose centre is anywhere in the destination gate rectangle
@@ -740,6 +769,22 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-4 (sprint 001 checkpoint 1)
+
+From sprint 001 checkpoint 1, rulings A1 to A5, agreed by Claude and Astra
+and not yet ruled on by Ken. The text is Astra's
+([reviews/sprint-001-cp1-astra.md](reviews/sprint-001-cp1-astra.md), brief
+[reviews/sprint-001-cp1-brief.md](reviews/sprint-001-cp1-brief.md)). No
+number changed.
+
+| Ruling | Change |
+| --- | --- |
+| A1 | A roster holds at least one unit (ruleset v7 §3.1). |
+| A2 | Check 1 is every pad to every pad for the largest chassis disc, tangential contact allowed, a gate centre standing for its pads; V0 demonstrates it on the validator's 1 m grid (§9.1). |
+| A3 | Check 2: overlap means positive shared area (§9.1). |
+| A4 | V0 gate areas are axis-aligned with one of four inward headings (§9.1). |
+| A5 | Well-formedness paragraph before the four checks (§9.1). |
 
 ### From ref-3 (Astra round 4)
 

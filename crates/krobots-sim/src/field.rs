@@ -1,7 +1,7 @@
-//! The field: bounds, static obstacles and gates (ruleset §2, ref-4 §1 and
+//! The field: bounds, static obstacles and gates (ruleset §2, ref-5 §1 and
 //! §9.1).
 //!
-//! A field is data. [`Field::crossroads`] is the ref-4 example field; the
+//! A field is data. [`Field::crossroads`] is the ref-5 example field; the
 //! validity checks every field must pass are in [`crate::validity`].
 
 use crate::geom::{ConvexPolygon, PolygonError, Rect, Shape, Vec2};
@@ -23,7 +23,7 @@ pub enum Inward {
 }
 
 impl Inward {
-    /// The heading in radians (ref-4 §1 convention).
+    /// The heading in radians (ref-5 §1 convention).
     pub fn heading(self) -> f64 {
         match self {
             Inward::PlusX => 0.0,
@@ -44,7 +44,7 @@ impl Inward {
     }
 }
 
-/// Sorts pads into deployment order (ref-4 §9.1): furthest along the inward
+/// Sorts pads into deployment order (ref-5 §9.1): furthest along the inward
 /// heading first, then by the other coordinate ascending.
 pub fn order_pads(pads: &mut [Vec2], inward: Inward) {
     let key = |p: &Vec2| -> (f64, f64) {
@@ -66,7 +66,7 @@ pub fn order_pads(pads: &mut [Vec2], inward: Inward) {
 /// A gate: where one team's units emerge.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Gate {
-    /// The gate's number on its field (1-based, as ref-4 numbers them).
+    /// The gate's number on its field (1-based, as ref-5 numbers them).
     pub number: u32,
     /// The gate area: a non-blocking marking on the ground.
     pub area: Rect,
@@ -126,7 +126,7 @@ pub const MAX_CELL_PADS: usize = 10_000;
 /// A static obstacle. It blocks movement and line of sight (ruleset §2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Obstacle {
-    /// The obstacle's number on its field (1-based, as ref-4 numbers them).
+    /// The obstacle's number on its field (1-based, as ref-5 numbers them).
     /// A global identifier: never shown to a controller (ruleset §6.2).
     pub number: u32,
     /// Its shape.
@@ -144,7 +144,7 @@ pub struct Field {
     pub height: f64,
     /// Gates, in field order.
     pub gates: Vec<Gate>,
-    /// Static obstacles. Closed launch pads are not among them (ref-4 §2.1).
+    /// Static obstacles. Closed launch pads are not among them (ref-5 §2.1).
     pub obstacles: Vec<Obstacle>,
 }
 
@@ -165,7 +165,7 @@ impl Field {
         self.gates.iter().find(|g| g.number == number)
     }
 
-    /// "Crossroads" (ref-4 §9.1): 1400 m × 900 m, three gates, eleven
+    /// "Crossroads" (ref-5 §9.1): 1400 m × 900 m, three gates, eleven
     /// obstacles.
     pub fn crossroads() -> Self {
         const CELL: f64 = 30.0;
@@ -228,12 +228,12 @@ mod tests {
         v.iter().map(|&(x, y)| Vec2::new(x, y)).collect()
     }
 
-    /// Every pad of every gate, from the ref-4 §9.1 table as written:
+    /// Every pad of every gate, from the ref-5 §9.1 table as written:
     /// gate 1 columns x = 195 … 45, gate 2 columns x = 1205 … 1355, each
     /// with y = 405 … 495 within a column; gate 3 rows y = 125 … 35, each
     /// with x = 625 … 775 within a row.
     #[test]
-    fn k9_all_72_pads_match_ref4_in_order() {
+    fn k9_all_72_pads_match_ref5_in_order() {
         let f = Field::crossroads();
         let ys = [405.0, 435.0, 465.0, 495.0];
         let column_major = |xs: [f64; 6]| -> Vec<Vec2> {
@@ -257,9 +257,9 @@ mod tests {
         assert_eq!(f.gate(3).unwrap().pads, gate3);
     }
 
-    /// Every obstacle, from the ref-4 §9.1 table as written.
+    /// Every obstacle, from the ref-5 §9.1 table as written.
     #[test]
-    fn k9_all_eleven_obstacles_match_ref4() {
+    fn k9_all_eleven_obstacles_match_ref5() {
         use crate::geom::Circle;
         let rect = |x0, y0, x1, y1| {
             Shape::Polygon(
@@ -326,7 +326,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_1_pad_order_matches_ref4() {
+    fn gate_1_pad_order_matches_ref5() {
         // Columns x = 195, 165 … 45; within a column, y = 405 … 495.
         let g = Field::crossroads().gate(1).unwrap().clone();
         assert_eq!(
@@ -344,7 +344,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_2_pad_order_matches_ref4() {
+    fn gate_2_pad_order_matches_ref5() {
         // Columns x = 1205, 1235 … 1355; within a column, y = 405 … 495.
         let g = Field::crossroads().gate(2).unwrap().clone();
         assert_eq!(
@@ -362,7 +362,7 @@ mod tests {
     }
 
     #[test]
-    fn gate_3_pad_order_matches_ref4() {
+    fn gate_3_pad_order_matches_ref5() {
         // Rows y = 125, 95, 65, 35; within a row, x = 625 … 775.
         let g = Field::crossroads().gate(3).unwrap().clone();
         assert_eq!(
@@ -379,7 +379,7 @@ mod tests {
         );
         assert_eq!(g.pads[23], Vec2::new(775.0, 35.0));
         assert_eq!(g.inward.heading(), -FRAC_PI_2);
-        // −π/2 points toward +y (ref-4 §9.1 "toward +y").
+        // −π/2 points toward +y (ref-5 §9.1 "toward +y").
         assert!((Vec2::from_heading(g.inward.heading()).y - 1.0).abs() < 1e-12);
     }
 

@@ -1,4 +1,4 @@
-//! Plane geometry in field coordinates (ref-4 §1).
+//! Plane geometry in field coordinates (ref-5 §1).
 //!
 //! The origin is the field's top-left corner, x grows to the right and y
 //! grows downward. Heading 0 points along +x and angles grow anticlockwise
@@ -6,7 +6,7 @@
 //! `(cos θ, −sin θ)`.
 //!
 //! Shapes are closed sets: a boundary point belongs to the shape. Every
-//! range, arc and radius boundary in the rules is inclusive (ref-4 §1).
+//! range, arc and radius boundary in the rules is inclusive (ref-5 §1).
 
 use std::ops::{Add, Mul, Neg, Sub};
 
@@ -25,7 +25,7 @@ impl Vec2 {
         Self { x, y }
     }
 
-    /// The forward vector for a heading (ref-4 §1): `(cos θ, −sin θ)`.
+    /// The forward vector for a heading (ref-5 §1): `(cos θ, −sin θ)`.
     pub fn from_heading(theta: f64) -> Self {
         Self::new(theta.cos(), -theta.sin())
     }
@@ -474,7 +474,7 @@ mod tests {
         // Anticlockwise on screen with y down: +π/2 points toward −y.
         let up = Vec2::from_heading(PI / 2.0);
         assert!(close(up.x, 0.0) && close(up.y, -1.0));
-        // −π/2 is toward +y (gate 3's inward heading, ref-4 §9.1).
+        // −π/2 is toward +y (gate 3's inward heading, ref-5 §9.1).
         let down = Vec2::from_heading(-PI / 2.0);
         assert!(close(down.y, 1.0));
     }
