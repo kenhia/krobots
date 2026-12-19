@@ -1,0 +1,567 @@
+//! Unit construction (ref-4 §3 to §5, §7, §8).
+//!
+//! A design is a chassis plus parts. Building it against a [`Catalogue`]
+//! either refuses it with every reason it is illegal or yields a
+//! [`UnitSpec`]: the figures the simulation runs on. The spec scout and the
+//! Trooper are built here too, so every unit reaches the simulation in the
+//! same shape.
+
+use crate::catalogue::{
+    BeamSpec, Catalogue, Chassis, ComponentId, ComponentKind, LobSpec, Mount, RecoveryEffect,
+    SensorSpec, SizeClass,
+};
+use crate::config::{MatchParams, MovementParams};
+
+/// One fitted part. Sensors carry a mount bearing; nothing else does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Part {
+    /// Which component.
+    pub id: ComponentId,
+    /// Mount bearing, for a sensor.
+    pub mount: Option<Mount>,
+}
+
+impl Part {
+    /// A part that is not a sensor.
+    pub const fn new(id: ComponentId) -> Self {
+        Self { id, mount: None }
+    }
+
+    /// A sensor on a mount bearing.
+    pub const fn sensor(id: ComponentId, mount: Mount) -> Self {
+        Self {
+            id,
+            mount: Some(mount),
+        }
+    }
+}
+
+/// A custom unit: a chassis and the parts fitted to it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CustomDesign {
+    /// A team's own name for it.
+    pub name: String,
+    /// Chassis, S or larger (ruleset §3.1).
+    pub chassis: Chassis,
+    /// Parts, in the order the team listed them. Emitter order is the order
+    /// in which the unit's emitters are numbered.
+    pub parts: Vec<Part>,
+}
+
+impl CustomDesign {
+    /// A design from parts.
+    pub fn new(name: impl Into<String>, chassis: Chassis, parts: Vec<Part>) -> Self {
+        Self {
+            name: name.into(),
+            chassis,
+            parts,
+        }
+    }
+}
+
+/// Which unit a roster slot buys.
+#[derive(Clone, Debug, PartialEq)]
+pub enum UnitChoice {
+    /// The XS spec scout.
+    Scout,
+    /// The standard beam unit.
+    Trooper,
+    /// A team's own design.
+    Custom(CustomDesign),
+}
+
+/// What kind of unit a spec describes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitKind {
+    /// The XS spec scout: league controller, its own two orders.
+    Scout,
+    /// The standard beam unit: league hardware, team controller.
+    Trooper,
+    /// A custom unit.
+    Custom,
+}
+
+impl UnitKind {
+    /// Whether the unit counts toward the standard-unit cap (ruleset §3.2).
+    pub fn is_standard(self) -> bool {
+        matches!(self, UnitKind::Scout | UnitKind::Trooper)
+    }
+}
+
+/// A sensor as fitted: its reach and the bearing its arc is centred on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FittedSensor {
+    /// Range and arc.
+    pub spec: SensorSpec,
+    /// Heading offset of the arc's centre, radians.
+    pub bearing: f64,
+}
+
+/// An emitter as fitted.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Emitter {
+    /// A beam emitter.
+    Beam(ComponentId, BeamSpec),
+    /// A lob emitter.
+    Lob(ComponentId, LobSpec),
+}
+
+/// Why a design was refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum DesignError {
+    /// No drive fitted (ref-4 §3).
+    NoDrive,
+    /// No power component fitted (ref-4 §3).
+    NoPower,
+    /// The parts take more slots than the chassis has.
+    TooManySlots {
+        /// Slots the parts need.
+        used: u32,
+        /// Slots the chassis has.
+        available: u32,
+    },
+    /// More of one component than the per-unit limit (ref-4 §4.8).
+    OverLimit {
+        /// Which component.
+        id: ComponentId,
+        /// How many were fitted.
+        count: u32,
+        /// The limit.
+        limit: u32,
+    },
+    /// A sensor fitted with no mount bearing (ref-4 §4.4).
+    SensorWithoutMount(ComponentId),
+    /// A mount bearing given for a part that is not a sensor.
+    MountOnNonSensor(ComponentId),
+}
+
+/// Everything the simulation needs to know about one built unit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct UnitSpec {
+    /// Display name: the design's name, or "XS scout" / "Trooper".
+    pub name: String,
+    /// Scout, Trooper or custom.
+    pub kind: UnitKind,
+    /// Size class an observer sees.
+    pub size: SizeClass,
+    /// Price paid from the budget.
+    pub price: u32,
+    /// Sum of the parts' prices (equal to `price` except for a discounted
+    /// standard design, and for the scout, which has no parts).
+    pub parts_price: u32,
+    /// Footprint radius.
+    pub radius: f64,
+    /// Total mass `M`.
+    pub mass: f64,
+    /// Total thrust `T`.
+    pub thrust: f64,
+    /// Slots used, and the chassis's slots (both 0 for the scout).
+    pub slots_used: u32,
+    /// Slots the chassis has.
+    pub slots_total: u32,
+    /// Full integrity points.
+    pub ip: u32,
+    /// Energy capacity; a unit starts the segment full.
+    pub energy_capacity: f64,
+    /// Energy recharged per tick.
+    pub recharge: f64,
+    /// Sensors, proximity first. Each is tested alone.
+    pub sensors: Vec<FittedSensor>,
+    /// Emitters in fitted order.
+    pub emitters: Vec<Emitter>,
+    /// Reboots the unit has (1 plus one per R1).
+    pub reboots: u32,
+    /// Ticks each reboot takes.
+    pub reboot_ticks: u32,
+    /// Stun grace for that reboot length.
+    pub stun_grace_ticks: u32,
+    /// Top speed `vmax`, m/tick.
+    pub top_speed: f64,
+    /// Acceleration and braking per tick.
+    pub acceleration: f64,
+    /// Fastest reverse, as a positive number: speed goes down to `−reverse`.
+    pub reverse_speed: f64,
+    /// Turn rate, rad/tick.
+    pub turn_rate: f64,
+    /// Energy per metre travelled: `0.004 × M`.
+    pub energy_per_metre: f64,
+}
+
+/// The rules a unit is built under.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rules {
+    /// Parts and standard units.
+    pub catalogue: Catalogue,
+    /// Match parameters.
+    pub params: MatchParams,
+    /// Movement constants.
+    pub movement: MovementParams,
+}
+
+impl Rules {
+    /// The ref-4 configuration.
+    pub fn ref4() -> Self {
+        Self {
+            catalogue: Catalogue::ref4(),
+            params: MatchParams::ref4(),
+            movement: MovementParams::ref4(),
+        }
+    }
+
+    /// Builds any roster choice.
+    pub fn build(&self, choice: &UnitChoice) -> Result<UnitSpec, Vec<DesignError>> {
+        match choice {
+            UnitChoice::Scout => Ok(self.build_scout()),
+            UnitChoice::Trooper => Ok(self.build_trooper()),
+            UnitChoice::Custom(d) => self.build_custom(d),
+        }
+    }
+
+    /// The XS spec scout (ref-4 §8.1). It follows the common movement model.
+    pub fn build_scout(&self) -> UnitSpec {
+        let s = &self.catalogue.scout;
+        let reboot_ticks = self.params.reboot_ticks;
+        let mut spec = UnitSpec {
+            name: "XS scout".into(),
+            kind: UnitKind::Scout,
+            size: SizeClass::XS,
+            price: s.price,
+            parts_price: s.price,
+            radius: s.radius,
+            mass: s.mass,
+            thrust: s.thrust,
+            slots_used: 0,
+            slots_total: 0,
+            ip: s.ip,
+            energy_capacity: s.energy_capacity,
+            recharge: s.recharge,
+            sensors: vec![
+                self.proximity(),
+                FittedSensor {
+                    spec: s.sensor,
+                    bearing: 0.0,
+                },
+            ],
+            emitters: Vec::new(),
+            reboots: self.params.base_reboots,
+            reboot_ticks,
+            stun_grace_ticks: self.params.stun_grace(reboot_ticks),
+            top_speed: 0.0,
+            acceleration: 0.0,
+            reverse_speed: 0.0,
+            turn_rate: 0.0,
+            energy_per_metre: 0.0,
+        };
+        self.fill_movement(&mut spec);
+        spec
+    }
+
+    /// The Trooper (ref-4 §8.2): its parts, at its fixed catalogue price.
+    pub fn build_trooper(&self) -> UnitSpec {
+        let t = &self.catalogue.trooper;
+        let design = CustomDesign::new(
+            t.name,
+            t.chassis,
+            t.parts
+                .iter()
+                .map(|&(id, mount)| Part { id, mount })
+                .collect(),
+        );
+        let mut spec = self
+            .build_custom(&design)
+            .expect("the catalogue's Trooper is a legal design");
+        spec.kind = UnitKind::Trooper;
+        spec.price = t.price;
+        spec
+    }
+
+    /// Builds a custom design, or returns every reason it is illegal.
+    pub fn build_custom(&self, d: &CustomDesign) -> Result<UnitSpec, Vec<DesignError>> {
+        let cat = &self.catalogue;
+        let ch = cat.chassis(d.chassis);
+        let mut errors = Vec::new();
+
+        let mut price = ch.price;
+        let mut mass = ch.mass;
+        let mut slots = 0;
+        let mut ip = ch.base_ip;
+        let mut thrust = 0.0;
+        let mut capacity = 0.0;
+        let mut recharge = 0.0;
+        let mut sensors = vec![self.proximity()];
+        let mut emitters = Vec::new();
+        let mut spare_boots = 0;
+        let mut fast_boot = false;
+        let mut drives = 0;
+        let mut powers = 0;
+
+        for part in &d.parts {
+            let c = cat.component(part.id);
+            price += c.price;
+            mass += c.mass;
+            slots += c.slots;
+            match c.kind {
+                ComponentKind::Drive { thrust: t } => {
+                    drives += 1;
+                    thrust += t;
+                }
+                ComponentKind::Armor { ip: add } => ip += add,
+                ComponentKind::Power {
+                    capacity: cap,
+                    recharge: r,
+                } => {
+                    powers += 1;
+                    capacity += cap;
+                    recharge += r;
+                }
+                ComponentKind::Sensor(s) => match part.mount {
+                    Some(m) => sensors.push(FittedSensor {
+                        spec: s,
+                        bearing: m.offset(),
+                    }),
+                    None => errors.push(DesignError::SensorWithoutMount(part.id)),
+                },
+                ComponentKind::Beam(b) => emitters.push(Emitter::Beam(part.id, b)),
+                ComponentKind::Lob(l) => emitters.push(Emitter::Lob(part.id, l)),
+                ComponentKind::Recovery(RecoveryEffect::SpareBoot) => spare_boots += 1,
+                ComponentKind::Recovery(RecoveryEffect::FastBoot) => fast_boot = true,
+            }
+            if part.mount.is_some() && !matches!(c.kind, ComponentKind::Sensor(_)) {
+                errors.push(DesignError::MountOnNonSensor(part.id));
+            }
+        }
+
+        if drives == 0 {
+            errors.push(DesignError::NoDrive);
+        }
+        if powers == 0 {
+            errors.push(DesignError::NoPower);
+        }
+        if slots > ch.slots {
+            errors.push(DesignError::TooManySlots {
+                used: slots,
+                available: ch.slots,
+            });
+        }
+        for c in &cat.components {
+            if let Some(limit) = c.max_per_unit {
+                let count = d.parts.iter().filter(|p| p.id == c.id).count() as u32;
+                if count > limit {
+                    errors.push(DesignError::OverLimit {
+                        id: c.id,
+                        count,
+                        limit,
+                    });
+                }
+            }
+        }
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+
+        let reboot_ticks = if fast_boot {
+            self.params.fast_reboot_ticks
+        } else {
+            self.params.reboot_ticks
+        };
+        let mut spec = UnitSpec {
+            name: d.name.clone(),
+            kind: UnitKind::Custom,
+            size: d.chassis.into(),
+            price,
+            parts_price: price,
+            radius: ch.radius,
+            mass,
+            thrust,
+            slots_used: slots,
+            slots_total: ch.slots,
+            ip,
+            energy_capacity: capacity,
+            recharge,
+            sensors,
+            emitters,
+            reboots: self.params.base_reboots + spare_boots,
+            reboot_ticks,
+            stun_grace_ticks: self.params.stun_grace(reboot_ticks),
+            top_speed: 0.0,
+            acceleration: 0.0,
+            reverse_speed: 0.0,
+            turn_rate: 0.0,
+            energy_per_metre: 0.0,
+        };
+        self.fill_movement(&mut spec);
+        Ok(spec)
+    }
+
+    fn proximity(&self) -> FittedSensor {
+        FittedSensor {
+            spec: self.catalogue.proximity,
+            bearing: 0.0,
+        }
+    }
+
+    fn fill_movement(&self, spec: &mut UnitSpec) {
+        let mv = &self.movement;
+        spec.top_speed = mv.top_speed(spec.thrust, spec.mass);
+        spec.acceleration = spec.top_speed / mv.accel_divisor;
+        spec.reverse_speed = spec.top_speed * mv.reverse_fraction;
+        spec.turn_rate = mv.turn_rate(spec.thrust, spec.mass);
+        spec.energy_per_metre = mv.energy_per_metre_per_mass * spec.mass;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ComponentId::*;
+
+    fn r2(x: f64) -> f64 {
+        (x * 100.0).round() / 100.0
+    }
+
+    #[test]
+    fn scout_matches_ref4_8_1() {
+        let s = Rules::ref4().build_scout();
+        assert_eq!(s.price, 30);
+        assert_eq!(s.radius, 3.0);
+        assert_eq!((s.mass, s.thrust), (30.0, 52.5));
+        assert_eq!(s.top_speed, 3.5);
+        assert_eq!((s.acceleration * 1e4).round() / 1e4, 0.2333);
+        assert_eq!(s.reverse_speed, 1.75);
+        assert_eq!(s.turn_rate, 0.30);
+        assert_eq!(s.ip, 1);
+        assert_eq!(s.reboots, 1);
+        assert_eq!((s.energy_capacity, s.recharge), (120.0, 0.8));
+        assert!(s.emitters.is_empty());
+        assert!(s.kind.is_standard());
+        // "At a sprint it spends 0.42 energy a tick" (ref-4 §8.1).
+        assert_eq!(r2(s.energy_per_metre * s.top_speed), 0.42);
+        assert!(s.sensors.iter().any(|f| f.spec.range == 200.0));
+    }
+
+    #[test]
+    fn trooper_matches_ref4_8_2() {
+        let t = Rules::ref4().build_trooper();
+        assert_eq!(t.kind, UnitKind::Trooper);
+        assert_eq!(t.parts_price, 144);
+        assert_eq!(t.price, 137);
+        assert_eq!(t.mass, 167.0);
+        assert_eq!((t.slots_used, t.slots_total), (7, 7));
+        assert_eq!(t.ip, 6);
+        assert_eq!(r2(t.top_speed), 1.68);
+        assert_eq!(r2(t.turn_rate), 0.21);
+        // Intent 6 (ref-4 §10): 1.12 to move flat out against 1.2 recharged.
+        assert_eq!(r2(t.energy_per_metre * t.top_speed), 1.12);
+        assert_eq!(t.recharge, 1.2);
+    }
+
+    #[test]
+    fn sensors_carry_their_mount_bearing_and_proximity_comes_free() {
+        let d = CustomDesign::new(
+            "eyes",
+            Chassis::M,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::sensor(S1, Mount::Left),
+                Part::sensor(S2, Mount::Rear),
+            ],
+        );
+        let u = Rules::ref4().build_custom(&d).unwrap();
+        assert_eq!(u.sensors.len(), 3);
+        assert_eq!(u.sensors[0].spec.range, 40.0);
+        assert_eq!(u.sensors[1].bearing, std::f64::consts::FRAC_PI_2);
+        assert_eq!(u.sensors[2].bearing, std::f64::consts::PI);
+    }
+
+    #[test]
+    fn recovery_parts_add_reboots_and_shorten_them() {
+        let rules = Rules::ref4();
+        let d = CustomDesign::new(
+            "tough",
+            Chassis::M,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::new(R1),
+                Part::new(R1),
+                Part::new(R2),
+            ],
+        );
+        let u = rules.build_custom(&d).unwrap();
+        assert_eq!(u.reboots, 3);
+        assert_eq!(u.reboot_ticks, 90);
+        assert_eq!(u.stun_grace_ticks, 36);
+        let plain = rules
+            .build_custom(&CustomDesign::new(
+                "plain",
+                Chassis::S,
+                vec![Part::new(D1), Part::new(P1)],
+            ))
+            .unwrap();
+        assert_eq!((plain.reboots, plain.reboot_ticks), (1, 150));
+        assert_eq!(plain.stun_grace_ticks, 60);
+    }
+
+    #[test]
+    fn illegal_designs_are_refused_with_every_reason() {
+        let rules = Rules::ref4();
+        let no_drive_no_power =
+            CustomDesign::new("brick", Chassis::S, vec![Part::new(Plate), Part::new(B1)]);
+        let e = rules.build_custom(&no_drive_no_power).unwrap_err();
+        assert!(e.contains(&DesignError::NoDrive));
+        assert!(e.contains(&DesignError::NoPower));
+
+        let too_full = CustomDesign::new(
+            "overfull",
+            Chassis::S,
+            vec![Part::new(D1), Part::new(P1), Part::new(B3)],
+        );
+        assert_eq!(
+            rules.build_custom(&too_full).unwrap_err(),
+            vec![DesignError::TooManySlots {
+                used: 5,
+                available: 4
+            }]
+        );
+
+        let three_spares = CustomDesign::new(
+            "immortal",
+            Chassis::M,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::new(R1),
+                Part::new(R1),
+                Part::new(R1),
+                Part::new(R2),
+                Part::new(R2),
+            ],
+        );
+        let e = rules.build_custom(&three_spares).unwrap_err();
+        assert!(e.contains(&DesignError::OverLimit {
+            id: R1,
+            count: 3,
+            limit: 2
+        }));
+        assert!(e.contains(&DesignError::OverLimit {
+            id: R2,
+            count: 2,
+            limit: 1
+        }));
+
+        let blind_mount = CustomDesign::new(
+            "odd",
+            Chassis::S,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::new(S1),
+                Part::sensor(B1, Mount::Front),
+            ],
+        );
+        let e = rules.build_custom(&blind_mount).unwrap_err();
+        assert!(e.contains(&DesignError::SensorWithoutMount(S1)));
+        assert!(e.contains(&DesignError::MountOnNonSensor(B1)));
+    }
+}
