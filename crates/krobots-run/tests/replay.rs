@@ -83,12 +83,18 @@ fn a_different_seed_or_gate_exchange_changes_the_segment_seed() {
     let a = krobots_run::setup(&the_match(1), Shuffle::default()).unwrap();
     let b = krobots_run::setup(&the_match(2), Shuffle::default()).unwrap();
     assert_ne!(a.seed(), b.seed());
-    // N11: the same entrants and rosters, gates exchanged.
-    let mut swapped = the_match(1);
-    swapped.teams[0].1 = 2;
-    swapped.teams[1].1 = 1;
-    let c = krobots_run::setup(&swapped, Shuffle::default()).unwrap();
-    assert_ne!(a.seed(), c.seed());
+    // N11, P3: two copies of the same named roster, distinct entrants,
+    // gates exchanged. Only the entrant identities tell the two apart.
+    let twins = |g1: u32, g2: u32| Match {
+        seed: 1,
+        teams: vec![
+            (10, g1, reference::balanced()),
+            (20, g2, reference::balanced()),
+        ],
+    };
+    let c = krobots_run::setup(&twins(1, 2), Shuffle::default()).unwrap();
+    let d = krobots_run::setup(&twins(2, 1), Shuffle::default()).unwrap();
+    assert_ne!(c.seed(), d.seed());
 }
 
 /// N9: every result is labelled unmetered (ref-7 §6, Ken 2026-12-18), in

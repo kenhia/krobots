@@ -76,7 +76,7 @@ pub struct TeamLabel(pub u8);
 
 /// An engine-wide unit identity. Never shown to a team.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub(crate) struct UnitUid(pub(crate) u32);
+pub(crate) struct UnitUid(pub(crate) u64);
 
 /// A unit's state as an observer sees it (ruleset §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -448,12 +448,21 @@ fn arcs_in(c: &Circle, r: &Rect) -> Vec<Piece> {
     angles.dedup();
     let point = |phi: f64| c.centre + Vec2::new(phi.cos(), phi.sin()) * c.radius;
     if angles.is_empty() {
+        // A whole circle is two semicircles, so every published arc has
+        // three distinct points (P4).
         return if in_closed_rect(point(0.0), r) {
-            vec![Piece::Arc {
-                circle: *c,
-                from: 0.0,
-                span: TAU,
-            }]
+            vec![
+                Piece::Arc {
+                    circle: *c,
+                    from: 0.0,
+                    span: PI,
+                },
+                Piece::Arc {
+                    circle: *c,
+                    from: PI,
+                    span: PI,
+                },
+            ]
         } else {
             vec![]
         };
@@ -963,7 +972,7 @@ impl TeamPicture {
         h.word(u64::from(self.team.0));
         h.len(self.contacts.len());
         for (uid, o) in &self.contacts {
-            h.word(u64::from(uid.0));
+            h.word(uid.0);
             o.hash_into(h);
         }
         h.word(u64::from(self.next_contact));
@@ -1007,6 +1016,18 @@ fn pad_key(c: Vec2) -> (u64, u64) {
 
 fn pos_order(a: Vec2, b: Vec2) -> std::cmp::Ordering {
     a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
+}
+
+/// What a team-label key point is: a unit's centre sorts before a gate's
+/// minimum corner at the same coordinates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum SeenKind {
+    UnitCentre,
+    GateCorner,
+}
+
+fn label_key_order(a: (Vec2, SeenKind), b: (Vec2, SeenKind)) -> std::cmp::Ordering {
+    pos_order(a.0, b.0).then(a.1.cmp(&b.1))
 }
 
 /// Builds `team`'s observations for `tick` from `world` and adds them to
@@ -1120,34 +1141,37 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
         }
     }
 
-    // Team labels: new enemy teams numbered by where the team first saw
-    // them this tick (a unit's position, or a gate's corner).
-    let mut first_seen: BTreeMap<TeamId, Vec2> = BTreeMap::new();
-    let mut note = |t: TeamId, p: Vec2| {
+    // Team labels (ruleset v8 §6.1 [council]): new enemy teams numbered by
+    // their least observed key this tick, (x, y, kind), where a unit's
+    // centre comes before a gate's minimum corner at equal coordinates. The
+    // key is total over what the team observed, so no tie falls back to the
+    // hidden team identity (P2).
+    let mut first_seen: BTreeMap<TeamId, (Vec2, SeenKind)> = BTreeMap::new();
+    let mut note = |t: TeamId, key: (Vec2, SeenKind)| {
         first_seen
             .entry(t)
             .and_modify(|q| {
-                if pos_order(p, *q).is_lt() {
-                    *q = p;
+                if label_key_order(key, *q).is_lt() {
+                    *q = key;
                 }
             })
-            .or_insert(p);
+            .or_insert(key);
     };
     for u in world.units.iter().filter(|u| seen_units.contains(&u.uid)) {
-        note(u.team, u.pos);
+        note(u.team, (u.pos, SeenKind::UnitCentre));
     }
     for (gi, g) in world.field.gates.iter().enumerate() {
         if let Some(owner) = world.gate_teams.get(gi).copied().flatten() {
             if new_gates.contains(&owner) {
-                note(owner, g.area.min);
+                note(owner, (g.area.min, SeenKind::GateCorner));
             }
         }
     }
-    let mut fresh_teams: Vec<(TeamId, Vec2)> = first_seen
+    let mut fresh_teams: Vec<(TeamId, (Vec2, SeenKind))> = first_seen
         .into_iter()
         .filter(|(t, _)| !picture.labels.contains_key(t))
         .collect();
-    fresh_teams.sort_by(|a, b| pos_order(a.1, b.1));
+    fresh_teams.sort_by(|a, b| label_key_order(a.1, b.1));
     for (t, _) in fresh_teams {
         let label = TeamLabel(u8::try_from(picture.labels.len()).expect("at most five teams"));
         picture.labels.insert(t, label);
@@ -1295,7 +1319,7 @@ mod tests {
         sensors: Vec<FittedSensor>,
     ) -> SeenUnit {
         SeenUnit {
-            uid: UnitUid(uid),
+            uid: UnitUid(u64::from(uid)),
             team: TeamId(u32::from(team)),
             pos: Vec2::new(x, y),
             heading,
@@ -1931,5 +1955,61 @@ mod tests {
         obstacles.field.obstacles.reverse();
         obstacles.blocks = FieldBlocks::new(&obstacles.field);
         assert_eq!(run(&obstacles), first);
+    }
+
+    /// P2 (cp4): two enemy teams first seen on the same tick at the same
+    /// coordinates, one as a unit centre and the other as its gate's minimum
+    /// corner. The unit comes first whatever the hidden team numbers are.
+    #[test]
+    fn p2_an_exact_discovery_tie_does_not_reveal_hidden_team_order() {
+        let look = |unit_team: u8, gate_team: u32| {
+            let mut s = Scene::crossroads();
+            s.gate_teams = vec![Some(TeamId(0)), Some(TeamId(gate_team)), None];
+            let me = unit(1, 0, 1151.0, 390.0, 0.0, vec![proximity()]);
+            let mut xs = unit(2, unit_team, 1190.0, 390.0, 0.0, vec![]);
+            xs.radius = 5.0;
+            xs.size = SizeClass::XS;
+            let mut p = TeamPicture::new(TeamId(0));
+            s.sense(&[me, xs], &mut p, 4);
+            let v = p.view();
+            assert_eq!((v.contacts.len(), v.gates.len()), (1, 1), "{v:?}");
+            v
+        };
+        let a = look(5, 7);
+        let b = look(7, 5);
+        assert_eq!(a, b);
+        assert_eq!(a.contacts[0].team, TeamLabel(1));
+        assert_eq!(a.gates[0].team, TeamLabel(2));
+    }
+
+    /// P4 (cp4): a circle wholly inside one discovery square is published
+    /// as two semicircular arcs, so every arc has three distinct points.
+    #[test]
+    fn p4_a_whole_circle_is_published_as_two_semicircles() {
+        let mut s = Scene::crossroads();
+        s.field.obstacles = vec![crate::field::Obstacle {
+            number: 1,
+            shape: Shape::Circle(Circle {
+                centre: Vec2::new(100.0, 100.0),
+                radius: 10.0,
+            }),
+        }];
+        s.blocks = FieldBlocks::new(&s.field);
+        let me = unit(1, 0, 100.0, 125.0, 0.0, vec![proximity()]);
+        let mut p = TeamPicture::new(TeamId(0));
+        s.sense(&[me], &mut p, 0);
+        let o = p.obstacles();
+        assert_eq!(o.len(), 1);
+        let (cell, shape) = &o[0].blocks[0];
+        assert_eq!(*cell, (2, 2));
+        let BlockShape::Round { arcs, chords } = shape else {
+            panic!("{shape:?}");
+        };
+        assert!(chords.is_empty());
+        assert_eq!(arcs.len(), 2, "{arcs:?}");
+        for a in arcs {
+            assert!(a.from.dist(a.to) > 19.999, "{a:?}");
+            assert!(a.from.dist(a.mid) > 1.0 && a.to.dist(a.mid) > 1.0, "{a:?}");
+        }
     }
 }

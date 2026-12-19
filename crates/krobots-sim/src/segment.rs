@@ -74,11 +74,18 @@ pub trait Controller {
     /// This tick's command.
     fn command(&mut self, view: &View) -> MoveCommand;
 
-    /// The controller's private state, as words, for replay comparison:
-    /// everything that can change a future command. Deterministic
-    /// controllers report it so that two runs that agree on the hash agree
-    /// on what every controller will do next (N8). Empty by default, for a
-    /// controller without state.
+    /// The controller's private state, as words, for replay comparison
+    /// (N8): the state hash covers it, so two runs that agree on the hash
+    /// agree on what every controller will do next.
+    ///
+    /// The contract (council, sprint 001 checkpoint 4, Astra's wording):
+    /// "A controller must declare all persistent private state that can
+    /// affect a future command. Its replay-state operation must be
+    /// deterministic and side-effect-free. The empty default is for
+    /// stateless controllers. Replay comparisons assume identical fixed
+    /// match inputs and complete declarations by team authors." Likewise a
+    /// [`TeamProgram`] must hold no mutable state that affects future
+    /// deployments outside this contract.
     fn replay_state(&self) -> Vec<u64> {
         Vec::new()
     }
@@ -623,8 +630,7 @@ impl Segment {
     /// Reorders the units the engine holds, by a key. A fairness test hook:
     /// it must change nothing about any result.
     pub fn permute_units(&mut self, key: u64) {
-        self.units
-            .sort_by_key(|u| derive_seed(key, &[u64::from(u.uid.0)]));
+        self.units.sort_by_key(|u| derive_seed(key, &[u.uid.0]));
     }
 
     fn sorted_units(&self) -> Vec<&Unit> {
@@ -711,7 +717,7 @@ impl Segment {
         let units = self.sorted_units();
         h.len(units.len());
         for u in units {
-            h.word(u64::from(u.uid.0));
+            h.word(u.uid.0);
             h.word(u64::from(u.team.0));
             h.len(u.roster_index);
             let b = &u.body;
@@ -733,9 +739,11 @@ impl Segment {
     }
 }
 
+/// A unit's engine identity: its team's gate number in the high 32 bits and
+/// its roster index in the low 32, so every u32 gate number fits (P1).
 fn unit_uid(team: TeamId, roster_index: usize) -> UnitUid {
     let index = u32::try_from(roster_index).expect("rosters are small");
-    UnitUid(team.0.checked_mul(1 << 16).expect("gate numbers are small") | index)
+    UnitUid(u64::from(team.0) << 32 | u64::from(index))
 }
 
 /// A segment's seed from the competition seed, the field's name and the
@@ -1218,5 +1226,36 @@ mod tests {
             assert_eq!(p.contacts[0].team, TeamLabel(1));
             assert_eq!(p.teams_seen, 1);
         }
+    }
+
+    /// P1 (cp4): any u32 gate number is valid. Gates numbered 65536 and
+    /// u32::MAX build, deploy and play, in both gate-array orders.
+    #[test]
+    fn p1_large_gate_numbers_build_and_deploy() {
+        let mut results = Vec::new();
+        for reverse in [false, true] {
+            let mut f = Field::crossroads();
+            f.gates[0].number = 65536;
+            f.gates[1].number = u32::MAX;
+            if reverse {
+                f.gates.reverse();
+            }
+            let mut s = Segment::new(
+                Rules::ref6(),
+                f,
+                vec![
+                    entry(65536, 2, || Box::new(Forward(1.0))),
+                    entry(u32::MAX, 2, || Box::new(Forward(1.0))),
+                ],
+                7,
+            )
+            .unwrap();
+            for _ in 0..5 {
+                s.step();
+            }
+            assert_eq!(s.units().len(), 4);
+            results.push((s.units(), s.teams(), s.state_hash()));
+        }
+        assert_eq!(results[0], results[1]);
     }
 }
