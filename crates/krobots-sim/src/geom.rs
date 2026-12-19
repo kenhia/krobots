@@ -282,6 +282,23 @@ impl ConvexPolygon {
             .fold(f64::INFINITY, f64::min)
     }
 
+    /// The nearest point of the polygon's boundary to `p`.
+    pub fn closest_boundary_point(&self, p: Vec2) -> Vec2 {
+        let mut best = self.vertices[0];
+        let mut best_d = f64::INFINITY;
+        for (a, b) in self.edges() {
+            let ab = b - a;
+            let t = ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0);
+            let q = a + ab * t;
+            let d = p.dist(q);
+            if d < best_d {
+                best_d = d;
+                best = q;
+            }
+        }
+        best
+    }
+
     /// Distance from a segment to the polygon (zero if they meet).
     pub fn dist_to_segment(&self, a: Vec2, b: Vec2) -> f64 {
         if self.contains(a) || self.contains(b) {

@@ -15,6 +15,7 @@ pub mod catalogue;
 pub mod config;
 pub mod field;
 pub mod geom;
+pub mod movement;
 pub mod reference;
 pub mod roster;
 pub mod unit;

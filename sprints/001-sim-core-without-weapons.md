@@ -169,3 +169,34 @@ overlap is positive area, `Inward` cites ref-5. A6 needed nothing.
 
 The pad tests now assert all 72 pads (earlier they checked representative
 positions only).
+
+## Checkpoint 2
+
+### 5523 movement, collision and energy
+
+`movement.rs`. `plan` is ref-5 §5 steps 1 to 3 for one unit;
+`resolve_movement` is step 4 for all units together, and leaves each body's
+velocity for step 5. Collisions follow §5's second half literally: advance
+to the earliest contact, stop every unit in every contact at that moment
+together, recompute for the rest of the tick. Each round stops at least one
+unit, so the loop ends. A contact counts only when the relative motion
+closes the gap, so touching units can separate, slide past each other, and
+drive along a wall. `halt` is the state hook stun and disable will call.
+Recharge is a capped add; where it sits in the tick is 5525's job.
+
+Tests cover each step, energy charged for distance actually travelled (half
+a tick's charge when a wall stops the unit halfway), the edge, circles,
+triangles met at a vertex, closed pads, sliding, head-on units that stop and
+then reverse apart, a rear-end contact (both stop: "stops every unit taking
+part in that contact"), a 24-scout jam with no overlap, a fast design
+slowing to its sustainable speed `recharge ÷ energy per metre`, and a
+five-unit scene with body, obstacle and pad stops run in four orders with
+bit-identical results.
+
+Two numerical conventions of this build, named constants and not rules:
+`CONTACT_EPSILON` (1e-9 m, how close counts as touching) and
+`TANGENT_EPSILON` (1e-12 m/tick). The second was found by a failing test: a
+unit driving up a wall at heading π/2 has an x-component of 6e-17, which is
+"into the wall", so without it no unit could slide along anything but an
+axis it happened to hit exactly. `TIME_EPSILON` (1e-12 tick) groups
+contacts that are simultaneous in exact arithmetic.
