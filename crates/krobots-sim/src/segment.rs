@@ -1720,7 +1720,8 @@ mod tests {
             !back.protected,
             "a reboot receives no deployment protection"
         );
-        assert!(back.energy >= at_stun.energy);
+        // Energy across the stun: exact values in
+        // `a_stunned_unit_recharges_and_the_reboot_keeps_its_energy`.
         s.step(); // tick 156: 3 IP, no reboot left
         assert_eq!(unit(&s).life, Life::Disabled { since: 156 });
         for _ in 157..170 {
@@ -1933,6 +1934,324 @@ mod tests {
             ]
         );
         assert!(units.iter().all(|u| u.energy.is_finite()));
+    }
+
+    // ------------------------------------- checkpoint 1 review (korg:5558)
+
+    /// What an enemy controller saw of each contact on its own tick: the
+    /// tick, the state and the raw bits of the velocity's components.
+    type Sightings = Rc<RefCell<Vec<(u32, UnitState, u64, u64)>>>;
+
+    /// Stands still and logs this tick's observations.
+    struct Watcher(Sightings);
+    impl Controller for Watcher {
+        fn command(&mut self, view: &View) -> MoveCommand {
+            for o in view.picture.contacts.iter().filter(|o| o.tick == view.tick) {
+                self.0.borrow_mut().push((
+                    view.tick,
+                    o.state,
+                    o.velocity.x.to_bits(),
+                    o.velocity.y.to_bits(),
+                ));
+            }
+            MoveCommand {
+                target_speed: 0.0,
+                turn: 0.0,
+            }
+        }
+    }
+    struct Watchers(Sightings);
+    impl TeamProgram for Watchers {
+        fn name(&self) -> &str {
+            "watchers"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            Box::new(Watcher(self.0.clone()))
+        }
+    }
+
+    /// Turns on the spot for its first `n` calls, then stands still.
+    struct Spinner(u32);
+    impl Controller for Spinner {
+        fn command(&mut self, _: &View) -> MoveCommand {
+            let turn = if self.0 > 0 { 0.1 } else { 0.0 };
+            self.0 = self.0.saturating_sub(1);
+            MoveCommand {
+                target_speed: 0.0,
+                turn,
+            }
+        }
+        fn replay_state(&self) -> Vec<u64> {
+            vec![u64::from(self.0)]
+        }
+    }
+    struct Spinners(u32);
+    impl TeamProgram for Spinners {
+        fn name(&self) -> &str {
+            "spinners"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            Box::new(Spinner(self.0))
+        }
+    }
+
+    /// A1 (korg:5558, blocking): a stationary unit's velocity must not
+    /// carry its heading in the signs of its zero components. Gate 2's
+    /// Trooper turns on the spot to one of several headings, stands still,
+    /// is stunned on tick 40 and finished on tick 110 (after its 60 grace
+    /// ticks). Every observation an enemy controller receives, active and
+    /// standing, just after the stun, deep in it and after the disable,
+    /// carries positive zero in both components, whatever the heading.
+    #[test]
+    fn a_stationary_units_velocity_carries_no_heading() {
+        let mut headings = Vec::new();
+        for turns in [0u32, 8, 16, 24, 31, 45] {
+            let seen = Sightings::default();
+            let mut s = Segment::new_unvalidated(
+                duel_rules(),
+                duel(),
+                vec![
+                    entry_with(1, 1, Box::new(Watchers(seen.clone()))),
+                    entry_with(2, 1, Box::new(Spinners(turns))),
+                ],
+                3,
+            )
+            .unwrap();
+            s.script_hits([hit(40, 2, 0, 6), hit(110, 2, 0, 1)]);
+            for _ in 0..130 {
+                s.step();
+            }
+            let target = s.units()[1];
+            assert_eq!(target.life, Life::Disabled { since: 110 });
+            headings.push(target.heading);
+            let seen = seen.borrow();
+            for want in [
+                UnitState::Active { protected: false },
+                UnitState::Stunned,
+                UnitState::Disabled,
+            ] {
+                assert!(seen.iter().any(|o| o.1 == want), "{turns}: no {want:?}");
+            }
+            for &t in &[41, 42, 50, 111, 112] {
+                assert!(seen.iter().any(|o| o.0 == t), "{turns}: nothing on {t}");
+            }
+            for &(t, state, x, y) in seen.iter() {
+                assert_eq!((x, y), (0, 0), "turns {turns}, tick {t}, {state:?}");
+            }
+            let own = (target.velocity.x.to_bits(), target.velocity.y.to_bits());
+            assert_eq!(own, (0, 0), "turns {turns}: summary");
+        }
+        headings.dedup();
+        assert!(headings.len() >= 4, "{headings:?}");
+    }
+
+    /// Logs `(tick, own energy)` on each call and stands still.
+    type Energies = Rc<RefCell<Vec<(u32, f64)>>>;
+    struct EnergyLog(Energies);
+    impl Controller for EnergyLog {
+        fn command(&mut self, view: &View) -> MoveCommand {
+            self.0.borrow_mut().push((view.tick, view.me.energy));
+            MoveCommand::default()
+        }
+    }
+    struct EnergyLogs(Energies);
+    impl TeamProgram for EnergyLogs {
+        fn name(&self) -> &str {
+            "energy"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            Box::new(EnergyLog(self.0.clone()))
+        }
+    }
+
+    /// A3 (korg:5558), quoting ruleset §4 [council]: "A stunned unit keeps
+    /// recharging", and the reboot keeps stored energy. Astra's fixture: a
+    /// depleted P1 unit (0.5 a tick, capacity 100; the reference
+    /// Skirmisher, since the Trooper carries P2) holds 10 when it is
+    /// stunned on S = 5; it reboots on S + 150 = 155. A reset to full, or
+    /// a stun that stops the recharge, fails one of the exact values.
+    #[test]
+    fn a_stunned_unit_recharges_and_the_reboot_keeps_its_energy() {
+        let log = Energies::default();
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            duel(),
+            vec![
+                entry(1, 1, || Box::new(Still)),
+                TeamEntry {
+                    entrant: 102,
+                    gate: 2,
+                    roster: Roster::from_groups(
+                        "skirmisher",
+                        vec![(1, crate::reference::skirmisher())],
+                    ),
+                    program: Box::new(EnergyLogs(log.clone())),
+                },
+            ],
+            3,
+        )
+        .unwrap();
+        s.script_hits([hit(5, 2, 0, 99)]);
+        let energy = |s: &Segment| s.units()[1].energy;
+        for _ in 0..5 {
+            s.step();
+        }
+        let spec = &s.team(TeamId(2)).roster.units[0];
+        assert_eq!((spec.energy_capacity, spec.recharge), (100.0, 0.5));
+        // Tick 5's step 1 adds 0.5 to 9.5: the unit holds 10 when stunned.
+        let i = s.units.iter().position(|u| u.team == TeamId(2)).unwrap();
+        s.units[i].body.energy = 9.5;
+        s.step();
+        assert_eq!(s.units()[1].life, Life::Stunned { since: 5 });
+        assert_eq!(energy(&s), 10.0, "immediately after the stun on S");
+        s.step();
+        assert_eq!(energy(&s), 10.5, "after step 1 on S+1");
+        for _ in 7..155 {
+            s.step();
+        }
+        assert_eq!(energy(&s), 84.5, "after step 1 on S+149");
+        s.step();
+        assert_eq!(s.units()[1].life, Life::Active);
+        assert_eq!(energy(&s), 85.0, "after step 1 on S+150, the reboot");
+        assert_eq!(log.borrow().last(), Some(&(155, 85.0)), "first call back");
+    }
+
+    /// A8 (korg:5558): the real salt derivation (ruleset v9 §6.1 [council],
+    /// R8). Each observing team's salt is reproducible for the same seed
+    /// and assignment, independent of entry order and of the field's array
+    /// order, different for each observing team, and changed by a new
+    /// competition seed or a new gate-to-entrant assignment. Over several
+    /// seeds the same pair of hidden identities is ranked both ways, so the
+    /// order follows the salt and not the identities.
+    #[test]
+    fn the_tie_break_salt_is_derived_per_segment_and_per_observer() {
+        let salts = |seed: u64, reverse_entries: bool, reverse_arrays: bool, swap: bool| {
+            let mut f = Field::crossroads();
+            if reverse_arrays {
+                f.gates.reverse();
+                f.obstacles.reverse();
+            }
+            let mut entries: Vec<TeamEntry> = (1..=3u32)
+                .map(|g| {
+                    let mut e = entry(g, 1, || Box::new(Still));
+                    if swap && g < 3 {
+                        e.entrant = 100 + u64::from(3 - g);
+                    }
+                    e
+                })
+                .collect();
+            if reverse_entries {
+                entries.reverse();
+            }
+            let s = Segment::new_unvalidated(Rules::ref8(), f, entries, seed).unwrap();
+            [1u32, 2, 3].map(|g| s.team(TeamId(g)).picture.salt())
+        };
+        let mut orders = std::collections::BTreeSet::new();
+        for seed in 0..16u64 {
+            let base = salts(seed, false, false, false);
+            assert_eq!(base, salts(seed, false, false, false), "reproducible");
+            assert_eq!(base, salts(seed, true, false, false), "entry order");
+            assert_eq!(base, salts(seed, false, true, false), "array order");
+            assert_eq!(base, salts(seed, true, true, false), "both orders");
+            let distinct: std::collections::BTreeSet<u64> = base.into_iter().collect();
+            assert_eq!(distinct.len(), 3, "one salt per observer: {base:?}");
+            let swapped = salts(seed, false, false, true);
+            for g in 0..3 {
+                assert_ne!(base[g], salts(seed + 1000, false, false, false)[g]);
+                assert_ne!(base[g], swapped[g], "assignment, gate {}", g + 1);
+            }
+            let s = Segment::new_unvalidated(
+                Rules::ref8(),
+                Field::crossroads(),
+                (1..=3u32)
+                    .map(|g| entry(g, 1, || Box::new(Still)))
+                    .collect(),
+                seed,
+            )
+            .unwrap();
+            let p = &s.team(TeamId(1)).picture;
+            let (a, b) = (unit_uid(TeamId(2), 0).0, unit_uid(TeamId(3), 0).0);
+            orders.insert(p.tiebreak_rank(a) < p.tiebreak_rank(b));
+        }
+        assert_eq!(orders.len(), 2, "the order follows the derived salt");
+    }
+
+    /// A4 (korg:5558): several hits on one unit in one tick are resolved
+    /// together, at segment level. Gate 2's Trooper (6 IP) takes 3, 3 and 1
+    /// on tick 5 (one stun, three valid hits), two grace hits on tick 30
+    /// (nothing), and 1, 2 and 1 on tick 65, the first tick after grace
+    /// (one disable, all three valid). Gate 1's Trooper is stunned on tick
+    /// 5, reboots on 155 with 3 IP and no reboot left, and takes 2 and 1 on
+    /// that tick: the reboot is logged before the disable. Same result with
+    /// the script reversed and the engine's units permuted every tick.
+    #[test]
+    fn simultaneous_hits_on_one_unit_resolve_together_in_a_segment() {
+        let script = vec![
+            hit(5, 2, 0, 3),
+            hit(5, 2, 0, 3),
+            hit(5, 2, 0, 1),
+            hit(5, 1, 0, 6),
+            hit(30, 2, 0, 6),
+            hit(30, 2, 0, 1),
+            hit(65, 2, 0, 1),
+            hit(65, 2, 0, 2),
+            hit(65, 2, 0, 1),
+            hit(155, 1, 0, 2),
+            hit(155, 1, 0, 1),
+        ];
+        let want = vec![
+            (5, 1, Change::Stunned, 1),
+            (5, 2, Change::Stunned, 3),
+            (65, 2, Change::Disabled { from_active: false }, 3),
+            (155, 1, Change::Rebooted, 0),
+            (155, 1, Change::Disabled { from_active: true }, 2),
+        ];
+        let mut first = None;
+        for reverse in [false, true] {
+            for key in [None, Some(3u64), Some(11)] {
+                let mut s = Segment::new_unvalidated(
+                    duel_rules(),
+                    duel(),
+                    vec![
+                        entry(1, 2, || Box::new(Still)),
+                        entry(2, 2, || Box::new(Still)),
+                    ],
+                    5,
+                )
+                .unwrap();
+                let mut hits = script.clone();
+                if reverse {
+                    hits.reverse();
+                }
+                s.script_hits(hits);
+                while s.tick() < 170 {
+                    if let Some(k) = key {
+                        s.permute_units(k ^ u64::from(s.tick()));
+                    }
+                    s.step();
+                }
+                let got: Vec<(u32, u32, Change, u32)> = s
+                    .events()
+                    .iter()
+                    .map(|e| (e.tick, e.gate, e.change, e.valid_hits))
+                    .collect();
+                assert_eq!(got, want, "reverse {reverse}, key {key:?}");
+                let hash = s.state_hash();
+                match first {
+                    None => first = Some(hash),
+                    Some(f) => assert_eq!(hash, f, "reverse {reverse}, key {key:?}"),
+                }
+            }
+        }
     }
 
     /// The hash sees the life state: two segments identical but for one

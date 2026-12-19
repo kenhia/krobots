@@ -163,6 +163,9 @@ pub struct Match {
 /// - on tick 1000 both teams lose a unit at once (gate 1's skirmisher 5,
 ///   gate 2's scout 0); both reboot on 1150; the skirmisher is disabled from
 ///   active on 1200.
+///
+/// The script names roster positions, so it only means anything for
+/// [`DEMO_ROSTERS`]; [`demo_hits_for`] refuses any other pairing.
 pub fn demo_hits() -> Vec<ScriptedHit> {
     let hit = |tick, gate, roster_index, power| ScriptedHit {
         tick,
@@ -181,6 +184,24 @@ pub fn demo_hits() -> Vec<ScriptedHit> {
         hit(1000, 2, 0, 99),
         hit(1200, 1, 5, 99),
     ]
+}
+
+/// The reference rosters [`demo_hits`] is written for: gate 1, gate 2.
+pub const DEMO_ROSTERS: (&str, &str) = ("Balanced", "Scout net");
+
+/// [`demo_hits`], if gate 1 and gate 2 hold [`DEMO_ROSTERS`]; otherwise an
+/// explanation (the engine's [`Segment::script_hits`] still takes any
+/// script for any roster).
+pub fn demo_hits_for(gate1: &str, gate2: &str) -> Result<Vec<ScriptedHit>, String> {
+    let (want1, want2) = DEMO_ROSTERS;
+    if (gate1, gate2) == DEMO_ROSTERS {
+        Ok(demo_hits())
+    } else {
+        Err(format!(
+            "--scripted-hits plays a script written for {want1} at gate 1 and {want2} at \
+             gate 2 (it names their roster positions); got {gate1} and {gate2}"
+        ))
+    }
 }
 
 /// How a run is played.

@@ -203,3 +203,47 @@ fn results_are_labelled_unmetered() {
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(text.lines().any(|l| l == "compute: unmetered"), "{text}");
 }
+
+/// A6 (korg:5558): the scripted demonstration names roster positions of
+/// Balanced at gate 1 and Scout net at gate 2, so `--scripted-hits` with
+/// any other pairing is refused with an explanation, not played as a
+/// misleading demonstration. The default pairing still plays it.
+#[test]
+fn the_scripted_demonstration_refuses_other_rosters() {
+    let run = |args: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_krobots-run"))
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    for args in [
+        &[
+            "--scripted-hits",
+            "--gate1",
+            "Beam batteries",
+            "--gate2",
+            "Beam batteries",
+        ][..],
+        &["--scripted-hits", "--gate2", "Balanced"][..],
+        &["--gate1", "Scout net", "--scripted-hits"][..],
+    ] {
+        let out = run(args);
+        assert!(!out.status.success(), "{args:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("--scripted-hits")
+                && err.contains("Balanced")
+                && err.contains("Scout net"),
+            "{args:?}: {err}"
+        );
+        assert!(out.stdout.is_empty(), "{args:?}: nothing played");
+    }
+    let out = run(&["--seed", "3", "--scripted-hits", "--gate1", "Balanced"]);
+    assert!(out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("scripted hits: 9"), "{text}");
+    // Without the demonstration any pairing plays.
+    assert!(run(&["--seed", "3", "--gate1", "Beam batteries"])
+        .status
+        .success());
+}

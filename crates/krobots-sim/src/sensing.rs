@@ -912,6 +912,19 @@ impl TeamPicture {
         Self::salted(team, 0)
     }
 
+    /// The salt, for the segment's tests of its derivation.
+    #[cfg(test)]
+    pub(crate) fn salt(&self) -> u64 {
+        self.salt
+    }
+
+    /// Where `hidden` ranks among otherwise-indistinguishable observations
+    /// in this picture (lower first), for the segment's tests.
+    #[cfg(test)]
+    pub(crate) fn tiebreak_rank(&self, hidden: u64) -> u64 {
+        tiebreak(self.salt, hidden)
+    }
+
     /// An empty picture for `team` whose otherwise-indistinguishable
     /// observations are ordered by `salt` (see [`tiebreak`]).
     pub(crate) fn salted(team: TeamId, salt: u64) -> Self {
@@ -1082,9 +1095,11 @@ impl SeenKey {
 /// independent of collection order. No underlying engine identity is
 /// disclosed." A hash of the observing team's salt and the hidden
 /// identity: reproducible for the same segment, different for each
-/// observing team, independent of the order anything is held in, and it
-/// orders the hidden identities pseudo-randomly, so the order reveals
-/// nothing about roster position or gate number.
+/// observing team, and independent of the order anything is held in. The
+/// rank is private to the observing team's picture. Controllers receive
+/// only the resulting local identities. The ordering does not follow the
+/// numerical order of engine identities or the order of the input
+/// collections.
 fn tiebreak(salt: u64, hidden: u64) -> u64 {
     let mut h = Fnv::new();
     h.word(salt);

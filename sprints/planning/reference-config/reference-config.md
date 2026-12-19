@@ -685,6 +685,12 @@ positive radius, and polygons are simple, convex and of positive area.
    1 m grid and swept-segment checks. A geometrically possible route too
    narrow or poorly aligned for that search may require the field author to
    widen or reposition it. [agreed]
+
+   [council] For V0 route certification, a clearance shortfall of at most
+   `1e-9 m` is treated as tangential contact. This numerical tolerance
+   applies to the test disc's clearance from static obstacles and the field
+   boundary, including pad-to-centre sweeps. It does not change the test
+   radius or the physical movement rules.
 2. No static obstacle overlaps a gate area, and no two gate areas overlap.
    Overlap means a shared region of positive area. A shared boundary point
    or edge is allowed. [agreed]

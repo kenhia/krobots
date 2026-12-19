@@ -13,8 +13,8 @@
 //! in reverse and reorders the engine's units before every tick;
 //! `--reverse-gates` and `--reverse-obstacles` reverse the field's arrays.
 //! None of them may change the hash. `--scripted-hits` plays
-//! [`krobots_run::demo_hits`], the life-cycle demonstration (it names roster
-//! positions of Balanced and Scout net).
+//! [`krobots_run::demo_hits`], the life-cycle demonstration; it names roster
+//! positions of Balanced and Scout net, so any other pairing is refused.
 
 use krobots_run::{play, report, Match, Shuffle};
 use krobots_sim::reference;
@@ -37,7 +37,7 @@ fn run() -> Result<(), String> {
     let mut gate1 = "Balanced".to_string();
     let mut gate2 = "Scout net".to_string();
     let mut shuffle = Shuffle::default();
-    let mut hits = Vec::new();
+    let mut scripted = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -52,7 +52,7 @@ fn run() -> Result<(), String> {
             }
             "--reverse-gates" => shuffle.reverse_gates = true,
             "--reverse-obstacles" => shuffle.reverse_obstacles = true,
-            "--scripted-hits" => hits = krobots_run::demo_hits(),
+            "--scripted-hits" => scripted = true,
             "--help" | "-h" => {
                 println!("{USAGE}");
                 let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
@@ -67,6 +67,11 @@ fn run() -> Result<(), String> {
             .into_iter()
             .find(|r| r.name == name)
             .ok_or(format!("no reference roster named {name:?}"))
+    };
+    let hits = if scripted {
+        krobots_run::demo_hits_for(&gate1, &gate2)?
+    } else {
+        Vec::new()
     };
     let m = Match {
         seed,

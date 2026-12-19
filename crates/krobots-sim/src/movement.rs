@@ -411,7 +411,17 @@ pub fn resolve_movement(
         let b = &mut bodies[i];
         let spent = b.mobility.energy_per_metre * distance;
         b.energy = (b.energy - spent).max(0.0);
-        b.velocity = Vec2::from_heading(b.heading) * b.speed;
+        // A unit standing still has positive-zero speed and velocity: a
+        // product of the heading and a zero speed keeps the signs of the
+        // heading's components, which would tell an observer where a
+        // stationary enemy faces (korg:5558 A1). `-0.0 == 0.0`, so this
+        // also catches a negative zero from the energy cut-off.
+        if b.speed == 0.0 {
+            b.speed = 0.0;
+            b.velocity = Vec2::default();
+        } else {
+            b.velocity = Vec2::from_heading(b.heading) * b.speed;
+        }
         let mut s = std::mem::take(&mut stopped_by[i]);
         s.sort_by_key(|&x| stop_rank(x));
         s.dedup();
@@ -691,6 +701,32 @@ mod tests {
         b.speed = -t.reverse_speed;
         let (_, s) = plan(&b, go(-t.reverse_speed).unwrap());
         assert_eq!(s, -(0.5 / t.energy_per_metre));
+    }
+
+    /// korg:5558 A1: whatever its heading, a unit that ends a movement
+    /// step at rest has positive-zero speed and velocity, including an
+    /// empty unit cut off in reverse (whose planned speed is `-0.0`).
+    #[test]
+    fn a_unit_at_rest_has_positive_zero_speed_and_velocity() {
+        let t = trooper();
+        for heading in [0.0, PI, -PI, 3.0 * PI / 4.0, -PI / 4.0, 2.0] {
+            for (speed, energy, cmd) in [
+                (0.0, 100.0, None),
+                (0.0, 100.0, go(0.0)),
+                (-t.reverse_speed, 0.0, go(-t.reverse_speed)),
+            ] {
+                let mut b = vec![body_of(&t, 500.0, 500.0, heading)];
+                b[0].speed = speed;
+                b[0].energy = energy;
+                resolve_movement(&open(), &mut b, &[cmd]);
+                let bits = (
+                    b[0].speed.to_bits(),
+                    b[0].velocity.x.to_bits(),
+                    b[0].velocity.y.to_bits(),
+                );
+                assert_eq!(bits, (0, 0, 0), "heading {heading}, speed {speed}");
+            }
+        }
     }
 
     #[test]

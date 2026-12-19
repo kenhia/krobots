@@ -147,7 +147,7 @@ impl Vitals {
     /// `S + ceil(0.4 × D)` (ruleset §4 [council]).
     pub fn first_finishing_tick(&self, spec: &UnitSpec) -> Option<u32> {
         match self.life {
-            Life::Stunned { since } => Some(since + spec.stun_grace_ticks),
+            Life::Stunned { since } => Some(since.saturating_add(spec.stun_grace_ticks)),
             _ => None,
         }
     }
@@ -155,7 +155,7 @@ impl Vitals {
     /// For a stunned unit, the tick it reboots on, in step 1: `S + D`.
     pub fn returns_on(&self, spec: &UnitSpec) -> Option<u32> {
         match self.life {
-            Life::Stunned { since } => Some(since + spec.reboot_ticks),
+            Life::Stunned { since } => Some(since.saturating_add(spec.reboot_ticks)),
             _ => None,
         }
     }
@@ -213,7 +213,7 @@ impl Vitals {
                 }
             }
             Life::Stunned { since } => {
-                if tick < since + spec.stun_grace_ticks {
+                if tick < since.saturating_add(spec.stun_grace_ticks) {
                     return none(powers.len());
                 }
                 self.life = Life::Disabled { since: tick };

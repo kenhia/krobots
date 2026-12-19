@@ -353,8 +353,9 @@ fn duplicates(values: impl Iterator<Item = u32>) -> Vec<u32> {
 pub const ROUTE_GRID_STEP: f64 = 1.0;
 
 /// How far a route's test disc may come short of its radius and still count
-/// as clear, metres. A numerical convention, not a rule: check 1 allows
-/// tangential contact, and the ref-8 test disc (13.2 m) is not a binary
+/// as clear, metres. ref-8 §9.1 check 1 [council]: "For V0 route
+/// certification, a clearance shortfall of at most `1e-9 m` is treated as
+/// tangential contact." The ref-8 test disc (13.2 m) is not a binary
 /// fraction, so a corridor exactly 26.4 m wide would otherwise fail by an
 /// ulp. The same order as movement's `CONTACT_EPSILON`.
 pub const ROUTE_TOLERANCE: f64 = 1e-9;
@@ -1394,6 +1395,46 @@ mod tests {
         assert!(check_routes(&f, 20.0)
             .iter()
             .any(|x| matches!(x, FieldViolation::PadNotConnected { gate: 1, .. })));
+    }
+
+    /// A5 (korg:5558), Astra's fixture: the pad sweep at the ref-8 radius.
+    /// Gate 1's west column of pads moves from x = 45 to x = 43 (still 13 m
+    /// inside the gate's west edge at x = 30, legal under the 12 m pad
+    /// reservation), and a wall ends at that edge. Each moved pad has 13 m
+    /// of clearance: enough for a 12 m test disc, not for check 1's
+    /// 13.2 m. The gate centre and the gate-to-gate route stay usable.
+    #[test]
+    fn check_1_sweeps_the_pads_at_the_margin_radius() {
+        let mut f = open_field();
+        let moved: Vec<Vec2> = f.gates[0]
+            .pads
+            .iter()
+            .filter(|p| p.x == 45.0)
+            .copied()
+            .collect();
+        assert_eq!(moved.len(), 4);
+        for p in f.gates[0].pads.iter_mut().filter(|p| p.x == 45.0) {
+            p.x = 43.0;
+        }
+        f.obstacles.push(wall(1, 10.0, 390.0, 30.0, 510.0));
+        assert_eq!(rules().reachability_radius(), 13.2);
+        assert_eq!(check_routes(&f, 12.0), vec![]);
+        let v = check_field(&f, &rules());
+        let mut cut: Vec<Vec2> = v
+            .iter()
+            .filter_map(|x| match x {
+                FieldViolation::PadNotConnected { gate: 1, pad } => Some(f.gates[0].pads[*pad]),
+                _ => None,
+            })
+            .collect();
+        cut.sort_by(|a, b| a.y.total_cmp(&b.y));
+        let want: Vec<Vec2> = moved.iter().map(|p| Vec2::new(43.0, p.y)).collect();
+        assert_eq!(cut, want, "{v:?}");
+        assert!(
+            v.iter()
+                .all(|x| matches!(x, FieldViolation::PadNotConnected { gate: 1, .. })),
+            "only the moved pads: {v:?}"
+        );
     }
 
     // ------------------------------------------------------------ check 2

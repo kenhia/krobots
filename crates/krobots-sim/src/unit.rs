@@ -278,6 +278,22 @@ impl Rules {
         if last.checked_mul(self.params.deployment_interval).is_none() {
             out.push(RulesProblem::TooLarge("last deployment tick"));
         }
+        // The life cycle's deadlines (A7, korg:5558): a stun can begin on
+        // the segment's last tick, so that tick plus the grace and plus the
+        // reboot time must still be ticks, for either reboot time.
+        let p = &self.params;
+        let last_tick = u64::from(p.segment_ticks.saturating_sub(1));
+        let tick_max = u64::from(u32::MAX);
+        let reboots = [p.reboot_ticks, p.fast_reboot_ticks];
+        if reboots
+            .iter()
+            .any(|&d| last_tick + p.stun_grace_wide(d) > tick_max)
+        {
+            out.push(RulesProblem::TooLarge("stun grace"));
+        }
+        if reboots.iter().any(|&d| last_tick + u64::from(d) > tick_max) {
+            out.push(RulesProblem::TooLarge("reboot return tick"));
+        }
         let largest = self.catalogue.largest_radius();
         if self.params.launch_pad_radius < largest {
             out.push(RulesProblem::PadTooSmall {
@@ -673,6 +689,31 @@ mod tests {
         assert!(p.contains(&RulesProblem::DuplicateRow(
             crate::catalogue::DuplicateRow::Component(D1)
         )));
+    }
+
+    /// A7 (korg:5558): rules whose stun grace, or whose latest possible
+    /// finishing or return tick (a stun on the segment's last tick plus the
+    /// grace or the reboot time), cannot be held as a tick are refused. A
+    /// long reboot that still fits is accepted.
+    #[test]
+    fn life_cycle_ticks_that_cannot_be_represented_are_refused() {
+        let with = |reboot: u32, fast: u32, percent: u32| {
+            let mut r = Rules::ref8();
+            r.params.reboot_ticks = reboot;
+            r.params.fast_reboot_ticks = fast;
+            r.params.stun_grace_percent = percent;
+            r.check()
+        };
+        assert_eq!(with(107_374_183, 90, 40), vec![]);
+        let grace = RulesProblem::TooLarge("stun grace");
+        let back = RulesProblem::TooLarge("reboot return tick");
+        // A grace of 150 × 4,294,967,295% does not fit a tick.
+        assert_eq!(with(150, 90, u32::MAX), vec![grace.clone()]);
+        // A stun on tick 5,999 could not return.
+        assert_eq!(with(u32::MAX - 100, 90, 40), vec![back.clone()]);
+        assert_eq!(with(150, u32::MAX - 100, 40), vec![back.clone()]);
+        // Grace above 100% can outrun the return.
+        assert_eq!(with(u32::MAX / 2, 90, 200), vec![grace]);
     }
 
     #[test]

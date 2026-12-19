@@ -146,9 +146,12 @@ ordered by position, then observable state, chassis size and team label,
 and new team labels by their least observed key with state and size added.
 The last resort is `tiebreak(salt, hidden identity)`: a hash keyed by a
 per-team salt derived from the segment seed. It is reproducible, local to
-the observing team, independent of collection order, and orders the hidden
-identities pseudo-randomly, so it reveals no roster position or gate
-number. Before this, an exact tie fell back to the engine's unit order.
+the observing team and independent of collection order. The rank is private
+to the observing team's picture; controllers receive only the resulting
+local identities, and the ordering does not follow the numerical order of
+engine identities or the order of the input collections (wording from
+Astra's review, A8). Before this, an exact tie fell back to the engine's
+unit order.
 
 ### Readings taken at checkpoint 1
 
@@ -185,3 +188,104 @@ Not ambiguities as far as I can tell; stated so a reviewer can check them.
 
 - README's status said "Planning ... there is no simulation yet", stale
   since sprint 001 shipped; it now describes the simulator.
+
+### Checkpoint 1 review and fixes
+
+Checkpoint 1 was commit `7f56fab`, handoff korg:5557. The overseer's reply
+is korg:5558. Astra's review is
+[sprint-002-cp1-astra.md](planning/reference-config/reviews/sprint-002-cp1-astra.md),
+and the brief Astra worked from is beside it. The verdict was **fix
+first**. The life-cycle design was accepted. Q1, Q2 and all five readings
+were accepted.
+
+Each fix below came with a test. For every test, I ran it against the
+unfixed code, or against the mutant Astra described, and watched it fail.
+
+- **A1 (blocking): signed zero leaked a stationary unit's heading.**
+  - Cause: movement rebuilt velocity as `from_heading(h) × speed`. At zero
+    speed, the product keeps the sign of each heading component. A stunned
+    enemy's observed velocity therefore went from `(+0,+0)` to, say,
+    `(-0,+0)`.
+  - Fix: a unit that ends a movement step at rest gets positive-zero speed
+    and velocity. This also catches the `-0.0` speed that the energy
+    cut-off produces in reverse.
+  - Test `a_stationary_units_velocity_carries_no_heading` (segment): six
+    headings. It checks the raw bits of every velocity an enemy controller
+    saw while the unit was active and standing, just after the stun, deep
+    in it, and after the disable. It also checks the unit's own summary.
+  - Test `a_unit_at_rest_has_positive_zero_speed_and_velocity` (movement):
+    six headings, idle, braking and empty in reverse.
+  - Unfixed, both fail. Gate 2's unit faces π, and its first observation
+    on tick 1 had x bits `0x8000000000000000`.
+- **A3: the reboot energy test was too weak.** The old test asserted only
+  `back.energy >= at_stun.energy`.
+  - New test `a_stunned_unit_recharges_and_the_reboot_keeps_its_energy`
+    uses Astra's depleted-unit fixture and asserts the exact values:
+    - 10 at the stun;
+    - 10.5 on S+1;
+    - 84.5 on S+149;
+    - 85 on the reboot;
+    - 85 in the first controller call back.
+  - The fixture needs P1, and the Trooper carries P2, so the unit is the
+    reference Skirmisher.
+  - It fails against both mutants. A reset to full on reboot gives 100
+    where 85 was expected. No recharge while stunned gives 10 where 10.5
+    was expected.
+- **A4: simultaneous hits on one unit.**
+  - New test `simultaneous_hits_on_one_unit_resolve_together_in_a_segment`
+    uses this script:
+    - 3, 3 and 1 on tick 5;
+    - two grace hits on tick 30;
+    - 1, 2 and 1 on tick 65;
+    - a second unit stunned on 5, then hit with 2 and 1 on its reboot tick
+      155.
+  - It checks each event's valid-hit count, and that the reboot is logged
+    before the disable on tick 155.
+  - It runs with the script in both orders and the units permuted every
+    tick.
+  - It fails against a one-hit-at-a-time mutant: tick 65's disable shows 1
+    valid hit instead of 3.
+- **A5: the pad sweep at 13.2 m.** New test
+  `check_1_sweeps_the_pads_at_the_margin_radius` uses Astra's fixture: gate
+  1's west pads moved to x = 43, and a wall ending at x = 30.
+  - At 12 m, `check_routes` is clean.
+  - At ref-8, `check_field` reports exactly the four moved pads.
+  - It fails against a mutant whose pad sweep uses 12 m.
+- **A6: `--scripted-hits` with any rosters.**
+  - Fix: the runner refuses any pairing other than Balanced at gate 1 and
+    Scout net at gate 2, and says why. The code is
+    `krobots_run::demo_hits_for` and `DEMO_ROSTERS`.
+    `Segment::script_hits` still takes any script.
+  - Test `the_scripted_demonstration_refuses_other_rosters` (replay.rs, run
+    through the binary). Unfixed, the binary played the Beam batteries
+    pairing and the test failed.
+- **A7: life-cycle arithmetic could overflow.**
+  - Fix:
+    - `stun_grace` takes the percentage product in `u64`.
+    - `Rules::check` refuses rules whose grace, or whose return or
+      finishing tick after a stun on the segment's last tick, cannot be
+      held as a tick. These are reported as `TooLarge("stun grace")` and
+      `TooLarge("reboot return tick")`.
+    - `Vitals` saturates its deadlines.
+  - Test `stun_grace_does_not_overflow_for_long_reboots` covers Astra's
+    case: 107,374,183 ticks at 40% gives 42,949,674. Unfixed, it overflows
+    and panics.
+  - Test `life_cycle_ticks_that_cannot_be_represented_are_refused`.
+    Unfixed, the check returns nothing.
+- **A8: the real salt derivation.**
+  - New test `the_tie_break_salt_is_derived_per_segment_and_per_observer`,
+    over 16 seeds. It checks that the salt is:
+    - reproducible;
+    - the same with the entries reversed, the field's arrays reversed, or
+      both;
+    - different for each observing team;
+    - changed by a new seed or a new gate-to-entrant assignment.
+  - Across the seeds, the derived salt ranks the same two hidden identities
+    both ways.
+  - It fails against a mutant that gives every team salt zero.
+  - The overstated comment on `tiebreak` now uses Astra's wording. So does
+    the same claim in this record.
+- **Q1 ruling.** The council paragraph is now in reference configuration
+  §9.1, check 1, word for word, after the "For V0, a field must demonstrate
+  this connectivity" paragraph. Nothing else in that file changed.
+  `ROUTE_TOLERANCE`'s doc comment now quotes it.

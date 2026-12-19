@@ -84,8 +84,15 @@ impl MatchParams {
 
     /// Stun grace for a reboot of `reboot_ticks`: `ceil(0.4 × reboot time)`,
     /// in integer arithmetic so no binary fraction can push it up a tick.
+    /// The product is taken in `u64`; a grace too long for a tick saturates,
+    /// and [`crate::unit::Rules::check`] refuses rules that produce one.
     pub fn stun_grace(&self, reboot_ticks: u32) -> u32 {
-        (reboot_ticks * self.stun_grace_percent).div_ceil(100)
+        u32::try_from(self.stun_grace_wide(reboot_ticks)).unwrap_or(u32::MAX)
+    }
+
+    /// [`Self::stun_grace`] before it is fitted to a tick.
+    pub(crate) fn stun_grace_wide(&self, reboot_ticks: u32) -> u64 {
+        (u64::from(reboot_ticks) * u64::from(self.stun_grace_percent)).div_ceil(100)
     }
 
     /// IP a unit comes back with after a reboot: `max(1, ceil(full ÷ 2))`.
@@ -166,6 +173,17 @@ mod tests {
     fn stun_grace_rounds_up_when_it_does_not_divide() {
         // K9: 0.4 × 151 = 60.4, which must become 61, not 60.
         assert_eq!(MatchParams::ref8().stun_grace(151), 61);
+    }
+
+    /// A7 (korg:5558): the percentage product is taken in `u64`. Astra's
+    /// case: a reboot of 107,374,183 ticks at 40% has 42,949,674 ticks of
+    /// grace; a `u32` product overflows (a panic in a debug build, one tick
+    /// of grace in a wrapping release build).
+    #[test]
+    fn stun_grace_does_not_overflow_for_long_reboots() {
+        let p = MatchParams::ref8();
+        assert_eq!(p.stun_grace(107_374_183), 42_949_674);
+        assert_eq!(p.stun_grace(u32::MAX), 1_717_986_918);
     }
 
     #[test]
