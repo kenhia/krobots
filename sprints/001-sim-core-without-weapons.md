@@ -342,3 +342,106 @@ Ambiguities, built to the narrowest reading:
   closed pad a unit senses, its own team's included (a team knows its own
   schedule anyway, and friendly units can see them after leaving
   protection, ref-6 §2.1).
+### 5525 the tick, the controller interface, headless run and replay
+
+`segment.rs` plays a segment tick by tick (ruleset §10.1):
+
+1. Deploy, lapse protection, recharge.
+2. Build one snapshot of every team's post-deployment state, then sense
+   for every team from it.
+3. Run every active unit's controller on that snapshot.
+4. Resolve all movement together, then lapse protection for units that
+   left their gate.
+5. and 6. Empty (weapons).
+7. End after the last tick.
+
+`Segment::new` runs `Rules::check` before it builds any unit, as korg:5533
+asked.
+
+- **Controller interface.** A team supplies a `TeamProgram`, which makes one
+  `Controller` per unit as the unit deploys. A controller's `View` holds:
+  - its own unit: position, heading, speed, velocity, energy, protection,
+    pad;
+  - its built design;
+  - the team's roster, with each unit's last report (waiting, or active
+    with position, heading, velocity and protection);
+  - the team picture;
+  - the field's bounds and its own gate.
+
+  It returns a `MoveCommand`. Nothing in the view carries an engine
+  identity, and `TeamPicture`'s `Debug` output now prints only what its
+  accessors expose, so a controller cannot even print one.
+- **Fairness.** Teams are identified by gate and units by team and roster
+  position. The snapshot and the movement inputs are sorted canonically.
+  `Segment::permute_units` reorders the engine's units: it is a test hook
+  that must change nothing.
+- **Seeds.** `segment_seed` hashes the competition seed, the field name and
+  the gate assignment (sorted by gate). `derive_seed` derives an event's seed
+  from a seed and a stable event identity, ready for weapons. Both use FNV-1a
+  with a SplitMix64 finish, which gives the same answer on every build and
+  machine. Nothing is drawn at random yet.
+- **State hash.** `Segment::state_hash` covers:
+  - the tick and the seed;
+  - every unit, bit for bit: position, heading, speed, energy, protection,
+    faults;
+  - every team picture: contacts, obstacle blocks, gates, pads.
+- **`krobots-run`.** It is a library plus a binary.
+  - `Wanderer` is a drive-and-look test team, not a real one: each unit
+    patrols waypoints, heads for an enemy gate once one is found, and backs
+    out when stuck.
+  - The binary prints what ruleset §10.3 says a result records: build hash
+    (from `build.rs`, `-dirty` for uncommitted tracked changes), rules and
+    configuration versions, field, competition and segment seeds, rosters,
+    and program names and versions. It also prints each team's picture
+    counts, controller faults and the final-state hash.
+  - One 6000-tick segment, Balanced against Scout net, takes about a second.
+
+Tests:
+
+- In `segment.rs`:
+  - broken rules are refused before anything is built;
+  - bad gate assignments are refused;
+  - every team observes the complete post-deployment snapshot, in both
+    team orders;
+  - protected units do not look until tick 60;
+  - leaving the gate ends protection, and NaN commands count as faults;
+  - seeds depend on the assignment, not its listing order;
+  - the picture's debug view shows no engine identity.
+- In `crates/krobots-run/tests/replay.rs`, a whole segment is played three
+  times: twice as given, and once with the teams reversed and the units
+  reordered before every tick. All three give the same final-state hash,
+  units and team summaries, and every unit deploys.
+
+Planted-fault check:
+
+- I removed the contact-id tie-break in `sense`. The sensing-level test
+  `the_team_picture_does_not_depend_on_unit_order` failed.
+- The end-to-end replay test still passed, both with that one change and
+  with the segment's snapshot sort removed as well. In this segment, new
+  contacts almost never appear two on the same tick, so the full-segment
+  test does not exercise that tie.
+- So the order-independence of contact ids rests on the sensing test, not
+  on the replay test.
+
+Ambiguities, built to the narrowest reading:
+
+- **T1, ruleset §10.1 step 7:** "Record observations for the next tick and
+  test for segment end." Step 2 already says "Build observations from the
+  resulting state". Read as one sensing pass per tick, in step 2, on the
+  post-deployment state. Step 7 only ends the segment. The other reading,
+  a second pass on the post-movement state delivered next tick, would
+  change what a controller sees.
+- **T2, ruleset §6.2:** "A team always knows its own roster, deployment
+  state and each unit's last reported status." What an active unit's status
+  holds is not listed. Built as position, heading, velocity and protection.
+  A friendly unit's energy is not in it; a unit's own energy is.
+- **T3, ruleset §6.2 / ref-6 §6:** what a team knows of the field before
+  sensing is not stated. Built as the field's width and height and the
+  team's own gate rectangle, with no obstacles and no other gates. The
+  field's name is not given to controllers.
+- **T4, ref-6 §6:** "Controllers and coaches are deterministic and
+  isolated." A Rust `TeamProgram` could share state between its
+  controllers through `Rc<RefCell<…>>`, and the engine cannot see it. In
+  pre-league this is a rule for the people writing teams, not something
+  the engine enforces. The `krobots-teams` crate boundary is where it
+  starts to bite.

@@ -8,21 +8,21 @@ The fuller version of this plan, with what each step has to prove, is
 
 ## Now
 
-- **Reference configuration: done.**
+- **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-4. Ken accepted ref-2 as the V0 configuration on 2026-12-18 with notes;
-  ref-4 takes those in and Claude and Astra agree on it. The ruleset is draft
-  v6 with his rulings.
-- **First build sprint filed:** korg proposal 5526, "001 Sim core without
-  weapons" (step 1 below), work items 5520 to 5525. Start it with
-  `/start-sprint`.
-
+  ref-6, with the ruleset at draft v7. Ken accepted ref-2 as the V0
+  configuration on 2026-12-18 with notes; ref-5 and ref-6 carry the council
+  rulings made while building sprint 001 (A1 to A5, O1), which await his
+  ratification.
+- **Sprint 001, sim core without weapons: built** (korg proposal 5526,
+  work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
+  A whole 6000-tick Crossroads segment plays headless in about a second
+  and replays bit for bit, whatever the team and unit order.
 ## Next
 
 V0, the pre-league build. Roughly one sprint each, in this order:
 
-1. Sim core without weapons: field, obstacles, gates, deployment, movement,
-   collision, energy, sensing, the team picture, the tick. Replays exactly.
+1. ~~Sim core without weapons~~: done in sprint 001.
 2. Combat and scoring: beams, lobs, stun, grace, reboot, disable, credit,
    fouls, last team standing. Every worked example in the ruleset is a test.
 3. Coach and the controller interface; the spec scout's fixed controller.
@@ -34,7 +34,7 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    balanced, scout-and-artillery, fast evasive, ambush, hider.
 8. First council review of play.
 
-Steps 4 and 5 can start as soon as step 1 has something moving.
+Steps 4 and 5 can start now: step 1 has something moving.
 
 ## Later / Ideas
 
