@@ -936,6 +936,23 @@ mod tests {
         );
     }
 
+    /// K1 residue: an overlap between pads that are not next to each other
+    /// in the list is found too. Pad 4 moved to (172, 405) is still in
+    /// deployment order (x 195, then 172, then 165) but 23 m from pad 0.
+    #[test]
+    fn k1_non_adjacent_overlapping_pads_are_found() {
+        let mut f = open_field();
+        f.gates[0].pads[4] = Vec2::new(172.0, 405.0);
+        assert_eq!(
+            check_field(&f, &rules()),
+            vec![FieldViolation::PadsOverlap {
+                gate: 1,
+                a: 0,
+                b: 4
+            }]
+        );
+    }
+
     #[test]
     fn k1_a_pad_disc_must_lie_inside_its_gate() {
         let mut f = open_field();
@@ -1034,6 +1051,11 @@ mod tests {
             earliest_impacts(&f, &rules()),
             Err(vec![FieldViolation::DuplicateGateNumber { number: 1 }])
         );
+        // And the enumeration itself pairs entries: two gates both numbered
+        // 1 still give both ordered pairs for every weapon. Pairing by
+        // number would give none.
+        let per_pair = earliest_impacts(&open_field(), &rules()).unwrap().len() / 2;
+        assert_eq!(impact_bounds(&f, &rules()).len(), 2 * per_pair);
     }
 
     #[test]
@@ -1218,6 +1240,29 @@ mod tests {
         assert_eq!(check_field(&f, &rules()), vec![]);
     }
 
+    /// K7 residue: the off-grid case where the old single node would fail.
+    /// A small disc south-west of gate 1's centre (120.5, 450.5) leaves the
+    /// floor node (120, 450) with less than 12 m clearance, while the
+    /// centre and the node (121, 451) clear it. The route is still
+    /// certified through the other nodes. (The disc is inside the gate, so
+    /// only check_routes is called.)
+    #[test]
+    fn k7_a_blocked_floor_node_does_not_decide_the_route() {
+        let mut f = open_field();
+        f.gates[0] = Gate::with_cell_pads(1, rect(30.5, 390.5, 210.5, 510.5), Inward::PlusX, 30.0);
+        let c = f.gates[0].centre();
+        let q = c - Vec2::new(1.0, 1.0) * (17.3 / 2f64.sqrt());
+        f.obstacles.push(disc(1, q.x, q.y, 5.0));
+        assert!(Vec2::new(120.0, 450.0).dist(q) - 5.0 < 12.0);
+        assert!(Vec2::new(121.0, 451.0).dist(q) - 5.0 >= 12.0);
+        let v = check_routes(&f, 12.0);
+        assert!(
+            !v.iter()
+                .any(|x| matches!(x, FieldViolation::RouteNotCertified { .. })),
+            "{v:?}"
+        );
+    }
+
     #[test]
     fn check_1_every_pad_needs_a_clear_path_to_its_centre() {
         // An obstacle touching gate 1's edge from outside cannot reach a
@@ -1348,6 +1393,11 @@ mod tests {
         let mut r = rules();
         r.catalogue.lob_scatter_fraction = 0.0;
         assert_eq!((tick(&r, L1), tick(&r, L2)), (65, 60));
+        let b = earliest_impacts(&f, &r).unwrap();
+        assert_eq!(
+            (bound(&b, 1, 3, L2).reach, bound(&b, 1, 3, L1).reach),
+            (628.0, 420.0)
+        );
 
         // Deployment interval 2 → 3: the last deployment is tick 69, and
         // B3's 52 now fails.
@@ -1397,6 +1447,10 @@ mod tests {
         let mut g = f.clone();
         g.gates.reverse();
         g.obstacles.reverse();
+        let mut gates_only = f.clone();
+        gates_only.gates.reverse();
+        let mut obstacles_only = f.clone();
+        obstacles_only.obstacles.reverse();
 
         // Unordered pairs are normalised; ordered impact pairs keep their
         // direction.
@@ -1423,6 +1477,8 @@ mod tests {
             .collect();
         assert!(kinds.len() >= 4, "{kinds:?}");
         assert_eq!(a, norm(check_field(&g, &rules())));
+        assert_eq!(a, norm(check_field(&gates_only, &rules())));
+        assert_eq!(a, norm(check_field(&obstacles_only, &rules())));
     }
 
     /// M4: the closed form agrees with the step-by-step sum it replaced,

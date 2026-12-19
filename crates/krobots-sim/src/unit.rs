@@ -744,6 +744,10 @@ mod tests {
             ],
         );
         let u = rules.build_custom(&d).unwrap();
+        // Proximity first (every unit has it), then the three fitted ones:
+        // a dropped sensor cannot hide behind the zip below.
+        assert_eq!(u.sensors.len(), 4);
+        assert_eq!(u.sensors[0], scout.sensors[0]);
         for (fitted, id) in u.sensors[1..].iter().zip([S1, S2, S3]) {
             match rules.catalogue.component(id).kind {
                 ComponentKind::Sensor(s) => assert_eq!(fitted.spec, s),
@@ -754,6 +758,37 @@ mod tests {
         match (u.emitters[0], rules.catalogue.component(B3).kind) {
             (Emitter::Beam(B3, got), ComponentKind::Beam(want)) => assert_eq!(got, want),
             other => panic!("{other:?}"),
+        }
+        assert_eq!(u.emitters.len(), 1);
+        // Every emitter kind carried through whole: two beams and two lobs.
+        for ids in [[B1, L1], [B2, L2]] {
+            let d = CustomDesign::new(
+                "emitters",
+                Chassis::L,
+                vec![
+                    Part::new(D1),
+                    Part::new(P1),
+                    Part::new(ids[0]),
+                    Part::new(ids[1]),
+                ],
+            );
+            let u = rules.build_custom(&d).unwrap();
+            assert_eq!(u.emitters.len(), 2);
+            check_emitters(&rules, &u, &ids);
+        }
+    }
+
+    fn check_emitters(rules: &Rules, u: &UnitSpec, ids: &[ComponentId]) {
+        for (e, &id) in u.emitters.iter().zip(ids) {
+            match (e, rules.catalogue.component(id).kind) {
+                (Emitter::Beam(got_id, got), ComponentKind::Beam(want)) => {
+                    assert_eq!((*got_id, *got), (id, want))
+                }
+                (Emitter::Lob(got_id, got), ComponentKind::Lob(want)) => {
+                    assert_eq!((*got_id, *got), (id, want))
+                }
+                other => panic!("{other:?}"),
+            }
         }
     }
 

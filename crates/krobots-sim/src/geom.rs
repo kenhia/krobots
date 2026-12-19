@@ -334,12 +334,26 @@ pub fn point_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     p.dist(a + ab * t)
 }
 
-/// Whether closed segments `ab` and `cd` share a point.
+/// Which side of the line through `p` and `q` the point `r` is on: the
+/// cross product `(q − p) × (r − p)`, always evaluated from the
+/// lexicographically smaller endpoint and negated if the arguments came the
+/// other way round. Rounding then cannot depend on the order the segment's
+/// endpoints are given in (review M5).
+fn orient(p: Vec2, q: Vec2, r: Vec2) -> f64 {
+    if (p.x, p.y) <= (q.x, q.y) {
+        (q - p).cross(r - p)
+    } else {
+        -(p - q).cross(r - q)
+    }
+}
+
+/// Whether closed segments `ab` and `cd` share a point. The verdict does not
+/// depend on endpoint order or on which segment is given first.
 pub fn segments_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
-    let d1 = (b - a).cross(c - a);
-    let d2 = (b - a).cross(d - a);
-    let d3 = (d - c).cross(a - c);
-    let d4 = (d - c).cross(b - c);
+    let d1 = orient(a, b, c);
+    let d2 = orient(a, b, d);
+    let d3 = orient(c, d, a);
+    let d4 = orient(c, d, b);
     if ((d1 > 0.0 && d2 < 0.0) || (d1 < 0.0 && d2 > 0.0))
         && ((d3 > 0.0 && d4 < 0.0) || (d3 < 0.0 && d4 > 0.0))
     {
@@ -656,5 +670,26 @@ mod tests {
         assert!(!c.overlaps_rect_interior(&b));
         let far = Rect::from_corners(Vec2::new(31.0, 0.0), Vec2::new(40.0, 10.0));
         assert!(!c.meets_rect(&far));
+    }
+
+    /// M5: C lies exactly on AB (e = 2^-46); the forward cross product is
+    /// zero but the reversed one used to round to −3.6e-12, on D's side, and
+    /// the intersection vanished. Every endpoint and argument order agrees.
+    #[test]
+    fn m5_orientation_does_not_depend_on_endpoint_order() {
+        let e = 2f64.powi(-46);
+        let a = Vec2::new(0.0, 0.0);
+        let b = Vec2::new(100.0, 300.0);
+        let c = Vec2::new(1.0 + e, 3.0 + 3.0 * e);
+        let d = Vec2::new(1.0 + e, 4.0);
+        let mut verdicts = Vec::new();
+        for (p, q) in [(a, b), (b, a)] {
+            for (r, s) in [(c, d), (d, c)] {
+                verdicts.push(segments_intersect(p, q, r, s));
+                verdicts.push(segments_intersect(r, s, p, q));
+            }
+        }
+        assert_eq!(verdicts, vec![true; 8]);
+        assert_eq!(orient(a, b, c), -orient(b, a, c));
     }
 }
