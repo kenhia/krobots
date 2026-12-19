@@ -133,6 +133,11 @@ impl Protection {
         self.on
     }
 
+    /// The whole state, for replay hashing: the expiry tick and the flag.
+    pub(crate) fn parts(&self) -> (u32, bool) {
+        (self.expires_at, self.on)
+    }
+
     /// Step 1 of `tick`: protection lapses at the start of tick `D + 60`.
     pub fn start_of_tick(&mut self, tick: u32) {
         if tick >= self.expires_at {

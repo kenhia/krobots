@@ -16,6 +16,7 @@ pub mod config;
 pub mod deployment;
 pub mod field;
 pub mod geom;
+mod hash;
 pub mod movement;
 pub mod reference;
 pub mod roster;

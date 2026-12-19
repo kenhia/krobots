@@ -5,14 +5,21 @@
 //! look: each patrols a ring of waypoints, heads for an enemy gate once the
 //! team has found one, and backs out and turns when it is stuck. It exists
 //! so a whole segment exercises deployment, movement, collisions, sensing
-//! and the team picture. Real teams belong in `krobots-teams`.
+//! and the team picture. It also drives the XS scouts, which is test
+//! behaviour only: the scout's fixed controller arrives in sprint 003. Real
+//! teams belong in `krobots-teams`.
+//!
+//! [`report`] is the result record ruleset §10.3 asks for. Every result says
+//! `compute: unmetered` (ref-7 §6, the pre-league exception).
 
+use krobots_sim::config::CONFIG_VERSION;
 use krobots_sim::field::Field;
 use krobots_sim::geom::Vec2;
 use krobots_sim::movement::{wrap_heading, MoveCommand};
 use krobots_sim::roster::Roster;
 use krobots_sim::segment::{Controller, Segment, SetupError, TeamEntry, TeamProgram, View};
 use krobots_sim::unit::{Rules, UnitSpec};
+use krobots_sim::RULES_VERSION;
 
 /// The build this binary was compiled from (see `build.rs`).
 pub const BUILD: &str = env!("KROBOTS_BUILD");
@@ -63,6 +70,14 @@ struct WandererUnit {
 }
 
 impl Controller for WandererUnit {
+    fn replay_state(&self) -> Vec<u64> {
+        vec![
+            self.next as u64,
+            u64::from(self.stuck),
+            u64::from(self.escape),
+        ]
+    }
+
     fn command(&mut self, view: &View) -> MoveCommand {
         let me = view.me;
         let spec = view.spec;
@@ -98,7 +113,7 @@ impl Controller for WandererUnit {
             self.next = (self.next + 1) % WAYPOINTS.len();
             target = waypoint(self.next);
         }
-        if let Some(g) = view.picture.gates().first() {
+        if let Some(g) = view.picture.gates.first() {
             if !me.roster_index.is_multiple_of(2) {
                 target = g.area.centre();
             }
@@ -124,8 +139,8 @@ impl Controller for WandererUnit {
 pub struct Match {
     /// Competition seed.
     pub seed: u64,
-    /// `(gate number, roster)` per team.
-    pub teams: Vec<(u32, Roster)>,
+    /// `(entrant identity, gate number, roster)` per team.
+    pub teams: Vec<(u64, u32, Roster)>,
 }
 
 /// How a run is played.
@@ -135,6 +150,10 @@ pub struct Shuffle {
     pub reverse_teams: bool,
     /// Reorder the engine's units by this key before every tick.
     pub unit_key: Option<u64>,
+    /// Reverse the field's gate array (same gates, same numbers).
+    pub reverse_gates: bool,
+    /// Reverse the field's obstacle array (same obstacles, same numbers).
+    pub reverse_obstacles: bool,
 }
 
 /// Sets a Crossroads segment up with every team playing [`Wanderer`].
@@ -142,7 +161,8 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     let mut entries: Vec<TeamEntry> = m
         .teams
         .iter()
-        .map(|(gate, roster)| TeamEntry {
+        .map(|(entrant, gate, roster)| TeamEntry {
+            entrant: *entrant,
             gate: *gate,
             roster: roster.clone(),
             program: Box::new(Wanderer),
@@ -151,7 +171,14 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     if shuffle.reverse_teams {
         entries.reverse();
     }
-    Segment::new(Rules::ref6(), Field::crossroads(), entries, m.seed)
+    let mut field = Field::crossroads();
+    if shuffle.reverse_gates {
+        field.gates.reverse();
+    }
+    if shuffle.reverse_obstacles {
+        field.obstacles.reverse();
+    }
+    Segment::new(Rules::ref6(), field, entries, m.seed)
 }
 
 /// Plays a segment to the end.
@@ -164,4 +191,35 @@ pub fn play(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
         s.step();
     }
     Ok(s)
+}
+
+/// The result record for a played segment (ruleset §10.3): build, rules
+/// and configuration versions, field, seeds, the compute label, each
+/// team's entrant, roster and program, and the final-state hash.
+pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
+    let mut out = String::new();
+    let mut line = |l: String| {
+        out.push_str(&l);
+        out.push('\n');
+    };
+    line(format!("build: {BUILD}"));
+    line(format!(
+        "rules: {RULES_VERSION}, configuration: {CONFIG_VERSION}"
+    ));
+    line("compute: unmetered".to_string());
+    line("field: Crossroads".to_string());
+    line(format!("competition seed: {}", m.seed));
+    line(format!("segment seed: {:#018x}", s.seed()));
+    line(format!("shuffle: {shuffle:?}"));
+    for t in s.teams() {
+        line(format!(
+            "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads",
+            t.gate, t.entrant, t.roster, t.roster_units, t.deployed, t.program, t.version,
+            t.contacts, t.blocks, t.gates, t.pads
+        ));
+    }
+    let faults: u32 = s.units().iter().map(|u| u.command_faults).sum();
+    line(format!("ticks: {}, controller faults: {faults}", s.tick()));
+    line(format!("final state hash: {:#018x}", s.state_hash()));
+    out
 }

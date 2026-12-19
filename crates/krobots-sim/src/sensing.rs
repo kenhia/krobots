@@ -1,17 +1,17 @@
 //! Sensing, obstacle discovery by block, gate discovery, launch-pad
-//! observations and the team picture (ref-6 §2.1, §4.4; ruleset v7 §6, §7).
+//! observations and the team picture (ref-7 §2.1, §4.4; ruleset v8 §6, §7).
 //!
 //! **Sensors.** Each sensor is tested alone: a point is sensed by a sensor
 //! when it is within the sensor's range, inside its arc and in clear line
-//! of sight from the sensing unit's centre (ref-6 §4.4). A long sensor
+//! of sight from the sensing unit's centre (ref-7 §4.4). A long sensor
 //! never lends its range to a short sensor's arc.
 //!
-//! **Line of sight.** A sight line is blocked by a static obstacle, a closed
-//! launch pad, or the footprint of an active unprotected or stunned unit
-//! (ruleset §4 "Blocking"; protected units block movement only), other than
-//! the observer and, when observing a unit, the observed one. "Cross" is
-//! read as passing through the occluder's interior: a sight line that only
-//! touches an occluder's boundary is not blocked (see [`SIGHT_EPSILON`]).
+//! **Line of sight** (ref-7 §4.4 [council], S1). A sight line is blocked
+//! when its open segment passes through the interior of a static obstacle,
+//! a closed launch pad, or the footprint of an active unprotected or
+//! stunned unit, other than the observer and, when observing a unit, the
+//! observed one. Touching a boundary does not block (see
+//! [`SIGHT_EPSILON`]).
 //!
 //! **Discovery.** Static obstacles are cut into blocks by the 40 m grid
 //! anchored at the origin. A block is discovered when some point of the
@@ -20,25 +20,33 @@
 //! can only change where the piece meets the range circle, an arc edge, a
 //! sight line through an occluder's vertex or tangent, or an occluder's
 //! boundary, so testing those parameters and the midpoints between them
-//! decides the piece exactly, with no sampling. Gates and closed pads use
-//! the same machinery on their boundaries: the visible region is
+//! decides the piece exactly, with no sampling. Tangencies within
+//! [`BOUNDARY_EPSILON`] count as one event, so an inclusive boundary point
+//! is not lost to rounding (N6). Gates and closed pads use the same
+//! machinery on their boundaries: from outside a region, the visible set is
 //! star-shaped about the observer, so if any point of a region is sensed,
-//! so is a point of its boundary.
+//! so is a point of its boundary; from inside, the observer's own position
+//! is sensed (N12).
 //!
-//! **Team picture.** Everything a team's sensing units sense goes into one
-//! picture the same tick (ruleset §7). Contacts, obstacles and pads carry
-//! team-local identities; nothing in the picture's public view is an
-//! engine-wide identifier.
+//! **The boundary with teams.** Everything here that knows engine
+//! identities — the [`TeamPicture`] with its identity maps and counters,
+//! the world snapshot and [`sense`] — is private to the simulation crate.
+//! A controller sees a [`Picture`]: plain observation records with
+//! team-local contact, obstacle and team labels, and nothing else (N3).
+//! An obstacle block publishes its clipped geometry; a curved block
+//! publishes points on its arcs and the straight chords where the grid cut
+//! it, never the parent circle (N4).
 
 use crate::catalogue::SizeClass;
 use crate::field::Field;
 use crate::geom::{point_segment_dist, polygons_overlap_interior, Circle, Rect, Shape, Vec2};
+use crate::hash::Fnv;
 use crate::movement::wrap_heading;
 use crate::unit::FittedSensor;
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{PI, TAU};
 
-/// Side of a discovery-grid square, metres (ref-6 §4.4).
+/// Side of a discovery-grid square, metres (ref-7 §4.4).
 pub const DISCOVERY_CELL: f64 = 40.0;
 
 /// How far a sight line must pass into an occluder's interior to be
@@ -48,19 +56,27 @@ pub const DISCOVERY_CELL: f64 = 40.0;
 /// blocked by rounding.
 pub const SIGHT_EPSILON: f64 = 1e-9;
 
-/// Tolerance on range (metres) and arc (radians) tests. A numerical
-/// convention: range and arc boundaries are inclusive (ref-6 §1), and a
-/// critical point computed to lie exactly on one can round a few ulps
-/// outside.
+/// Tolerance on range (metres) and arc (radians) tests, and on tangencies
+/// when finding critical points (metres). A numerical convention: range
+/// and arc boundaries are inclusive (ref-7 §1), and a point computed to lie
+/// exactly on one can round a few ulps outside.
 pub const BOUNDARY_EPSILON: f64 = 1e-9;
 
-/// A team, as the engine numbers them.
+/// A team, as the engine knows it: the number of the gate it holds.
+/// Never shown to a team.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TeamId(pub u8);
+pub(crate) struct TeamId(pub(crate) u32);
+
+/// A team as one observing team labels it. `TeamLabel(0)` is always the
+/// observer's own team; other teams are numbered from 1 in the order the
+/// observer first saw them (N5). Labels disclose no gate, gate-array
+/// position or assignment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TeamLabel(pub u8);
 
 /// An engine-wide unit identity. Never shown to a team.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct UnitUid(pub u32);
+pub(crate) struct UnitUid(pub(crate) u32);
 
 /// A unit's state as an observer sees it (ruleset §4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,98 +105,164 @@ impl UnitState {
             UnitState::Active { protected: false } | UnitState::Stunned
         )
     }
+
+    fn code(self) -> u64 {
+        match self {
+            UnitState::Active { protected: false } => 0,
+            UnitState::Active { protected: true } => 1,
+            UnitState::Stunned => 2,
+            UnitState::Disabled => 3,
+        }
+    }
 }
 
 /// One deployed unit as sensing sees the world.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SeenUnit {
-    /// Engine identity.
-    pub uid: UnitUid,
-    /// Owning team.
-    pub team: TeamId,
-    /// Centre.
-    pub pos: Vec2,
-    /// Heading.
-    pub heading: f64,
-    /// Velocity after the last movement step.
-    pub velocity: Vec2,
-    /// Footprint radius.
-    pub radius: f64,
-    /// Size class an observer sees.
-    pub size: SizeClass,
-    /// State.
-    pub state: UnitState,
-    /// Fitted sensors.
-    pub sensors: Vec<FittedSensor>,
+pub(crate) struct SeenUnit {
+    pub(crate) uid: UnitUid,
+    pub(crate) team: TeamId,
+    pub(crate) pos: Vec2,
+    pub(crate) heading: f64,
+    pub(crate) velocity: Vec2,
+    pub(crate) radius: f64,
+    pub(crate) size: SizeClass,
+    pub(crate) state: UnitState,
+    pub(crate) sensors: Vec<FittedSensor>,
 }
 
 /// A scheduled launch pad's state this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PadState {
-    /// The pad disc.
-    pub disc: Circle,
-    /// Still closed.
-    pub closed: bool,
+pub(crate) struct PadState {
+    pub(crate) disc: Circle,
+    pub(crate) closed: bool,
 }
 
 /// What sensing looks at on one tick.
 #[derive(Clone, Copy, Debug)]
-pub struct World<'a> {
-    /// The field.
-    pub field: &'a Field,
-    /// The field's discovery blocks.
-    pub blocks: &'a FieldBlocks,
-    /// Each gate's owning team, by gate index, `None` for an unused gate.
-    pub gate_teams: &'a [Option<TeamId>],
-    /// Every scheduled pad.
-    pub pads: &'a [PadState],
-    /// Every deployed unit, in any order.
-    pub units: &'a [SeenUnit],
+pub(crate) struct World<'a> {
+    pub(crate) field: &'a Field,
+    pub(crate) blocks: &'a FieldBlocks,
+    /// Each gate's owning team, aligned with `field.gates`; `None` for an
+    /// unused gate.
+    pub(crate) gate_teams: &'a [Option<TeamId>],
+    pub(crate) pads: &'a [PadState],
+    pub(crate) units: &'a [SeenUnit],
 }
 
 // ------------------------------------------------------------ blocks
 
-/// The revealed geometry of one block.
+/// A point-sampled circular arc: its two ends and its midpoint. A single
+/// point of tangency has all three equal.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ArcPiece {
+    /// One end.
+    pub from: Vec2,
+    /// The arc's midpoint.
+    pub mid: Vec2,
+    /// The other end.
+    pub to: Vec2,
+}
+
+/// The revealed geometry of one block: the obstacle clipped to its grid
+/// square.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BlockShape {
-    /// A polygon clipped to its square: the clipped vertices.
+    /// A polygon obstacle clipped to its square: the clipped vertices.
     Polygon(Vec<Vec2>),
-    /// A circle clipped to its square.
-    Disc {
-        /// The circle.
-        circle: Circle,
-        /// The square it is clipped to.
-        cell: Rect,
+    /// A circular obstacle clipped to its square: its arcs inside the
+    /// square, and the straight chords along the square's edges.
+    Round {
+        /// Arcs of the obstacle's real boundary.
+        arcs: Vec<ArcPiece>,
+        /// Chords where the grid cuts the obstacle.
+        chords: Vec<(Vec2, Vec2)>,
     },
+}
+
+impl BlockShape {
+    fn hash_into(&self, h: &mut Fnv) {
+        match self {
+            BlockShape::Polygon(vs) => {
+                h.word(0);
+                h.len(vs.len());
+                vs.iter().for_each(|&v| h.vec(v));
+            }
+            BlockShape::Round { arcs, chords } => {
+                h.word(1);
+                h.len(arcs.len());
+                for a in arcs {
+                    h.vec(a.from);
+                    h.vec(a.mid);
+                    h.vec(a.to);
+                }
+                h.len(chords.len());
+                for &(a, b) in chords {
+                    h.vec(a);
+                    h.vec(b);
+                }
+            }
+        }
+    }
+
+    /// Every number published, in canonical order: the tie-break key for
+    /// new obstacle identities (N10).
+    fn numbers(&self) -> Vec<f64> {
+        let mut out = Vec::new();
+        match self {
+            BlockShape::Polygon(vs) => {
+                out.push(0.0);
+                out.extend(vs.iter().flat_map(|v| [v.x, v.y]));
+            }
+            BlockShape::Round { arcs, chords } => {
+                out.push(1.0);
+                for a in arcs {
+                    out.extend([a.from.x, a.from.y, a.mid.x, a.mid.y, a.to.x, a.to.y]);
+                }
+                for (a, b) in chords {
+                    out.extend([a.x, a.y, b.x, b.y]);
+                }
+            }
+        }
+        out
+    }
 }
 
 /// One block of one obstacle.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Block {
+pub(crate) struct Block {
     /// Grid square `(column, row)`.
-    pub cell: (i32, i32),
+    pub(crate) cell: Cell,
     /// Revealed geometry.
-    pub shape: BlockShape,
+    pub(crate) shape: BlockShape,
     /// The obstacle's real exterior boundary within the closed square.
     pieces: Vec<Piece>,
 }
 
-/// Every obstacle's blocks, computed once per field.
+/// Every obstacle's blocks, computed once per field and keyed by obstacle
+/// number, so nothing depends on the order obstacles are listed in.
 #[derive(Clone, Debug, PartialEq)]
-pub struct FieldBlocks {
-    /// `by_obstacle[k]` is obstacle `k`'s blocks in cell order.
-    pub by_obstacle: Vec<Vec<Block>>,
+pub(crate) struct FieldBlocks {
+    /// Obstacle number to its blocks in cell order.
+    pub(crate) by_obstacle: BTreeMap<u32, Vec<Block>>,
 }
 
 impl FieldBlocks {
-    /// Cuts every obstacle of `field` into blocks.
-    pub fn new(field: &Field) -> Self {
+    /// Cuts every obstacle of `field` into blocks. Obstacle numbers are
+    /// unique in a valid field.
+    pub(crate) fn new(field: &Field) -> Self {
         let by_obstacle = field
             .obstacles
             .iter()
-            .map(|o| blocks_of(&o.shape))
+            .map(|o| (o.number, blocks_of(&o.shape)))
             .collect();
         Self { by_obstacle }
+    }
+
+    fn block(&self, number: u32, cell: Cell) -> &Block {
+        self.by_obstacle[&number]
+            .iter()
+            .find(|b| b.cell == cell)
+            .expect("discovered block exists")
     }
 }
 
@@ -222,19 +304,46 @@ fn blocks_of(shape: &Shape) -> Vec<Block> {
                     if cell.dist_to_point(circle.centre) >= circle.radius {
                         continue;
                     }
+                    let pieces = arcs_in(circle, &cell);
+                    let arcs = pieces
+                        .iter()
+                        .map(|p| ArcPiece {
+                            from: p.point(0.0),
+                            mid: p.point(0.5),
+                            to: p.point(1.0),
+                        })
+                        .collect();
+                    let chords = rect_pieces(&cell)
+                        .iter()
+                        .filter_map(|p| match *p {
+                            Piece::Seg(a, b) => chord_in_disc(a, b, circle),
+                            Piece::Arc { .. } => None,
+                        })
+                        .collect();
                     out.push(Block {
                         cell: (i, j),
-                        shape: BlockShape::Disc {
-                            circle: *circle,
-                            cell,
-                        },
-                        pieces: arcs_in(circle, &cell),
+                        shape: BlockShape::Round { arcs, chords },
+                        pieces,
                     });
                 }
             }
         }
     }
     out
+}
+
+/// The part of segment `ab` inside the closed disc, if it has length.
+fn chord_in_disc(a: Vec2, b: Vec2, c: &Circle) -> Option<(Vec2, Vec2)> {
+    let d = b - a;
+    let dd = d.dot(d);
+    let s0 = (c.centre - a).dot(d) / dd;
+    let h = (c.centre - (a + d * s0)).len();
+    if h >= c.radius {
+        return None;
+    }
+    let half = (c.radius * c.radius - h * h).sqrt() / dd.sqrt();
+    let (lo, hi) = ((s0 - half).max(0.0), (s0 + half).min(1.0));
+    (hi > lo).then(|| (a + d * lo, a + d * hi))
 }
 
 /// The part of closed segment `ab` inside the closed rectangle, if any
@@ -357,14 +466,23 @@ fn arcs_in(c: &Circle, r: &Rect) -> Vec<Piece> {
         } else {
             angles[0] + TAU
         };
-        if in_closed_rect(point(a), r) {
+        let next_is_arc = b > a && in_closed_rect(point((a + b) / 2.0), r);
+        let prev_b = if k > 0 {
+            angles[k - 1]
+        } else {
+            angles[angles.len() - 1] - TAU
+        };
+        let prev_is_arc = a > prev_b && in_closed_rect(point((prev_b + a) / 2.0), r);
+        // An isolated point of tangency, where no arc on either side lies in
+        // the square.
+        if in_closed_rect(point(a), r) && !next_is_arc && !prev_is_arc {
             out.push(Piece::Arc {
                 circle: *c,
                 from: a,
                 span: 0.0,
             });
         }
-        if b > a && in_closed_rect(point((a + b) / 2.0), r) {
+        if next_is_arc {
             out.push(Piece::Arc {
                 circle: *c,
                 from: a,
@@ -410,7 +528,8 @@ impl Piece {
         }
     }
 
-    /// Parameters where the piece meets the line through `p` along `u`.
+    /// Parameters where the piece meets the line through `p` along `u`. A
+    /// line tangent to an arc within [`BOUNDARY_EPSILON`] meets it once.
     fn line_hits(&self, p: Vec2, u: Vec2, out: &mut Vec<f64>) {
         match *self {
             Piece::Seg(a, b) => {
@@ -426,40 +545,49 @@ impl Piece {
                     return;
                 }
                 let c = circle.centre;
-                let k = u.y * (c.x - p.x) - u.x * (c.y - p.y);
-                let q = k / (circle.radius * ul);
-                if q.abs() <= 1.0 {
-                    let alpha = u.y.atan2(u.x);
-                    self.push_angle(alpha + q.asin(), out);
-                    self.push_angle(alpha + PI - q.asin(), out);
+                let k = (u.y * (c.x - p.x) - u.x * (c.y - p.y)) / ul;
+                if k.abs() > circle.radius + BOUNDARY_EPSILON {
+                    return;
                 }
+                let q = (k / circle.radius).clamp(-1.0, 1.0);
+                let alpha = u.y.atan2(u.x);
+                self.push_angle(alpha + q.asin(), out);
+                self.push_angle(alpha + PI - q.asin(), out);
             }
         }
     }
 
-    /// Parameters where the piece meets the circle `(c, r)`.
+    /// Parameters where the piece meets the circle `(c, r)`. A tangency
+    /// within [`BOUNDARY_EPSILON`] is one event (N6).
     fn circle_hits(&self, c: Vec2, r: f64, out: &mut Vec<f64>) {
         match *self {
             Piece::Seg(a, b) => {
                 let d = b - a;
-                let qa = d.dot(d);
-                if qa == 0.0 {
+                let dd = d.dot(d);
+                if dd == 0.0 {
                     return;
                 }
-                let qb = 2.0 * d.dot(a - c);
-                let qc = (a - c).dot(a - c) - r * r;
-                let disc = qb * qb - 4.0 * qa * qc;
-                if disc >= 0.0 {
-                    let s = disc.sqrt();
-                    out.push((-qb - s) / (2.0 * qa));
-                    out.push((-qb + s) / (2.0 * qa));
+                // Project the centre onto the line; the closest distance
+                // decides, not a discriminant that rounding can push below
+                // zero at an exact tangency.
+                let s0 = (c - a).dot(d) / dd;
+                let h = (c - (a + d * s0)).len();
+                if h > r + BOUNDARY_EPSILON {
+                    return;
+                }
+                out.push(s0);
+                if h < r {
+                    let half = ((r - h) * (r + h)).sqrt() / dd.sqrt();
+                    out.push(s0 - half);
+                    out.push(s0 + half);
                 }
             }
             Piece::Arc { circle, .. } => {
                 let dv = c - circle.centre;
                 let dd = dv.len();
                 let r0 = circle.radius;
-                if dd == 0.0 || dd > r0 + r || dd < (r0 - r).abs() {
+                let e = BOUNDARY_EPSILON;
+                if dd == 0.0 || dd > r0 + r + e || dd < (r0 - r).abs() - e {
                     return;
                 }
                 let a = (r0 * r0 - r * r + dd * dd) / (2.0 * dd);
@@ -623,7 +751,11 @@ impl Eye {
                 }
             }
         }
-        s.retain(|x| x.is_finite() && (0.0..=1.0).contains(x));
+        s.retain(|x| x.is_finite());
+        for x in s.iter_mut() {
+            // A parameter a rounding error outside the piece is its end.
+            *x = x.clamp(0.0, 1.0);
+        }
         s.sort_by(f64::total_cmp);
         s.dedup();
         let mids: Vec<f64> = s.windows(2).map(|w| (w[0] + w[1]) / 2.0).collect();
@@ -654,6 +786,9 @@ fn circle_piece(c: Circle) -> Piece {
 
 // ---------------------------------------------------------- the picture
 
+/// A discovery-grid square, `(column, row)`.
+pub type Cell = (i32, i32);
+
 /// A contact identity local to the observing team.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContactId(pub u32);
@@ -673,12 +808,24 @@ pub struct Observation {
     pub velocity: Vec2,
     /// Chassis size.
     pub size: SizeClass,
-    /// The unit's team.
-    pub team: TeamId,
+    /// The unit's team, as the observer labels it.
+    pub team: TeamLabel,
     /// State, including the protected flag.
     pub state: UnitState,
     /// Tick observed.
     pub tick: u32,
+}
+
+impl Observation {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.contact.0));
+        h.vec(self.pos);
+        h.vec(self.velocity);
+        h.word(self.size as u64);
+        h.word(u64::from(self.team.0));
+        h.word(self.state.code());
+        h.word(u64::from(self.tick));
+    }
 }
 
 /// A discovered enemy gate.
@@ -686,8 +833,8 @@ pub struct Observation {
 pub struct KnownGate {
     /// Its rectangle.
     pub area: Rect,
-    /// Its owning team.
-    pub team: TeamId,
+    /// Its owning team, as the observer labels it.
+    pub team: TeamLabel,
     /// Tick discovered.
     pub tick: u32,
 }
@@ -703,9 +850,6 @@ pub struct KnownPad {
     pub seen_open: Option<u32>,
 }
 
-/// A discovery-grid square, `(column, row)`.
-pub type Cell = (i32, i32);
-
 /// A discovered obstacle: its team-local identity and the blocks found so
 /// far, in cell order.
 #[derive(Clone, Debug, PartialEq)]
@@ -716,24 +860,45 @@ pub struct KnownObstacle {
     pub blocks: Vec<(Cell, BlockShape)>,
 }
 
+/// What a controller may see of its team's picture (ruleset §6): plain
+/// observation records and nothing that could reveal an engine identity.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Picture {
+    /// Enemy contacts' last observations, by contact identity. Stale
+    /// contacts stay, with the tick they were last seen.
+    pub contacts: Vec<Observation>,
+    /// Discovered obstacles by team-local identity.
+    pub obstacles: Vec<KnownObstacle>,
+    /// Discovered enemy gates, by team label.
+    pub gates: Vec<KnownGate>,
+    /// Observed launch pads, by position.
+    pub pads: Vec<KnownPad>,
+    /// Enemy teams the team has labelled so far. Its own team is label 0.
+    pub teams_seen: usize,
+}
+
 type ObstacleKnowledge = (ObstacleId, BTreeMap<Cell, BlockShape>);
 
-/// What a team knows (ruleset §6.1). Its `Debug` view shows only what
-/// the accessors show: no engine identities.
-#[derive(Clone, PartialEq)]
-pub struct TeamPicture {
+/// What a team knows (ruleset §6.1), with the engine's identity maps that
+/// keep it consistent from tick to tick. Private to the simulation crate.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct TeamPicture {
     team: TeamId,
     contacts: BTreeMap<UnitUid, Observation>,
     next_contact: u32,
-    obstacles: BTreeMap<usize, ObstacleKnowledge>,
+    /// Obstacle number to what the team knows of it.
+    obstacles: BTreeMap<u32, ObstacleKnowledge>,
     next_obstacle: u32,
-    gates: BTreeMap<usize, KnownGate>,
+    gates: BTreeMap<TeamId, KnownGate>,
     pads: BTreeMap<(u64, u64), KnownPad>,
+    labels: BTreeMap<TeamId, TeamLabel>,
 }
 
 impl TeamPicture {
     /// An empty picture for `team`.
-    pub fn new(team: TeamId) -> Self {
+    pub(crate) fn new(team: TeamId) -> Self {
+        let mut labels = BTreeMap::new();
+        labels.insert(team, TeamLabel(0));
         Self {
             team,
             contacts: BTreeMap::new(),
@@ -742,25 +907,28 @@ impl TeamPicture {
             next_obstacle: 0,
             gates: BTreeMap::new(),
             pads: BTreeMap::new(),
+            labels,
         }
     }
 
-    /// The team whose picture this is.
-    pub fn team(&self) -> TeamId {
-        self.team
+    /// The controller-visible view.
+    pub(crate) fn view(&self) -> Picture {
+        Picture {
+            contacts: self.contacts(),
+            obstacles: self.obstacles(),
+            gates: self.gates(),
+            pads: self.pads(),
+            teams_seen: self.labels.len() - 1,
+        }
     }
 
-    /// Every contact's last observation, by contact identity. Stale
-    /// contacts stay, with the tick they were last seen.
-    pub fn contacts(&self) -> Vec<Observation> {
+    pub(crate) fn contacts(&self) -> Vec<Observation> {
         let mut v: Vec<Observation> = self.contacts.values().copied().collect();
         v.sort_by_key(|o| o.contact);
         v
     }
 
-    /// Discovered obstacles by team-local identity, each with its blocks
-    /// in cell order.
-    pub fn obstacles(&self) -> Vec<KnownObstacle> {
+    pub(crate) fn obstacles(&self) -> Vec<KnownObstacle> {
         let mut v: Vec<KnownObstacle> = self
             .obstacles
             .values()
@@ -772,48 +940,79 @@ impl TeamPicture {
         v.sort_by_key(|x| x.id);
         v
     }
-    /// Discovered enemy gates, in order of discovery tick then position.
-    pub fn gates(&self) -> Vec<KnownGate> {
+
+    pub(crate) fn gates(&self) -> Vec<KnownGate> {
         let mut v: Vec<KnownGate> = self.gates.values().copied().collect();
-        v.sort_by(|a, b| {
-            a.tick
-                .cmp(&b.tick)
-                .then(a.area.min.x.total_cmp(&b.area.min.x))
-                .then(a.area.min.y.total_cmp(&b.area.min.y))
-        });
+        v.sort_by_key(|g| g.team);
         v
     }
 
-    /// Observed launch pads, by position.
-    pub fn pads(&self) -> Vec<KnownPad> {
+    pub(crate) fn pads(&self) -> Vec<KnownPad> {
         self.pads.values().copied().collect()
     }
 
-    fn knows_block(&self, k: usize, cell: (i32, i32)) -> bool {
+    fn knows_block(&self, number: u32, cell: Cell) -> bool {
         self.obstacles
-            .get(&k)
+            .get(&number)
             .is_some_and(|(_, b)| b.contains_key(&cell))
+    }
+
+    /// Hashes the whole picture: every record, every identity association
+    /// and counter, with collection lengths (N8).
+    pub(crate) fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.team.0));
+        h.len(self.contacts.len());
+        for (uid, o) in &self.contacts {
+            h.word(u64::from(uid.0));
+            o.hash_into(h);
+        }
+        h.word(u64::from(self.next_contact));
+        h.len(self.obstacles.len());
+        for (number, (id, blocks)) in &self.obstacles {
+            h.word(u64::from(*number));
+            h.word(u64::from(id.0));
+            h.len(blocks.len());
+            for (cell, shape) in blocks {
+                h.int(i64::from(cell.0));
+                h.int(i64::from(cell.1));
+                shape.hash_into(h);
+            }
+        }
+        h.word(u64::from(self.next_obstacle));
+        h.len(self.gates.len());
+        for (team, g) in &self.gates {
+            h.word(u64::from(team.0));
+            h.rect(g.area);
+            h.word(u64::from(g.team.0));
+            h.word(u64::from(g.tick));
+        }
+        h.len(self.pads.len());
+        for p in self.pads.values() {
+            h.vec(p.disc.centre);
+            h.f(p.disc.radius);
+            h.word(u64::from(p.seen_closed));
+            h.word(p.seen_open.map_or(u64::MAX, u64::from));
+        }
+        h.len(self.labels.len());
+        for (team, label) in &self.labels {
+            h.word(u64::from(team.0));
+            h.word(u64::from(label.0));
+        }
     }
 }
 
-impl std::fmt::Debug for TeamPicture {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TeamPicture")
-            .field("team", &self.team)
-            .field("contacts", &self.contacts())
-            .field("obstacles", &self.obstacles())
-            .field("gates", &self.gates())
-            .field("pads", &self.pads())
-            .finish()
-    }
-}
 fn pad_key(c: Vec2) -> (u64, u64) {
     (c.x.to_bits(), c.y.to_bits())
 }
 
+fn pos_order(a: Vec2, b: Vec2) -> std::cmp::Ordering {
+    a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y))
+}
+
 /// Builds `team`'s observations for `tick` from `world` and adds them to
-/// `picture`. The result does not depend on the order of `world.units`.
-pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
+/// `picture`. The result does not depend on the order of `world.units`,
+/// the field's gates or its obstacles.
+pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
     let team = picture.team;
     let mut statics: Vec<Occ> = world
         .field
@@ -854,8 +1053,8 @@ pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
     };
 
     let mut seen_units: BTreeSet<UnitUid> = BTreeSet::new();
-    let mut new_blocks: BTreeMap<usize, BTreeSet<(i32, i32)>> = BTreeMap::new();
-    let mut new_gates: BTreeSet<usize> = BTreeSet::new();
+    let mut new_blocks: BTreeMap<u32, BTreeSet<Cell>> = BTreeMap::new();
+    let mut new_gates: BTreeSet<TeamId> = BTreeSet::new();
     let mut pads_closed: BTreeSet<(u64, u64)> = BTreeSet::new();
     let mut pads_open: BTreeSet<(u64, u64)> = BTreeSet::new();
 
@@ -875,27 +1074,29 @@ pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
                     seen_units.insert(other.uid);
                 }
             }
-            for (k, blocks) in world.blocks.by_obstacle.iter().enumerate() {
+            for (&number, blocks) in &world.blocks.by_obstacle {
                 for b in blocks {
-                    let already = picture.knows_block(k, b.cell)
-                        || new_blocks.get(&k).is_some_and(|s| s.contains(&b.cell));
+                    let already = picture.knows_block(number, b.cell)
+                        || new_blocks.get(&number).is_some_and(|s| s.contains(&b.cell));
                     if !already && b.pieces.iter().any(|p| eye.sees_piece(p, &occ)) {
-                        new_blocks.entry(k).or_default().insert(b.cell);
+                        new_blocks.entry(number).or_default().insert(b.cell);
                     }
                 }
             }
             for (gi, g) in world.field.gates.iter().enumerate() {
-                let enemy = world
-                    .gate_teams
-                    .get(gi)
-                    .copied()
-                    .flatten()
-                    .is_some_and(|t| t != team);
-                if !enemy || picture.gates.contains_key(&gi) || new_gates.contains(&gi) {
+                let Some(owner) = world.gate_teams.get(gi).copied().flatten() else {
+                    continue;
+                };
+                if owner == team || picture.gates.contains_key(&owner) || new_gates.contains(&owner)
+                {
                     continue;
                 }
-                if rect_pieces(&g.area).iter().any(|p| eye.sees_piece(p, &occ)) {
-                    new_gates.insert(gi);
+                // From inside the rectangle the observer's own position is
+                // sensed (N12).
+                if g.area.contains(me.pos)
+                    || rect_pieces(&g.area).iter().any(|p| eye.sees_piece(p, &occ))
+                {
+                    new_gates.insert(owner);
                 }
             }
             for pad in world.pads {
@@ -910,13 +1111,49 @@ pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
                     .get(&key)
                     .is_some_and(|p| p.seen_open.is_none())
                     && !pads_open.contains(&key)
-                    && eye.sees_piece(&circle_piece(pad.disc), &occ)
+                    && (pad.disc.centre.dist(me.pos) <= pad.disc.radius
+                        || eye.sees_piece(&circle_piece(pad.disc), &occ))
                 {
                     pads_open.insert(key);
                 }
             }
         }
     }
+
+    // Team labels: new enemy teams numbered by where the team first saw
+    // them this tick (a unit's position, or a gate's corner).
+    let mut first_seen: BTreeMap<TeamId, Vec2> = BTreeMap::new();
+    let mut note = |t: TeamId, p: Vec2| {
+        first_seen
+            .entry(t)
+            .and_modify(|q| {
+                if pos_order(p, *q).is_lt() {
+                    *q = p;
+                }
+            })
+            .or_insert(p);
+    };
+    for u in world.units.iter().filter(|u| seen_units.contains(&u.uid)) {
+        note(u.team, u.pos);
+    }
+    for (gi, g) in world.field.gates.iter().enumerate() {
+        if let Some(owner) = world.gate_teams.get(gi).copied().flatten() {
+            if new_gates.contains(&owner) {
+                note(owner, g.area.min);
+            }
+        }
+    }
+    let mut fresh_teams: Vec<(TeamId, Vec2)> = first_seen
+        .into_iter()
+        .filter(|(t, _)| !picture.labels.contains_key(t))
+        .collect();
+    fresh_teams.sort_by(|a, b| pos_order(a.1, b.1));
+    for (t, _) in fresh_teams {
+        let label = TeamLabel(u8::try_from(picture.labels.len()).expect("at most five teams"));
+        picture.labels.insert(t, label);
+    }
+    let labels = picture.labels.clone();
+    let label_of = |t: TeamId| labels[&t];
 
     // Contacts: new identities in order of observed position, so nothing
     // depends on unit order or engine identity.
@@ -925,12 +1162,7 @@ pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
         .iter()
         .filter(|u| seen_units.contains(&u.uid) && !picture.contacts.contains_key(&u.uid))
         .collect();
-    fresh.sort_by(|a, b| {
-        a.pos
-            .x
-            .total_cmp(&b.pos.x)
-            .then(a.pos.y.total_cmp(&b.pos.y))
-    });
+    fresh.sort_by(|a, b| pos_order(a.pos, b.pos));
     let mut ids: BTreeMap<UnitUid, ContactId> = BTreeMap::new();
     for u in fresh {
         ids.insert(u.uid, ContactId(picture.next_contact));
@@ -950,69 +1182,62 @@ pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
                 pos: u.pos,
                 velocity: u.velocity,
                 size: u.size,
-                team: u.team,
+                team: label_of(u.team),
                 state: u.state,
                 tick,
             },
         );
     }
 
-    // Obstacles: new identities ordered by what the team itself now knows
-    // (the first discovered cell, then that block's geometry).
-    let mut fresh_obstacles: Vec<(usize, (i32, i32))> = new_blocks
-        .iter()
-        .filter(|(k, _)| !picture.obstacles.contains_key(k))
-        .map(|(k, cells)| (*k, *cells.iter().next().expect("non-empty")))
-        .collect();
-    let key_of = |k: usize, cell: (i32, i32)| -> Vec<f64> {
-        let b = world.blocks.by_obstacle[k]
-            .iter()
-            .find(|b| b.cell == cell)
-            .expect("discovered block exists");
-        match &b.shape {
-            BlockShape::Polygon(vs) => vs.iter().flat_map(|v| [v.x, v.y]).collect(),
-            BlockShape::Disc { circle, .. } => {
-                vec![circle.centre.x, circle.centre.y, circle.radius]
-            }
+    // Obstacles: new identities ordered by everything the team now sees of
+    // each: its newly discovered blocks in cell order, geometry included
+    // (N10).
+    let key_of = |number: u32, cells: &BTreeSet<Cell>| -> Vec<f64> {
+        let mut k = Vec::new();
+        for &cell in cells {
+            k.extend([f64::from(cell.0), f64::from(cell.1)]);
+            k.extend(world.blocks.block(number, cell).shape.numbers());
         }
+        k
     };
+    let mut fresh_obstacles: Vec<(u32, Vec<f64>)> = new_blocks
+        .iter()
+        .filter(|(n, _)| !picture.obstacles.contains_key(n))
+        .map(|(&n, cells)| (n, key_of(n, cells)))
+        .collect();
     fresh_obstacles.sort_by(|a, b| {
-        a.1.cmp(&b.1).then_with(|| {
-            let (ka, kb) = (key_of(a.0, a.1), key_of(b.0, b.1));
-            ka.iter()
-                .zip(&kb)
-                .map(|(x, y)| x.total_cmp(y))
-                .find(|o| o.is_ne())
-                .unwrap_or(ka.len().cmp(&kb.len()))
-        })
+        a.1.iter()
+            .zip(&b.1)
+            .map(|(x, y)| x.total_cmp(y))
+            .find(|o| o.is_ne())
+            .unwrap_or(a.1.len().cmp(&b.1.len()))
     });
-    for (k, _) in fresh_obstacles {
+    for (n, _) in fresh_obstacles {
         picture
             .obstacles
-            .insert(k, (ObstacleId(picture.next_obstacle), BTreeMap::new()));
+            .insert(n, (ObstacleId(picture.next_obstacle), BTreeMap::new()));
         picture.next_obstacle += 1;
     }
-    for (k, cells) in new_blocks {
-        let entry = &mut picture.obstacles.get_mut(&k).expect("registered").1;
+    for (number, cells) in new_blocks {
+        let entry = &mut picture.obstacles.get_mut(&number).expect("registered").1;
         for cell in cells {
-            let b = world.blocks.by_obstacle[k]
-                .iter()
-                .find(|b| b.cell == cell)
-                .expect("discovered block exists");
-            entry.insert(cell, b.shape.clone());
+            entry.insert(cell, world.blocks.block(number, cell).shape.clone());
         }
     }
 
-    for gi in new_gates {
-        let team = world.gate_teams[gi].expect("enemy gate has a team");
-        picture.gates.insert(
-            gi,
-            KnownGate {
-                area: world.field.gates[gi].area,
-                team,
-                tick,
-            },
-        );
+    for (gi, g) in world.field.gates.iter().enumerate() {
+        if let Some(owner) = world.gate_teams.get(gi).copied().flatten() {
+            if new_gates.contains(&owner) {
+                picture.gates.insert(
+                    owner,
+                    KnownGate {
+                        area: g.area,
+                        team: label_of(owner),
+                        tick,
+                    },
+                );
+            }
+        }
     }
 
     for pad in world.pads {
@@ -1040,6 +1265,7 @@ pub fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
 mod tests {
     use super::*;
     use crate::catalogue::{ComponentId, ComponentKind, Mount};
+    use crate::hash::Fnv;
     use crate::unit::Rules;
 
     fn sensor(id: ComponentId, mount: Mount) -> FittedSensor {
@@ -1070,7 +1296,7 @@ mod tests {
     ) -> SeenUnit {
         SeenUnit {
             uid: UnitUid(uid),
-            team: TeamId(team),
+            team: TeamId(u32::from(team)),
             pos: Vec2::new(x, y),
             heading,
             velocity: Vec2::default(),
@@ -1124,13 +1350,13 @@ mod tests {
         // 620..780 × 380..520: columns 15..19, rows 9..12. Row 13 starts at
         // y = 520, the obstacle's bottom edge: zero area, not a block.
         let s = Scene::crossroads();
-        let b: Vec<(i32, i32)> = s.blocks.by_obstacle[0].iter().map(|b| b.cell).collect();
+        let b: Vec<(i32, i32)> = s.blocks.by_obstacle[&1].iter().map(|b| b.cell).collect();
         let want: Vec<(i32, i32)> = (15..=19)
             .flat_map(|i| (9..=12).map(move |j| (i, j)))
             .collect();
         assert_eq!(b, want);
         // The block at (15, 9) is 620..640 × 380..400.
-        match &s.blocks.by_obstacle[0][0].shape {
+        match &s.blocks.by_obstacle[&1][0].shape {
             BlockShape::Polygon(vs) => {
                 let mut xs: Vec<f64> = vs.iter().map(|v| v.x).collect();
                 let mut ys: Vec<f64> = vs.iter().map(|v| v.y).collect();
@@ -1174,7 +1400,8 @@ mod tests {
     }
 
     /// Each sensor is tested alone: an S2 (260 m, front 120°) does not
-    /// lend range to proximity (40 m, all round).
+    /// lend range to proximity (40 m, all round). Each target is tested on
+    /// its own, so no target screens another (N13).
     #[test]
     fn a_long_sensor_does_not_lend_range_to_a_short_sensors_arc() {
         let s = Scene::crossroads();
@@ -1186,16 +1413,16 @@ mod tests {
             0.0,
             vec![proximity(), sensor(ComponentId::S2, Mount::Front)],
         );
-        let behind_far = unit(2, 1, 200.0, 860.0, 0.0, vec![]); // 100 m behind
-        let behind_near = unit(3, 1, 265.0, 860.0, 0.0, vec![]); // 35 m behind
-        let ahead_far = unit(4, 1, 500.0, 860.0, 0.0, vec![]); // 200 m ahead
-        let mut p = TeamPicture::new(TeamId(0));
-        s.sense(&[me, behind_far, behind_near, ahead_far], &mut p, 3);
-        let seen: Vec<Vec2> = p.contacts().iter().map(|o| o.pos).collect();
-        assert_eq!(seen, vec![Vec2::new(265.0, 860.0), Vec2::new(500.0, 860.0)]);
-        assert!(p.contacts().iter().all(|o| o.tick == 3));
+        let sees = |x: f64| {
+            let target = unit(2, 1, x, 860.0, 0.0, vec![]);
+            let mut p = TeamPicture::new(TeamId(0));
+            s.sense(&[me.clone(), target], &mut p, 3);
+            p.contacts().len() == 1
+        };
+        assert!(!sees(200.0), "100 m behind: S2's range, proximity's arc");
+        assert!(sees(265.0), "35 m behind: proximity");
+        assert!(sees(500.0), "200 m ahead: S2");
     }
-
     #[test]
     fn range_and_arc_boundaries_are_inclusive() {
         let s = Scene::crossroads();
@@ -1293,14 +1520,14 @@ mod tests {
         assert_eq!(p.contacts().len(), 1);
     }
 
-    /// A block visible only through a 0.2 m gap between two stunned units is
-    /// still discovered: the critical-point search finds it where sampling
-    /// at any fixed spacing could miss it.
+    /// A wall of stunned units in front of obstacle 1's west face, with one
+    /// 0.2 m gap. Through the gap the observer sees the face's block (15,
+    /// 11) and nothing else of the obstacle; close the gap and it sees none
+    /// of it (N13). Sampling at any fixed spacing could miss the gap; the
+    /// critical-point search cannot.
     #[test]
     fn a_block_seen_through_a_narrow_gap_is_discovered() {
         let s = Scene::crossroads();
-        // Obstacle 1's west face is x = 620. Two discs of radius 8 at y =
-        // 441.9 and 458.1 leave a 0.2 m gap on the line y = 450.
         let me = unit(
             1,
             0,
@@ -1309,19 +1536,40 @@ mod tests {
             0.0,
             vec![proximity(), sensor(ComponentId::S1, Mount::Front)],
         );
-        let mut a = unit(2, 1, 600.0, 441.9, 0.0, vec![]);
-        let mut b = unit(3, 1, 600.0, 458.1, 0.0, vec![]);
-        a.state = UnitState::Stunned;
-        b.state = UnitState::Stunned;
-        let mut p = TeamPicture::new(TeamId(0));
-        s.sense(&[me, a, b], &mut p, 0);
-        assert!(cells(&p).contains(&(15, 11)));
+        let look = |gap_lo: f64, gap_hi: f64| {
+            let mut units = vec![me.clone()];
+            let ys = [
+                gap_lo - 45.0,
+                gap_lo - 30.0,
+                gap_lo - 15.0,
+                gap_lo,
+                gap_hi,
+                gap_hi + 15.0,
+                gap_hi + 30.0,
+                gap_hi + 45.0,
+            ];
+            for (k, y) in ys.into_iter().enumerate() {
+                let mut u = unit(10 + k as u32, 1, 600.0, y, 0.0, vec![]);
+                u.state = UnitState::Stunned;
+                units.push(u);
+            }
+            let mut p = TeamPicture::new(TeamId(0));
+            s.sense(&units, &mut p, 0);
+            near_cells(&p)
+        };
+        // Radius 8 at 441.9 and 458.1 leaves (449.9, 450.1) open.
+        let one: BTreeSet<(i32, i32)> = [(15, 11)].into_iter().collect();
+        assert_eq!(look(441.9, 458.1), one);
+        // 442.4 and 457.6 overlap: closed.
+        assert_eq!(look(442.4, 457.6), BTreeSet::new());
     }
 
+    /// A disc of radius 30 at (700, 700) has nine blocks. From (600, 700)
+    /// the visible boundary is the arc within acos(0.3) of due west, which
+    /// lies in exactly five of them. Each published block lies in its
+    /// square, its arc points on the boundary (N13, N4).
     #[test]
     fn a_circle_is_discovered_a_block_at_a_time() {
-        // A disc of radius 30 at (700, 700): blocks in columns 16..18 and
-        // rows 16..18. A unit due west sees the west half's blocks only.
         let mut s = Scene::crossroads();
         s.field.obstacles = vec![crate::field::Obstacle {
             number: 1,
@@ -1331,7 +1579,7 @@ mod tests {
             }),
         }];
         s.blocks = FieldBlocks::new(&s.field);
-        let all: BTreeSet<(i32, i32)> = s.blocks.by_obstacle[0].iter().map(|b| b.cell).collect();
+        let all: BTreeSet<(i32, i32)> = s.blocks.by_obstacle[&1].iter().map(|b| b.cell).collect();
         assert_eq!(all.len(), 9);
         let me = unit(
             1,
@@ -1343,36 +1591,61 @@ mod tests {
         );
         let mut p = TeamPicture::new(TeamId(0));
         s.sense(&[me], &mut p, 0);
-        let got = cells(&p);
-        assert!(got.iter().all(|&(i, _)| i <= 17), "{got:?}");
-        assert!(got.contains(&(16, 17)));
-        assert!(!got.contains(&(18, 17)));
+        let want: BTreeSet<(i32, i32)> = [(16, 16), (16, 17), (16, 18), (17, 16), (17, 18)]
+            .into_iter()
+            .collect();
+        assert_eq!(cells(&p), want);
+        let centre = Vec2::new(700.0, 700.0);
+        for (cell, shape) in &p.obstacles()[0].blocks {
+            let r = cell_rect(cell.0, cell.1);
+            let BlockShape::Round { arcs, chords } = shape else {
+                panic!("{shape:?}");
+            };
+            assert!(!arcs.is_empty());
+            for a in arcs {
+                for q in [a.from, a.mid, a.to] {
+                    assert!(in_closed_rect(q, &r), "{cell:?} {q:?}");
+                    assert!((q.dist(centre) - 30.0).abs() < 1e-9, "{cell:?} {q:?}");
+                }
+            }
+            for &(a, b) in chords {
+                assert!(in_closed_rect(a, &r) && in_closed_rect(b, &r));
+                assert!(a.dist(centre) <= 30.0 + 1e-9 && b.dist(centre) <= 30.0 + 1e-9);
+            }
+        }
     }
 
+    /// Enemy gates are discovered; the team's own gate and an unused gate,
+    /// each in plain view, are not (N13).
     #[test]
     fn enemy_gates_are_discovered_and_own_and_unused_gates_are_not() {
         let s = Scene::crossroads();
-        // Near gate 2 (team 1) and gate 3 (unused).
-        let me = unit(
-            1,
-            0,
-            1100.0,
-            450.0,
-            0.0,
-            vec![sensor(ComponentId::S1, Mount::Front)],
-        );
-        let mut p = TeamPicture::new(TeamId(0));
-        s.sense(&[me], &mut p, 7);
+        let look = |x: f64, y: f64, heading: f64| {
+            let me = unit(
+                1,
+                0,
+                x,
+                y,
+                heading,
+                vec![sensor(ComponentId::S1, Mount::Front)],
+            );
+            let mut p = TeamPicture::new(TeamId(0));
+            s.sense(&[me], &mut p, 7);
+            p.gates()
+        };
         assert_eq!(
-            p.gates(),
+            look(1100.0, 450.0, 0.0),
             vec![KnownGate {
                 area: s.field.gates[1].area,
-                team: TeamId(1),
+                team: TeamLabel(1),
                 tick: 7
             }]
         );
+        // Own gate 1, 90 m west, facing it.
+        assert_eq!(look(300.0, 450.0, PI), vec![]);
+        // Unused gate 3, 60 m north, facing it.
+        assert_eq!(look(740.0, 200.0, PI / 2.0), vec![]);
     }
-
     #[test]
     fn protected_and_stunned_units_do_not_sense() {
         let s = Scene::crossroads();
@@ -1391,7 +1664,7 @@ mod tests {
     }
 
     #[test]
-    fn contacts_keep_their_identity_and_go_stale() {
+    fn contacts_keep_their_identity_go_stale_and_come_back() {
         let s = Scene::crossroads();
         let me = unit(1, 0, 300.0, 860.0, 0.0, vec![proximity()]);
         let mut a = unit(2, 1, 320.0, 860.0, 0.0, vec![]);
@@ -1410,15 +1683,24 @@ mod tests {
         );
         // a moves out of range; b stays. a's contact is stale at tick 1.
         a.pos = Vec2::new(400.0, 860.0);
-        s.sense(&[me, a, b], &mut p, 2);
+        s.sense(&[me.clone(), a.clone(), b.clone()], &mut p, 2);
         let c = p.contacts();
         assert_eq!((c[0].contact, c[0].tick), (ContactId(0), 2));
         assert_eq!(
             (c[1].contact, c[1].tick, c[1].pos),
             (ContactId(1), 1, Vec2::new(320.0, 860.0))
         );
+        // a comes back somewhere else: the same contact, no new identity.
+        a.pos = Vec2::new(310.0, 840.0);
+        s.sense(&[me, a, b], &mut p, 3);
+        let c = p.contacts();
+        assert_eq!(c.len(), 2);
+        assert_eq!(
+            (c[1].contact, c[1].tick, c[1].pos),
+            (ContactId(1), 3, Vec2::new(310.0, 840.0))
+        );
+        assert_eq!(p.next_contact, 2);
     }
-
     /// The WI's fairness case: the picture is the same whatever order the
     /// units are listed in.
     #[test]
@@ -1481,5 +1763,173 @@ mod tests {
         ] {
             assert_eq!(run(&order), first, "{order:?}");
         }
+    }
+
+    fn near_cells(p: &TeamPicture) -> BTreeSet<(i32, i32)> {
+        cells(p)
+            .into_iter()
+            .filter(|&(i, j)| (15..=19).contains(&i) && (9..=12).contains(&j))
+            .collect()
+    }
+
+    /// N6: from (580, 450.2) a 40 m proximity sensor reaches exactly one
+    /// point of obstacle 1's west face, (620, 450.2). It is inclusive.
+    #[test]
+    fn n6_a_boundary_point_exactly_at_range_is_seen() {
+        let s = Scene::crossroads();
+        let look = |x: f64| {
+            let me = unit(1, 0, x, 450.2, 0.0, vec![proximity()]);
+            let mut p = TeamPicture::new(TeamId(0));
+            s.sense(&[me], &mut p, 0);
+            near_cells(&p)
+        };
+        let one: BTreeSet<(i32, i32)> = [(15, 11)].into_iter().collect();
+        assert_eq!(look(580.0), one);
+        assert_eq!(look(580.001), one);
+        assert_eq!(look(579.999), BTreeSet::new());
+    }
+
+    /// N4: a circular obstacle's block reveals the clipped boundary, not
+    /// the parent circle (ref-6 §4.4: "A team may infer the rest of a
+    /// circle from an arc; it is not told").
+    #[test]
+    fn n4_a_circle_block_does_not_publish_its_parent_circle() {
+        let mut s = Scene::crossroads();
+        s.field.obstacles = vec![crate::field::Obstacle {
+            number: 1,
+            shape: Shape::Circle(Circle {
+                centre: Vec2::new(700.0, 700.0),
+                radius: 30.0,
+            }),
+        }];
+        s.blocks = FieldBlocks::new(&s.field);
+        let me = unit(
+            1,
+            0,
+            600.0,
+            700.0,
+            0.0,
+            vec![sensor(ComponentId::S1, Mount::Front)],
+        );
+        let mut p = TeamPicture::new(TeamId(0));
+        s.sense(&[me], &mut p, 0);
+        let published = format!("{:?}", p.obstacles());
+        assert!(!published.contains("radius"), "{published}");
+        assert!(!published.contains("centre"), "{published}");
+    }
+
+    /// N12: a unit standing inside an enemy gate senses it, whatever its
+    /// sensors' reach to the gate's boundary.
+    #[test]
+    fn n12_a_unit_inside_an_enemy_gate_discovers_it() {
+        let s = Scene::crossroads();
+        let me = unit(1, 0, 1280.0, 450.0, 0.0, vec![proximity()]);
+        let mut p = TeamPicture::new(TeamId(0));
+        s.sense(&[me], &mut p, 4);
+        assert_eq!(p.gates().len(), 1);
+    }
+
+    fn picture_hash(p: &TeamPicture) -> u64 {
+        let mut h = Fnv::new();
+        p.hash_into(&mut h);
+        h.finish()
+    }
+
+    /// N8: the picture hash sees one revealed vertex, a gate's far corner
+    /// and an identity association that the public view cannot show.
+    #[test]
+    fn n8_the_picture_hash_sees_geometry_extents_and_associations() {
+        let s = Scene::crossroads();
+        let me = unit(
+            1,
+            0,
+            1100.0,
+            450.0,
+            0.0,
+            vec![proximity(), sensor(ComponentId::S1, Mount::Front)],
+        );
+        let e1 = unit(2, 1, 1125.0, 430.0, 0.0, vec![]);
+        let e2 = unit(3, 1, 1125.0, 470.0, 0.0, vec![]);
+        let mut p = TeamPicture::new(TeamId(0));
+        s.sense(&[me, e1, e2], &mut p, 0);
+        assert_eq!((p.contacts().len(), p.gates().len()), (2, 1));
+        assert!(!p.obstacles().is_empty());
+        let base = picture_hash(&p);
+
+        let mut q = p.clone();
+        let blocks = &mut q.obstacles.values_mut().next().unwrap().1;
+        match blocks.values_mut().next().unwrap() {
+            BlockShape::Polygon(vs) => vs[0].x += 1e-6,
+            BlockShape::Round { arcs, .. } => arcs[0].mid.x += 1e-6,
+        }
+        assert_ne!(picture_hash(&q), base, "a vertex");
+
+        let mut q = p.clone();
+        q.gates.values_mut().next().unwrap().area.max.x += 1.0;
+        assert_ne!(picture_hash(&q), base, "a gate's far corner");
+
+        // Swap which engine unit each contact record belongs to: every
+        // public record is unchanged, but next tick's updates would go to
+        // the other contact.
+        let mut q = p.clone();
+        let keys: Vec<UnitUid> = q.contacts.keys().copied().collect();
+        let (a, b) = (q.contacts[&keys[0]], q.contacts[&keys[1]]);
+        q.contacts.insert(keys[0], b);
+        q.contacts.insert(keys[1], a);
+        assert_eq!(q.view(), p.view());
+        assert_ne!(picture_hash(&q), base, "an identity association");
+    }
+
+    /// N5, N10: reversing the field's gate array or its obstacle array
+    /// changes nothing in a picture, identity maps included.
+    #[test]
+    fn gate_and_obstacle_order_do_not_change_the_picture() {
+        let units = vec![
+            unit(
+                1,
+                0,
+                500.0,
+                450.0,
+                0.0,
+                vec![proximity(), sensor(ComponentId::S1, Mount::Front)],
+            ),
+            unit(
+                2,
+                0,
+                1000.0,
+                380.0,
+                0.0,
+                vec![proximity(), sensor(ComponentId::S2, Mount::Front)],
+            ),
+            unit(
+                3,
+                0,
+                900.0,
+                650.0,
+                -0.3,
+                vec![proximity(), sensor(ComponentId::S3, Mount::Front)],
+            ),
+            unit(4, 1, 590.0, 470.0, PI, vec![proximity()]),
+            unit(5, 1, 1050.0, 450.0, PI, vec![proximity()]),
+        ];
+        let run = |s: &Scene| {
+            let mut p = TeamPicture::new(TeamId(0));
+            for tick in 0..3 {
+                s.sense(&units, &mut p, tick);
+            }
+            p
+        };
+        let plain = Scene::crossroads();
+        let first = run(&plain);
+        assert!(first.obstacles().len() >= 3);
+        assert_eq!(first.gates().len(), 1);
+        let mut gates = Scene::crossroads();
+        gates.field.gates.reverse();
+        gates.gate_teams.reverse();
+        assert_eq!(run(&gates), first);
+        let mut obstacles = Scene::crossroads();
+        obstacles.field.obstacles.reverse();
+        obstacles.blocks = FieldBlocks::new(&obstacles.field);
+        assert_eq!(run(&obstacles), first);
     }
 }

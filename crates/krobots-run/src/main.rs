@@ -1,20 +1,24 @@
 //! `krobots-run`: plays one headless Crossroads segment with the
-//! drive-and-look team and prints what ruleset §10.3 says a result records,
-//! plus the final-state hash replay compares.
+//! drive-and-look test team and prints the result record (see
+//! [`krobots_run::report`]), ending with the final-state hash replay
+//! compares.
 //!
 //! ```text
 //! krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY]
+//!             [--reverse-gates] [--reverse-obstacles]
 //! ```
 //!
-//! Rosters are the reference rosters, by name. `--shuffle` lists the teams
-//! in reverse and reorders the engine's units before every tick: the hash
-//! must not change.
+//! Rosters are the reference rosters, by name; the team at gate 1 is
+//! entrant 1 and the team at gate 2 entrant 2. `--shuffle` lists the teams
+//! in reverse and reorders the engine's units before every tick;
+//! `--reverse-gates` and `--reverse-obstacles` reverse the field's arrays.
+//! None of them may change the hash.
 
-use krobots_run::{play, Match, Shuffle, BUILD};
-use krobots_sim::config::CONFIG_VERSION;
+use krobots_run::{play, report, Match, Shuffle};
 use krobots_sim::reference;
-use krobots_sim::RULES_VERSION;
 use std::process::ExitCode;
+
+const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles]";
 
 fn main() -> ExitCode {
     match run() {
@@ -40,20 +44,18 @@ fn run() -> Result<(), String> {
             "--gate2" => gate2 = value()?,
             "--shuffle" => {
                 let key = value()?.parse().map_err(|e| format!("--shuffle: {e}"))?;
-                shuffle = Shuffle {
-                    reverse_teams: true,
-                    unit_key: Some(key),
-                };
+                shuffle.reverse_teams = true;
+                shuffle.unit_key = Some(key);
             }
+            "--reverse-gates" => shuffle.reverse_gates = true,
+            "--reverse-obstacles" => shuffle.reverse_obstacles = true,
             "--help" | "-h" => {
-                println!(
-                    "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY]"
-                );
+                println!("{USAGE}");
                 let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
                 println!("rosters: {}", names.join(", "));
                 return Ok(());
             }
-            other => return Err(format!("unknown argument {other}")),
+            other => return Err(format!("unknown argument {other}\n{USAGE}")),
         }
     }
     let roster = |name: &str| {
@@ -64,26 +66,12 @@ fn run() -> Result<(), String> {
     };
     let m = Match {
         seed,
-        teams: vec![(1, roster(&gate1)?), (2, roster(&gate2)?)],
+        teams: vec![(1, 1, roster(&gate1)?), (2, 2, roster(&gate2)?)],
     };
     let start = std::time::Instant::now();
     let s = play(&m, shuffle).map_err(|e| format!("setup refused: {e:?}"))?;
     let elapsed = start.elapsed();
-    println!("build: {BUILD}");
-    println!("rules: {RULES_VERSION}, configuration: {CONFIG_VERSION}");
-    println!("field: Crossroads");
-    println!("competition seed: {seed}");
-    println!("segment seed: {:#018x}", s.seed());
-    println!("shuffle: {shuffle:?}");
-    for t in s.teams() {
-        println!(
-            "gate {}: roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads",
-            t.gate, t.roster, t.roster_units, t.deployed, t.program, t.version, t.contacts, t.blocks, t.gates, t.pads
-        );
-    }
-    let faults: u32 = s.units().iter().map(|u| u.command_faults).sum();
-    println!("ticks: {}, controller faults: {faults}", s.tick());
-    println!("final state hash: {:#018x}", s.state_hash());
-    eprintln!("wall time: {:.2?}", elapsed);
+    print!("{}", report(&m, shuffle, &s));
+    eprintln!("wall time: {elapsed:.2?}");
     Ok(())
 }

@@ -1,47 +1,87 @@
 //! One segment: the tick, the controller interface, seeds and the replay
-//! hash (ruleset v7 §10.1, §10.3; ref-6 §6).
+//! hash (ruleset v8 §10.1, §10.3; ref-7 §6).
 //!
-//! **The tick** (ruleset §10.1). Step 1 deploys the units due this tick,
-//! lapses protection due at its start and recharges energy. Step 2 builds
-//! one snapshot of the whole field *after every team's step 1* and makes
-//! every team's observations from it, so no team's deployment can be seen
-//! or missed because of the order teams are held in. Step 3 runs each
-//! active unit's controller on that snapshot and collects every command.
-//! Step 4 resolves all movement together and lapses protection for units
-//! whose centre left their gate. Steps 5 and 6 are the weapons steps,
-//! empty until sprint 002. Step 7 tests for the segment's end.
+//! **The tick** (ruleset §10.1 [council], T1). Step 1 deploys the units
+//! due this tick, lapses protection due at its start and recharges energy.
+//! Step 2 builds one snapshot of the whole field *after every team's step
+//! 1* and makes every team's observations from it, once, so no team's
+//! deployment can be seen or missed because of the order teams are held
+//! in. Step 3 runs each active unit's controller on that snapshot and
+//! collects every command. Step 4 resolves all movement together and lapses
+//! protection for units whose centre left their gate. Steps 5 and 6 are the
+//! weapons steps, empty until sprint 002. Step 7 tests for the segment's
+//! end; it makes no second sensing pass.
 //!
-//! **Fairness.** Teams are identified by the gate they hold, units by
-//! team and roster position; nothing depends on the order teams were
-//! listed in or the order units are held in, and [`Segment::permute_units`]
-//! exists so tests can prove it.
+//! **Entry.** [`Segment::new`] checks the rules data, then the field
+//! (ref-7 §9.1), before it builds anything.
+//!
+//! **Identities.** Inside the engine a team is the number of the gate it
+//! holds and a unit is its team and roster position, so nothing depends on
+//! the order teams, units, gates or obstacles are listed in. A controller
+//! sees none of these: it sees team labels local to its own team, contact
+//! and obstacle identities local to its own team, and its own roster
+//! (N3, N5).
 //!
 //! **Seeds** (ruleset §10.3). [`segment_seed`] derives a segment's seed
-//! from the competition seed, the field and the gate assignment, and
-//! [`derive_seed`] derives any later random outcome from a seed and a
-//! stable event identity. This sprint draws nothing at random; the seed is
-//! derived and recorded so results carry it from the start.
+//! from the competition seed, the field and the gate assignment, naming
+//! each entrant by a stable identity (N11); [`derive_seed`] derives any
+//! later random outcome from a seed and a stable event identity. This
+//! sprint draws nothing at random.
+//!
+//! **Replay.** [`Segment::state_hash`] hashes the complete canonical engine
+//! state, every team picture with its identity maps, and each controller's
+//! own declared state ([`Controller::replay_state`]).
+//!
+//! What a controller may know (ruleset v8 §2, §6.2 [council], T2 and T3)
+//! is exactly its [`View`]. Nothing else is reachable:
+//!
+//! ```compile_fail
+//! use krobots_sim::sensing::sense; // the update machinery is crate-private
+//! ```
+//!
+//! ```compile_fail
+//! use krobots_sim::sensing::UnitUid; // engine identities are crate-private
+//! ```
+//!
+//! ```compile_fail
+//! use krobots_sim::sensing::TeamPicture; // so are the identity maps
+//! ```
+//!
+//! ```
+//! use krobots_sim::sensing::{Picture, TeamLabel}; // what a team may hold
+//! ```
 
 use crate::deployment::{spawn, Protection, Schedule, ScheduleError};
 use crate::field::Field;
 use crate::geom::{Circle, Rect, Vec2};
+use crate::hash::Fnv;
 use crate::movement::{recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::sensing::{
-    sense, FieldBlocks, PadState, SeenUnit, TeamId, TeamPicture, UnitState, UnitUid, World,
+    sense, FieldBlocks, PadState, Picture, SeenUnit, TeamId, TeamPicture, UnitState, UnitUid, World,
 };
 use crate::unit::{Rules, RulesProblem, UnitSpec};
+use crate::validity::{check_field, FieldViolation};
 
 /// Fewest teams on a field (ruleset §1: two to five).
 pub const MIN_TEAMS: usize = 2;
 /// Most teams on a field.
 pub const MAX_TEAMS: usize = 5;
 
-/// A unit controller (ref-6 §6). Each tick it gives one movement command;
+/// A unit controller (ref-7 §6). Each tick it gives one movement command;
 /// firing requests arrive with weapons. It sees only its [`View`].
 pub trait Controller {
     /// This tick's command.
     fn command(&mut self, view: &View) -> MoveCommand;
+
+    /// The controller's private state, as words, for replay comparison:
+    /// everything that can change a future command. Deterministic
+    /// controllers report it so that two runs that agree on the hash agree
+    /// on what every controller will do next (N8). Empty by default, for a
+    /// controller without state.
+    fn replay_state(&self) -> Vec<u64> {
+        Vec::new()
+    }
 }
 
 /// A team's code: it makes one controller per unit as the unit deploys.
@@ -76,7 +116,8 @@ pub struct OwnUnit {
     pub pad: Vec2,
 }
 
-/// A friendly unit's last report (ruleset §6.2, §7).
+/// A friendly unit's last report (ruleset v8 §6.2 [council], T2). Current
+/// IP and the stunned and disabled forms arrive with sprint 002.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FriendStatus {
     /// Not yet deployed.
@@ -84,7 +125,7 @@ pub enum FriendStatus {
         /// The tick it deploys on.
         deploys_on: u32,
     },
-    /// Active.
+    /// Active, protected or not.
     Active {
         /// Centre.
         pos: Vec2,
@@ -92,6 +133,8 @@ pub enum FriendStatus {
         heading: f64,
         /// Velocity.
         velocity: Vec2,
+        /// Energy in store.
+        energy: f64,
         /// Under deployment protection.
         protected: bool,
     },
@@ -102,12 +145,15 @@ pub enum FriendStatus {
 pub struct FriendlyReport {
     /// Place in the roster.
     pub roster_index: usize,
+    /// Its launch pad's centre.
+    pub pad: Vec2,
     /// Last report.
     pub status: FriendStatus,
 }
 
-/// What a team knows of the field before it has seen any of it: the
-/// bounds and its own gate.
+/// What a team knows of the field before it has seen any of it (ruleset
+/// v8 §2 [council], T3): the bounds, its own gate and the number of teams.
+/// Its pads and schedule are in its roster reports.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arena {
     /// Field width.
@@ -116,6 +162,10 @@ pub struct Arena {
     pub height: f64,
     /// The team's own gate rectangle.
     pub gate: Rect,
+    /// Its gate's inward heading.
+    pub inward: f64,
+    /// Teams taking part, its own included.
+    pub teams: usize,
 }
 
 /// Everything a controller may see on one tick.
@@ -130,13 +180,16 @@ pub struct View<'a> {
     /// The team's roster with each unit's last report, in roster order.
     pub team: &'a [FriendlyReport],
     /// The team picture, this tick's observations included.
-    pub picture: &'a TeamPicture,
+    pub picture: &'a Picture,
     /// The field as the team knows it before sensing.
     pub arena: &'a Arena,
 }
 
 /// One team entering a segment.
 pub struct TeamEntry {
+    /// A stable identity for the entrant, independent of its roster,
+    /// program, listing order and gate (N11). Never shown to controllers.
+    pub entrant: u64,
     /// The gate it holds, by the field's gate number.
     pub gate: u32,
     /// Its roster.
@@ -150,12 +203,16 @@ pub struct TeamEntry {
 pub enum SetupError {
     /// The rules data is broken ([`Rules::check`]); nothing was built.
     Rules(Vec<RulesProblem>),
+    /// The field is not valid under these rules ([`check_field`]).
+    Field(Vec<FieldViolation>),
     /// Fewer than [`MIN_TEAMS`] or more than [`MAX_TEAMS`] teams.
     TeamCount(usize),
     /// No gate with this number on the field.
     UnknownGate(u32),
     /// Two teams given the same gate.
     DuplicateGate(u32),
+    /// Two teams given the same entrant identity.
+    DuplicateEntrant(u64),
     /// A roster is illegal.
     Roster {
         /// The team's gate.
@@ -173,12 +230,17 @@ pub enum SetupError {
 }
 
 struct TeamRun {
+    /// Stable identity: the gate number.
     id: TeamId,
-    gate_number: u32,
+    /// Where its gate is in `field.gates`: storage only, never compared.
+    gate_index: usize,
+    entrant: u64,
     roster: BuiltRoster,
     schedule: Schedule,
     program: Box<dyn TeamProgram>,
     picture: TeamPicture,
+    /// The controller-visible view of `picture`, rebuilt after sensing.
+    view: Picture,
     arena: Arena,
 }
 
@@ -205,11 +267,13 @@ pub struct UnitSummary {
     pub heading: f64,
     /// Speed.
     pub speed: f64,
+    /// Velocity.
+    pub velocity: Vec2,
     /// Energy.
     pub energy: f64,
     /// Under deployment protection.
     pub protected: bool,
-    /// Commands replaced because they were not finite (review M6).
+    /// Commands replaced because they were not finite (ref-7 §6, M6).
     pub command_faults: u32,
 }
 
@@ -218,6 +282,8 @@ pub struct UnitSummary {
 pub struct TeamSummary {
     /// Its gate number.
     pub gate: u32,
+    /// Its entrant identity.
+    pub entrant: u64,
     /// Roster name.
     pub roster: String,
     /// Program name.
@@ -251,23 +317,53 @@ pub struct Segment {
 }
 
 impl Segment {
-    /// Sets a segment up. `Rules::check` runs first: broken rules data is
-    /// refused before any unit is built. Teams may be listed in any order.
+    /// Sets a segment up. The rules data is checked first, then the field
+    /// (ref-7 §9.1), before any unit is built. Teams may be listed in any
+    /// order.
     pub fn new(
         rules: Rules,
         field: Field,
         entries: Vec<TeamEntry>,
         competition_seed: u64,
     ) -> Result<Self, SetupError> {
+        Self::build(rules, field, entries, competition_seed, true)
+    }
+
+    /// As [`Segment::new`] without the field checks: for synthetic test
+    /// scenes that are deliberately not valid fields.
+    #[cfg(test)]
+    pub(crate) fn new_unvalidated(
+        rules: Rules,
+        field: Field,
+        entries: Vec<TeamEntry>,
+        competition_seed: u64,
+    ) -> Result<Self, SetupError> {
+        Self::build(rules, field, entries, competition_seed, false)
+    }
+
+    fn build(
+        rules: Rules,
+        field: Field,
+        entries: Vec<TeamEntry>,
+        competition_seed: u64,
+        validate: bool,
+    ) -> Result<Self, SetupError> {
         let problems = rules.check();
         if !problems.is_empty() {
             return Err(SetupError::Rules(problems));
         }
+        if validate {
+            let violations = check_field(&field, &rules);
+            if !violations.is_empty() {
+                return Err(SetupError::Field(violations));
+            }
+        }
         if !(MIN_TEAMS..=MAX_TEAMS).contains(&entries.len()) {
             return Err(SetupError::TeamCount(entries.len()));
         }
+        let team_count = entries.len();
         let mut gate_teams = vec![None; field.gates.len()];
-        let mut teams = Vec::with_capacity(entries.len());
+        let mut teams: Vec<TeamRun> = Vec::with_capacity(entries.len());
         for entry in entries {
             let gi = field
                 .gates
@@ -277,7 +373,10 @@ impl Segment {
             if gate_teams[gi].is_some() {
                 return Err(SetupError::DuplicateGate(entry.gate));
             }
-            let id = TeamId(u8::try_from(gi).map_err(|_| SetupError::UnknownGate(entry.gate))?);
+            if teams.iter().any(|t| t.entrant == entry.entrant) {
+                return Err(SetupError::DuplicateEntrant(entry.entrant));
+            }
+            let id = TeamId(entry.gate);
             gate_teams[gi] = Some(id);
             let roster =
                 rules
@@ -294,24 +393,26 @@ impl Segment {
                         error,
                     }
                 })?;
+            let picture = TeamPicture::new(id);
             teams.push(TeamRun {
                 id,
-                gate_number: entry.gate,
+                gate_index: gi,
+                entrant: entry.entrant,
                 roster,
                 schedule,
                 program: entry.program,
-                picture: TeamPicture::new(id),
+                view: picture.view(),
+                picture,
                 arena: Arena {
                     width: field.width,
                     height: field.height,
                     gate: gate.area,
+                    inward: gate.inward.heading(),
+                    teams: team_count,
                 },
             });
         }
-        let assignment: Vec<(u32, &str)> = teams
-            .iter()
-            .map(|t| (t.gate_number, t.roster.name.as_str()))
-            .collect();
+        let assignment: Vec<(u32, u64)> = teams.iter().map(|t| (t.id.0, t.entrant)).collect();
         let seed = segment_seed(competition_seed, &field.name, &assignment);
         let blocks = FieldBlocks::new(&field);
         Ok(Self {
@@ -378,7 +479,8 @@ impl Segment {
         }
 
         // Step 2: one snapshot of every team's post-deployment state, then
-        // every team's observations from it.
+        // every team's observations from it. (Sprint 002: the state below
+        // comes from each unit's lifecycle, not always Active.)
         let mut seen: Vec<SeenUnit> = self
             .units
             .iter()
@@ -419,6 +521,7 @@ impl Segment {
         };
         for team in &mut self.teams {
             sense(&world, &mut team.picture, t);
+            team.view = team.picture.view();
         }
 
         // Step 3: every active unit's controller, on that snapshot.
@@ -440,6 +543,7 @@ impl Segment {
                                 pos: u.body.pos,
                                 heading: u.body.heading,
                                 velocity: u.body.velocity,
+                                energy: u.body.energy,
                                 protected: u.protection.is_on(),
                             },
                             None => FriendStatus::Waiting {
@@ -448,6 +552,7 @@ impl Segment {
                         };
                         FriendlyReport {
                             roster_index: slot.index,
+                            pad: slot.pad.centre,
                             status,
                         }
                     })
@@ -457,6 +562,7 @@ impl Segment {
             .collect();
         let teams = &self.teams;
         let mut commands = Vec::with_capacity(self.units.len());
+        // (Sprint 002: only active units' controllers run.)
         for u in &mut self.units {
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
             let report = &reports
@@ -478,7 +584,7 @@ impl Segment {
                 },
                 spec: &team.roster.units[u.roster_index],
                 team: report,
-                picture: &team.picture,
+                picture: &team.view,
                 arena: &team.arena,
             };
             commands.push(Some(u.controller.command(&view)));
@@ -490,17 +596,20 @@ impl Segment {
         let env = Surroundings::of(&self.field, closed);
         let mut bodies: Vec<Body> = self.units.iter().map(|u| u.body.clone()).collect();
         let outcomes = resolve_movement(&env, &mut bodies, &commands);
+        let teams = &self.teams;
         for ((u, body), outcome) in self.units.iter_mut().zip(bodies).zip(outcomes) {
             u.body = body;
             if outcome.command_fault {
                 u.command_faults += 1;
             }
-            let gate = &self.field.gates[usize::from(u.team.0)];
-            u.protection.after_movement(u.body.pos, gate);
+            let team = teams.iter().find(|x| x.id == u.team).expect("known team");
+            u.protection
+                .after_movement(u.body.pos, &self.field.gates[team.gate_index]);
         }
 
         // Steps 5 and 6: weapons, from sprint 002.
-        // Step 7: the segment ends after its last tick.
+        // Step 7: the segment ends after its last tick. No second sensing
+        // pass (T1).
         self.tick += 1;
     }
 
@@ -518,183 +627,132 @@ impl Segment {
             .sort_by_key(|u| derive_seed(key, &[u64::from(u.uid.0)]));
     }
 
-    /// Every deployed unit, ordered by gate and roster position.
+    fn sorted_units(&self) -> Vec<&Unit> {
+        let mut v: Vec<&Unit> = self.units.iter().collect();
+        v.sort_by_key(|u| u.uid);
+        v
+    }
+
+    /// Every deployed unit, ordered by gate number and roster position.
     pub fn units(&self) -> Vec<UnitSummary> {
-        let mut v: Vec<(UnitUid, UnitSummary)> = self
-            .units
-            .iter()
-            .map(|u| {
-                (
-                    u.uid,
-                    UnitSummary {
-                        gate: self.team(u.team).gate_number,
-                        roster_index: u.roster_index,
-                        pos: u.body.pos,
-                        heading: u.body.heading,
-                        speed: u.body.speed,
-                        energy: u.body.energy,
-                        protected: u.protection.is_on(),
-                        command_faults: u.command_faults,
-                    },
-                )
+        self.sorted_units()
+            .into_iter()
+            .map(|u| UnitSummary {
+                gate: u.team.0,
+                roster_index: u.roster_index,
+                pos: u.body.pos,
+                heading: u.body.heading,
+                speed: u.body.speed,
+                velocity: u.body.velocity,
+                energy: u.body.energy,
+                protected: u.protection.is_on(),
+                command_faults: u.command_faults,
             })
-            .collect();
-        v.sort_by_key(|(uid, _)| *uid);
-        v.into_iter().map(|(_, s)| s).collect()
+            .collect()
     }
 
-    /// Every team, ordered by gate.
+    /// Every unit's controller state ([`Controller::replay_state`]),
+    /// ordered as [`Segment::units`].
+    pub fn controller_states(&self) -> Vec<Vec<u64>> {
+        self.sorted_units()
+            .into_iter()
+            .map(|u| u.controller.replay_state())
+            .collect()
+    }
+
+    /// Every team, ordered by gate number.
     pub fn teams(&self) -> Vec<TeamSummary> {
-        let mut v: Vec<(TeamId, TeamSummary)> = self
-            .teams
-            .iter()
+        let mut v: Vec<&TeamRun> = self.teams.iter().collect();
+        v.sort_by_key(|t| t.id);
+        v.into_iter()
             .map(|t| {
-                (
-                    t.id,
-                    TeamSummary {
-                        gate: t.gate_number,
-                        roster: t.roster.name.clone(),
-                        program: t.program.name().to_string(),
-                        version: t.program.version().to_string(),
-                        roster_units: t.roster.units.len(),
-                        deployed: self.units.iter().filter(|u| u.team == t.id).count(),
-                        contacts: t.picture.contacts().len(),
-                        blocks: t.picture.obstacles().iter().map(|o| o.blocks.len()).sum(),
-                        gates: t.picture.gates().len(),
-                        pads: t.picture.pads().len(),
-                    },
-                )
+                let p = &t.view;
+                TeamSummary {
+                    gate: t.id.0,
+                    entrant: t.entrant,
+                    roster: t.roster.name.clone(),
+                    program: t.program.name().to_string(),
+                    version: t.program.version().to_string(),
+                    roster_units: t.roster.units.len(),
+                    deployed: self.units.iter().filter(|u| u.team == t.id).count(),
+                    contacts: p.contacts.len(),
+                    blocks: p.obstacles.iter().map(|o| o.blocks.len()).sum(),
+                    gates: p.gates.len(),
+                    pads: p.pads.len(),
+                }
             })
-            .collect();
-        v.sort_by_key(|(id, _)| *id);
-        v.into_iter().map(|(_, s)| s).collect()
+            .collect()
     }
 
-    /// A team's picture, by gate number.
-    pub fn picture(&self, gate: u32) -> Option<&TeamPicture> {
-        self.teams
-            .iter()
-            .find(|t| t.gate_number == gate)
-            .map(|t| &t.picture)
+    /// The controller-visible picture of the team at this gate.
+    pub fn picture(&self, gate: u32) -> Option<&Picture> {
+        self.teams.iter().find(|t| t.id.0 == gate).map(|t| &t.view)
     }
 
-    /// A hash of the whole state: the tick, every unit and every team
-    /// picture, bit for bit. Two runs that agree here agree on everything
-    /// this sprint simulates (ruleset §10.3 "Replay tests compare final
-    /// state").
+    /// A hash of the complete canonical state (N8): the tick and seed;
+    /// every team with its entrant, roster size and whole picture,
+    /// identity maps and counters included; every unit's body, protection,
+    /// faults and controller state. Variable-length parts carry their
+    /// lengths. Storage order (of teams, units, gates, obstacles) is not
+    /// state and is not hashed.
     pub fn state_hash(&self) -> u64 {
         let mut h = Fnv::new();
         h.word(u64::from(self.tick));
         h.word(self.seed);
-        for u in self.units() {
-            h.word(u64::from(u.gate));
-            h.word(u.roster_index as u64);
-            h.vec(u.pos);
-            h.f(u.heading);
-            h.f(u.speed);
-            h.f(u.energy);
-            h.word(u64::from(u.protected));
-            h.word(u64::from(u.command_faults));
-        }
         let mut teams: Vec<&TeamRun> = self.teams.iter().collect();
         teams.sort_by_key(|t| t.id);
+        h.len(teams.len());
         for t in teams {
-            let p = &t.picture;
             h.word(u64::from(t.id.0));
-            for o in p.contacts() {
-                h.word(u64::from(o.contact.0));
-                h.vec(o.pos);
-                h.vec(o.velocity);
-                h.word(o.size as u64);
-                h.word(u64::from(o.team.0));
-                h.word(match o.state {
-                    UnitState::Active { protected: false } => 0,
-                    UnitState::Active { protected: true } => 1,
-                    UnitState::Stunned => 2,
-                    UnitState::Disabled => 3,
-                });
-                h.word(u64::from(o.tick));
-            }
-            for o in p.obstacles() {
-                h.word(u64::from(o.id.0));
-                for (cell, _) in o.blocks {
-                    h.word(cell.0 as u64);
-                    h.word(cell.1 as u64);
-                }
-            }
-            for g in p.gates() {
-                h.vec(g.area.min);
-                h.word(u64::from(g.team.0));
-                h.word(u64::from(g.tick));
-            }
-            for pad in p.pads() {
-                h.vec(pad.disc.centre);
-                h.word(u64::from(pad.seen_closed));
-                h.word(pad.seen_open.map_or(u64::MAX, u64::from));
-            }
+            h.word(t.entrant);
+            h.len(t.roster.units.len());
+            t.picture.hash_into(&mut h);
+        }
+        let units = self.sorted_units();
+        h.len(units.len());
+        for u in units {
+            h.word(u64::from(u.uid.0));
+            h.word(u64::from(u.team.0));
+            h.len(u.roster_index);
+            let b = &u.body;
+            h.vec(b.pos);
+            h.f(b.heading);
+            h.f(b.speed);
+            h.f(b.energy);
+            h.f(b.radius);
+            h.vec(b.velocity);
+            let (expires, on) = u.protection.parts();
+            h.word(u64::from(expires));
+            h.word(u64::from(on));
+            h.word(u64::from(u.command_faults));
+            let state = u.controller.replay_state();
+            h.len(state.len());
+            state.iter().for_each(|&w| h.word(w));
         }
         h.finish()
     }
 }
 
 fn unit_uid(team: TeamId, roster_index: usize) -> UnitUid {
-    UnitUid((u32::from(team.0) << 16) | roster_index as u32)
-}
-
-/// FNV-1a over 64-bit words, little-endian bytes. Stable across runs,
-/// builds and machines (unlike `std`'s hashers, which promise none of it).
-struct Fnv(u64);
-
-impl Fnv {
-    fn new() -> Self {
-        Self(0xcbf2_9ce4_8422_2325)
-    }
-
-    fn bytes(&mut self, b: &[u8]) {
-        for &x in b {
-            self.0 ^= u64::from(x);
-            self.0 = self.0.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    }
-
-    fn word(&mut self, w: u64) {
-        self.bytes(&w.to_le_bytes());
-    }
-
-    fn f(&mut self, x: f64) {
-        self.word(x.to_bits());
-    }
-
-    fn vec(&mut self, v: Vec2) {
-        self.f(v.x);
-        self.f(v.y);
-    }
-
-    /// FNV-1a, finished with the SplitMix64 mixer so nearby inputs give
-    /// unrelated seeds.
-    fn finish(&self) -> u64 {
-        let mut z = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
+    let index = u32::try_from(roster_index).expect("rosters are small");
+    UnitUid(team.0.checked_mul(1 << 16).expect("gate numbers are small") | index)
 }
 
 /// A segment's seed from the competition seed, the field's name and the
-/// gate assignment (ruleset §10.3). The assignment is `(gate number, roster
-/// name)` pairs in any order: they are sorted by gate first, so the seed
-/// does not depend on how teams were listed or which segment ran first.
-pub fn segment_seed(competition_seed: u64, field: &str, assignment: &[(u32, &str)]) -> u64 {
+/// gate assignment (ruleset §10.3). The assignment is `(gate number,
+/// entrant identity)` pairs in any order: they are sorted by gate first, so
+/// the seed does not depend on how teams were listed or which segment ran
+/// first, and two entrants exchanging gates give a different seed (N11).
+pub fn segment_seed(competition_seed: u64, field: &str, assignment: &[(u32, u64)]) -> u64 {
     let mut pairs = assignment.to_vec();
     pairs.sort_by_key(|p| p.0);
     let mut h = Fnv::new();
     h.word(competition_seed);
-    h.word(field.len() as u64);
-    h.bytes(field.as_bytes());
-    for (gate, name) in pairs {
+    h.text(field);
+    h.len(pairs.len());
+    for (gate, entrant) in pairs {
         h.word(u64::from(gate));
-        h.word(name.len() as u64);
-        h.bytes(name.as_bytes());
+        h.word(entrant);
     }
     h.finish()
 }
@@ -705,6 +763,7 @@ pub fn segment_seed(competition_seed: u64, field: &str, assignment: &[(u32, &str
 pub fn derive_seed(seed: u64, event: &[u64]) -> u64 {
     let mut h = Fnv::new();
     h.word(seed);
+    h.len(event.len());
     for &w in event {
         h.word(w);
     }
@@ -715,7 +774,10 @@ pub fn derive_seed(seed: u64, event: &[u64]) -> u64 {
 mod tests {
     use super::*;
     use crate::field::{Gate, Inward};
+    use crate::sensing::{ContactId, TeamLabel};
     use crate::unit::UnitChoice;
+    use std::cell::RefCell;
+    use std::rc::Rc;
 
     struct Still;
     impl Controller for Still {
@@ -749,16 +811,25 @@ mod tests {
     }
 
     fn entry(gate: u32, units: usize, make: fn() -> Box<dyn Controller>) -> TeamEntry {
+        entry_with(gate, units, Box::new(Program(make)))
+    }
+
+    fn entry_with(gate: u32, units: usize, program: Box<dyn TeamProgram>) -> TeamEntry {
         TeamEntry {
+            entrant: 100 + u64::from(gate),
             gate,
             roster: Roster::from_groups(format!("gate {gate}"), vec![(units, UnitChoice::Trooper)]),
-            program: Box::new(Program(make)),
+            program,
         }
     }
 
+    fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+        Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1))
+    }
+
     /// Two one-pad gates whose pads are 35 m apart: inside proximity range.
+    /// Not a valid field (one pad a gate, too small): a synthetic scene.
     fn close_quarters() -> Field {
-        let rect = |x0, y0, x1, y1| Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1));
         Field {
             name: "close quarters".into(),
             width: 300.0,
@@ -769,6 +840,12 @@ mod tests {
             ],
             obstacles: vec![],
         }
+    }
+
+    fn no_protection() -> Rules {
+        let mut rules = Rules::ref6();
+        rules.params.protection_ticks = 0;
+        rules
     }
 
     #[test]
@@ -810,7 +887,11 @@ mod tests {
             0,
         );
         assert!(matches!(r, Err(SetupError::DuplicateGate(1))));
-        let r = Segment::new(
+        let mut twin = entry(2, 1, still);
+        twin.entrant = 101;
+        let r = Segment::new(Rules::ref6(), f(), vec![entry(1, 1, still), twin], 0);
+        assert!(matches!(r, Err(SetupError::DuplicateEntrant(101))));
+        let r = Segment::new_unvalidated(
             Rules::ref6(),
             close_quarters(),
             vec![entry(1, 2, still), entry(2, 1, still)],
@@ -819,31 +900,143 @@ mod tests {
         assert!(matches!(r, Err(SetupError::Schedule { gate: 1, .. })));
     }
 
-    /// Korg:5533: the snapshot holds every team's step 1 before any team
-    /// observes. With protection off, two units deploying on tick 0 see each
-    /// other on tick 0, whichever team is listed first.
+    /// What one unit was given each tick: its own position and every
+    /// contact's position in the picture.
+    type Log = Rc<RefCell<Vec<(u32, Vec2, Vec<(ContactId, Vec2, u32)>)>>>;
+
+    struct Recorder {
+        log: Log,
+        speed: f64,
+    }
+    impl Controller for Recorder {
+        fn command(&mut self, view: &View) -> MoveCommand {
+            let seen = view
+                .picture
+                .contacts
+                .iter()
+                .map(|o| (o.contact, o.pos, o.tick))
+                .collect();
+            self.log.borrow_mut().push((view.tick, view.me.pos, seen));
+            MoveCommand {
+                target_speed: self.speed,
+                turn: 0.4,
+            }
+        }
+    }
+    struct Recording(Log, f64);
+    impl TeamProgram for Recording {
+        fn name(&self) -> &str {
+            "recording"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            Box::new(Recorder {
+                log: self.0.clone(),
+                speed: self.1,
+            })
+        }
+    }
+
+    /// Korg:5533 and N13: the snapshot holds every team's step 1 before any
+    /// team observes, and controllers run on it before anything moves. Two
+    /// moving units deploying on tick 0 see each other on every tick, and
+    /// the contact each is given is where the other was given itself,
+    /// whichever team is listed first.
     #[test]
     fn every_team_observes_the_complete_post_deployment_snapshot() {
-        let mut rules = Rules::ref6();
-        rules.params.protection_ticks = 0;
-        for order in [[1, 2], [2, 1]] {
+        let mut results = Vec::new();
+        for order in [[1u32, 2], [2, 1]] {
+            let logs: Vec<Log> = vec![Log::default(), Log::default()];
             let entries = order
                 .iter()
-                .map(|&g| entry(g, 1, || Box::new(Still)))
+                .map(|&g| {
+                    let log = logs[g as usize - 1].clone();
+                    entry_with(g, 1, Box::new(Recording(log, 0.5)))
+                })
                 .collect();
-            let mut s = Segment::new(rules.clone(), close_quarters(), entries, 3).unwrap();
-            s.step();
-            for gate in [1, 2] {
-                let c = s.picture(gate).unwrap().contacts();
-                assert_eq!(c.len(), 1, "gate {gate}, order {order:?}");
-                assert_eq!(c[0].tick, 0);
+            let mut s =
+                Segment::new_unvalidated(no_protection(), close_quarters(), entries, 3).unwrap();
+            for _ in 0..5 {
+                s.step();
+            }
+            let (one, two) = (logs[0].borrow().clone(), logs[1].borrow().clone());
+            assert_eq!(one.len(), 5);
+            for k in 0..5 {
+                let t = k as u32;
+                assert_eq!((one[k].0, two[k].0), (t, t));
+                assert_eq!(one[k].2, vec![(ContactId(0), two[k].1, t)], "tick {t}");
+                assert_eq!(two[k].2, vec![(ContactId(0), one[k].1, t)], "tick {t}");
+            }
+            // They did move.
+            assert!(one[4].1 != one[0].1);
+            results.push((one, two, s.state_hash()));
+        }
+        assert_eq!(results[0], results[1]);
+    }
+
+    /// N13: two enemies come into view on the same tick, and their spatial
+    /// order is the opposite of their engine order (roster 0 deploys on the
+    /// pad further right). Contact identities follow position, whatever
+    /// the team order and however the engine holds its units.
+    #[test]
+    fn two_enemies_seen_at_once_are_numbered_by_position() {
+        // Everyone deploys on tick 0; protection lapses at the start of
+        // tick 2, so the observer first looks after the engine's units have
+        // been reordered.
+        let mut rules = Rules::ref6();
+        rules.params.deployment_interval = 0;
+        rules.params.protection_ticks = 2;
+        let field = Field {
+            name: "two at once".into(),
+            width: 300.0,
+            height: 200.0,
+            gates: vec![
+                Gate::with_cell_pads(1, rect(150.0, 110.0, 180.0, 140.0), Inward::MinusY, 30.0),
+                Gate::with_cell_pads(2, rect(135.0, 80.0, 195.0, 110.0), Inward::PlusX, 30.0),
+            ],
+            obstacles: vec![],
+        };
+        assert_eq!(
+            field.gates[1].pads,
+            vec![Vec2::new(180.0, 95.0), Vec2::new(150.0, 95.0)]
+        );
+        let mut first = None;
+        for order in [[1u32, 2], [2, 1]] {
+            for key in [None, Some(1u64), Some(2), Some(3)] {
+                let entries = order
+                    .iter()
+                    .map(|&g| entry(g, if g == 1 { 1 } else { 2 }, || Box::new(Still)))
+                    .collect();
+                let mut s =
+                    Segment::new_unvalidated(rules.clone(), field.clone(), entries, 3).unwrap();
+                for step in 0..3u64 {
+                    if let Some(k) = key {
+                        s.permute_units(k ^ step);
+                    }
+                    s.step();
+                }
+                let c = s.picture(1).unwrap().contacts.clone();
+                assert_eq!(c.len(), 2);
+                assert!(c.iter().all(|o| o.tick == 2));
+                assert_eq!(
+                    (c[0].contact, c[0].pos),
+                    (ContactId(0), Vec2::new(150.0, 95.0))
+                );
+                assert_eq!(
+                    (c[1].contact, c[1].pos),
+                    (ContactId(1), Vec2::new(180.0, 95.0))
+                );
+                let h = s.state_hash();
+                assert_eq!(*first.get_or_insert(h), h, "{order:?} {key:?}");
             }
         }
     }
 
     #[test]
-    fn protected_units_drive_but_do_not_look_until_protection_lapses() {
-        let mut s = Segment::new(
+    fn protected_units_do_not_look_until_protection_lapses() {
+        let mut s = Segment::new_unvalidated(
             Rules::ref6(),
             close_quarters(),
             vec![
@@ -856,12 +1049,12 @@ mod tests {
         for _ in 0..60 {
             s.step();
         }
-        assert!(s.picture(1).unwrap().contacts().is_empty());
         // Ticks 0 to 59 played: protection lapses at the start of tick 60.
+        assert!(s.picture(1).unwrap().contacts.is_empty());
         assert!(s.units().iter().all(|u| u.protected));
         s.step();
         assert!(s.units().iter().all(|u| !u.protected));
-        assert_eq!(s.picture(1).unwrap().contacts()[0].tick, 60);
+        assert_eq!(s.picture(1).unwrap().contacts[0].tick, 60);
     }
 
     #[test]
@@ -902,22 +1095,115 @@ mod tests {
 
     #[test]
     fn seeds_depend_on_the_assignment_not_its_listing_order() {
-        let a = segment_seed(42, "Crossroads", &[(1, "x"), (2, "y")]);
-        assert_eq!(a, segment_seed(42, "Crossroads", &[(2, "y"), (1, "x")]));
-        assert_ne!(a, segment_seed(42, "Crossroads", &[(1, "y"), (2, "x")]));
-        assert_ne!(a, segment_seed(43, "Crossroads", &[(1, "x"), (2, "y")]));
-        assert_ne!(a, segment_seed(42, "Other", &[(1, "x"), (2, "y")]));
+        let a = segment_seed(42, "Crossroads", &[(1, 7), (2, 8)]);
+        assert_eq!(a, segment_seed(42, "Crossroads", &[(2, 8), (1, 7)]));
+        // N11: the same two entrants exchanging gates.
+        assert_ne!(a, segment_seed(42, "Crossroads", &[(1, 8), (2, 7)]));
+        assert_ne!(a, segment_seed(43, "Crossroads", &[(1, 7), (2, 8)]));
+        assert_ne!(a, segment_seed(42, "Other", &[(1, 7), (2, 8)]));
         assert_ne!(derive_seed(a, &[1, 2]), derive_seed(a, &[2, 1]));
     }
 
+    /// T2 and T3: what a controller is told about its own team and field.
     #[test]
-    fn the_controller_view_carries_no_engine_identity() {
-        // The picture's debug view is what a controller could print; it
-        // must not show engine unit identities.
-        let mut rules = Rules::ref6();
-        rules.params.protection_ticks = 0;
+    fn a_controller_knows_its_roster_its_gate_and_how_many_teams_play() {
+        type Seen = Rc<RefCell<Vec<(Vec<FriendlyReport>, Arena)>>>;
+        struct Look(Seen);
+        impl Controller for Look {
+            fn command(&mut self, view: &View) -> MoveCommand {
+                self.0.borrow_mut().push((view.team.to_vec(), *view.arena));
+                MoveCommand::default()
+            }
+        }
+        struct Looking(Seen);
+        impl TeamProgram for Looking {
+            fn name(&self) -> &str {
+                "look"
+            }
+            fn version(&self) -> &str {
+                "0"
+            }
+            fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+                Box::new(Look(self.0.clone()))
+            }
+        }
+        let seen: Seen = Rc::default();
         let mut s = Segment::new(
-            rules,
+            Rules::ref6(),
+            Field::crossroads(),
+            vec![
+                entry_with(1, 2, Box::new(Looking(seen.clone()))),
+                entry(2, 1, || Box::new(Still)),
+            ],
+            3,
+        )
+        .unwrap();
+        s.step();
+        let (team, arena) = seen.borrow()[0].clone();
+        let gate = &Field::crossroads().gates[0];
+        assert_eq!(arena.teams, 2);
+        assert_eq!((arena.gate, arena.inward), (gate.area, 0.0));
+        assert_eq!(team.len(), 2);
+        assert!(matches!(team[0].status, FriendStatus::Active { energy, .. } if energy > 0.0));
+        assert_eq!(team[1].status, FriendStatus::Waiting { deploys_on: 2 });
+        assert_eq!(team[1].pad, gate.pads[1]);
+    }
+
+    /// N7: the simulation entry point validates the field. Crossroads with
+    /// two obstacles sharing a number is not a valid field.
+    #[test]
+    fn n7_an_invalid_field_is_refused_at_setup() {
+        let mut f = Field::crossroads();
+        f.obstacles[1].number = f.obstacles[0].number;
+        let r = Segment::new(
+            Rules::ref6(),
+            f,
+            vec![
+                entry(1, 1, || Box::new(Still)),
+                entry(2, 1, || Box::new(Still)),
+            ],
+            7,
+        );
+        assert!(matches!(r, Err(SetupError::Field(_))), "{:?}", r.err());
+    }
+
+    /// N8: the replay hash covers controller state. Two programs whose
+    /// units do the same thing but remember different things must not hash
+    /// alike.
+    #[test]
+    fn n8_the_hash_covers_controller_state() {
+        struct Counting(u64);
+        impl Controller for Counting {
+            fn command(&mut self, _: &View) -> MoveCommand {
+                self.0 += 1;
+                MoveCommand::default()
+            }
+            fn replay_state(&self) -> Vec<u64> {
+                vec![self.0]
+            }
+        }
+        let run = |make: fn() -> Box<dyn Controller>| {
+            let mut s = Segment::new(
+                Rules::ref6(),
+                Field::crossroads(),
+                vec![entry(1, 1, make), entry(2, 1, make)],
+                7,
+            )
+            .unwrap();
+            for _ in 0..3 {
+                s.step();
+            }
+            s.state_hash()
+        };
+        assert_ne!(run(|| Box::new(Still)), run(|| Box::new(Counting(0))));
+    }
+
+    /// N5: team labels are local to the observer. Each team is label 0 in
+    /// its own picture and its enemy is label 1, whichever gate it holds.
+    #[test]
+    fn team_labels_are_local_to_the_observer() {
+        let mut s = Segment::new_unvalidated(
+            no_protection(),
             close_quarters(),
             vec![
                 entry(1, 1, || Box::new(Still)),
@@ -927,8 +1213,10 @@ mod tests {
         )
         .unwrap();
         s.step();
-        let text = format!("{:?}", s.picture(1).unwrap());
-        assert!(!text.contains("UnitUid"), "{text}");
-        assert!(text.contains("ContactId"), "{text}");
+        for gate in [1, 2] {
+            let p = s.picture(gate).unwrap();
+            assert_eq!(p.contacts[0].team, TeamLabel(1));
+            assert_eq!(p.teams_seen, 1);
+        }
     }
 }
