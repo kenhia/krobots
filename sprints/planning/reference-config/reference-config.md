@@ -824,9 +824,10 @@ frozen as `drafts/reference-config-v6.md`; ruleset v7 as
 | T2 | ruleset §6.2 | The friendly report: an active unit reports position, heading, velocity, IP, energy and protection. The stunned-unit restriction (§7, [Ken]) is unchanged. |
 | T3 | ruleset §2 | A team knows the number of participating teams, its gate's inward heading and its pads and schedule, and nothing that identifies the field. |
 | T4 | ref §6 | Isolation is an author obligation in pre-league. |
-| M6 | ref §6 | A non-finite movement command becomes speed zero, turn zero, one fault, ordinary braking; no scoring penalty in pre-league. |
+| M6 | ref §6 | A non-finite movement command becomes target speed zero, turn zero, one fault, ordinary braking; no scoring penalty in pre-league. |
 | §10.2 | ruleset §10.2 | Aligned with O1 (ref §5). |
 | Overlap | ref §9.1 | No two static obstacles overlap in positive area; the validator checks it. |
+| Team labels | ruleset §6.1 | Checkpoint 4 ([reviews/sprint-001-cp4-astra.md](reviews/sprint-001-cp4-astra.md), brief [reviews/sprint-001-cp4-brief.md](reviews/sprint-001-cp4-brief.md)): a team is label 0 to itself; enemies are numbered in order of first discovery, same-tick ties by least observed `(x, y, kind)`, a unit centre before a gate corner. Still ruleset draft v8. Astra's controller replay-state contract went into the `Controller` trait's documentation, not the rules. |
 
 ### From ref-5 (sprint 001 checkpoint 2)
 

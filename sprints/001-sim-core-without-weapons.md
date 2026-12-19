@@ -510,3 +510,22 @@ Follow-ups for sprint 002 (from Astra, not code here):
   runs unconditionally; stunned units must not run.
 - T2's current IP and the stunned and disabled report forms.
 - The coach interface needs the team's actual roster designs (T2 note).
+
+### Checkpoint 4: confirmation review
+
+Astra confirmed N1 to N13 and the documents, including S2 replaced in place
+([sprint-001-cp4-astra.md](planning/reference-config/reviews/sprint-001-cp4-astra.md);
+overseer korg:5542). Two blocking faults came from the identity refactor.
+Each test below was run against the unfixed code first and failed.
+
+| Item | Fix | Test | Red before the fix |
+| --- | --- | --- | --- |
+| P1 | `UnitUid` is a `u64`: gate number high 32 bits, roster index low 32. | `p1_large_gate_numbers_build_and_deploy` (gates 65536 and `u32::MAX`, both array orders) | Panicked in `unit_uid` ("gate numbers are small"). |
+| P2 | Enemy labels order by `(x, y, kind)`, a unit centre before a gate corner, both for each team's least key and for the sort. | `p2_an_exact_discovery_tie_does_not_reveal_hidden_team_order` (Astra's fixture, hidden team numbers exchanged) | The two pictures differed: the labels followed the hidden numbers. |
+| P3 | The N11 integration test uses two copies of Balanced with distinct entrants. | `a_different_seed_or_gate_exchange_changes_the_segment_seed` | Planted fault (seed ignores entrants): equal seeds. Restored. |
+| P4 | A whole circle is published as two semicircles. | `p4_a_whole_circle_is_published_as_two_semicircles` (centre (100, 100), radius 10) | One arc, from = to. |
+
+The enemy-label ambiguity from checkpoint 3 is now a ruling: Astra's
+paragraph is in ruleset §6.1, draft v8, `[council]`. The replay-state
+contract is in the `Controller` trait's documentation. ref-7 §14's M6
+line now says "target speed zero".

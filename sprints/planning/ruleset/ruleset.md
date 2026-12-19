@@ -2,7 +2,8 @@
 
 Status: draft v8, 2026-12-19. This is v7 plus the [council] rulings from
 sprint 001 checkpoint 3 (S3, T1, T2, T3 and the §10.2 alignment with the
-reference configuration's collision rule), agreed by Claude and Astra and not
+reference configuration's collision rule) and checkpoint 4 (enemy team
+labels, §6.1), agreed by Claude and Astra and not
 yet ruled on by Ken, each marked "v8 [council]". The text is Astra's
 ([../reference-config/reviews/sprint-001-cp3-astra.md](../reference-config/reviews/sprint-001-cp3-astra.md)).
 The checkpoint 3 rulings S1, S2, T4 and M6 are in ref-7. v7 is frozen as
@@ -328,6 +329,12 @@ impact, from misses, and from shots aimed at someone else.
 - v8 [council]: Observed launch pads include a team's own launch pads.
   Knowledge of its own deployment schedule is separate from its observations
   of the field.
+- v8 [council]: Each team uses label 0 for itself and assigns enemy labels
+  1, 2, and so on in order of first discovery. For enemies first discovered
+  on the same tick, order each by its least observed key `(x, y, kind)`,
+  comparing coordinates in that order and placing a unit centre before a
+  gate's minimum corner at equal coordinates. A team's label applies to all
+  its observed units and gates and remains fixed for the segment.
 
 ### 6.2 What controllers and coaches may know
 
