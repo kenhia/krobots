@@ -15,12 +15,12 @@ The fuller version of this plan, with what each step has to prove, is
   v8 carry the council rulings made while building sprint 001 (A1 to A5, O1,
   and the checkpoint 3 rulings S1 to S3, T1 to T4, M6, §10.2 and obstacle
   overlap), which await his ratification.
-- **Sprint 001, sim core without weapons: built** (korg proposal 5526,
+- **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
   and replays bit for bit, whatever the team order, unit order, or the
-  order of the field's gate and obstacle arrays. Checkpoint 3's review fixes
-  are in; shipping waits for the confirmation review.
+  order of the field's gate and obstacle arrays. Shipped 2026-12-19 after
+  four review rounds by Claude and Astra.
 ## Next
 
 V0, the pre-league build. Roughly one sprint each, in this order:
