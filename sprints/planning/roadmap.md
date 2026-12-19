@@ -10,14 +10,17 @@ The fuller version of this plan, with what each step has to prove, is
 
 - **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-6, with the ruleset at draft v7. Ken accepted ref-2 as the V0
-  configuration on 2026-12-18 with notes; ref-5 and ref-6 carry the council
-  rulings made while building sprint 001 (A1 to A5, O1), which await his
-  ratification.
+  ref-7, with the ruleset at draft v8. Ken accepted ref-2 as the V0
+  configuration on 2026-12-18 with notes; ref-5 to ref-7 and drafts v7 and
+  v8 carry the council rulings made while building sprint 001 (A1 to A5, O1,
+  and the checkpoint 3 rulings S1 to S3, T1 to T4, M6, §10.2 and obstacle
+  overlap), which await his ratification.
 - **Sprint 001, sim core without weapons: built** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
-  and replays bit for bit, whatever the team and unit order.
+  and replays bit for bit, whatever the team order, unit order, or the
+  order of the field's gate and obstacle arrays. Checkpoint 3's review fixes
+  are in; shipping waits for the confirmation review.
 ## Next
 
 V0, the pre-league build. Roughly one sprint each, in this order:

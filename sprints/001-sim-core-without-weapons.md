@@ -445,3 +445,68 @@ Ambiguities, built to the narrowest reading:
   pre-league this is a rule for the people writing teams, not something
   the engine enforces. The `krobots-teams` crate boundary is where it
   starts to bite.
+
+### Checkpoint 3 review and fixes
+
+Astra's pre-ship review
+([sprint-001-cp3-astra.md](planning/reference-config/reviews/sprint-001-cp3-astra.md))
+kept the tick sequencing, the shared snapshot, deployment and replay, and
+found nine blocking faults (N1 to N9) and four non-blocking ones (N10 to
+N13). The overseer's reply is korg:5536. Each blocking fault was shown
+failing before its fix.
+
+| Item | Fix | Test | Red before the fix |
+| --- | --- | --- | --- |
+| N1 | Each body-pair contact carries both units' signed normal approach components, computed once; their sum decides the contact and the same values choose who stops. Every solver round must stop someone (assert). | `movement::cp3_tests::n1_a_barely_closing_contact_cannot_loop_the_solver` (both orders, no overlap, 5 s timeout) | Timed out: the solver looped for ever on Astra's pair. |
+| N2 | Contacts with fixed geometry are computed once from the original trajectory in absolute time; a contact just past the tick's end is kept when it lies within `CONTACT_EPSILON` in space. | `n2_a_slow_end_of_tick_stop_survives_an_unrelated_collision` | `stopped_by: []` instead of `[Edge]` at 1/64 m/tick. |
+| N3 | Controllers get `Picture`, a plain record. `TeamPicture`, `sense`, `World`, `SeenUnit`, `UnitUid`, `TeamId` are crate-private. | `compile_fail` doc tests in `segment.rs`; the probe test was deleted with the API it used | An outside probe recognised 23 engine identities through the public `sense`. |
+| N4 | A circular block publishes arc points (from, mid, to) and grid chords clipped to the disc, never the circle. | `n4_a_circle_block_does_not_publish_its_parent_circle`, `a_circle_is_discovered_a_block_at_a_time` | Debug of the published block printed `centre` and `radius`. |
+| N5 | Engine team id is the gate number; storage index is separate; a controller sees a `TeamLabel` local to its team (0 is itself, enemies numbered in discovery order). Summaries sort by gate. | `replay.rs` (gate array reversed, obstacle array reversed, whole pictures and controller states compared); `gate_and_obstacle_order_do_not_change_the_picture`; `team_labels_are_local_to_the_observer` | With the gate array reversed, team summaries came back in the other order. |
+| N6 | Segment/circle critical points by projection and closest distance; a tangent within `BOUNDARY_EPSILON` is one event; critical parameters are clamped, not dropped. Same for circle/circle and line/arc. | `n6_a_boundary_point_exactly_at_range_is_seen` | From (580, 450.2) the point (620, 450.2) at exactly 40 m was missed. |
+| N7 | `Segment::new` runs `check_field` after `Rules::check`; synthetic scenes use the test-only `new_unvalidated`. | `n7_an_invalid_field_is_refused_at_setup` | Crossroads with a duplicate obstacle number was accepted. |
+| N8 | `state_hash` covers the whole canonical state: units (incl. radius, velocity, protection expiry), each team's full picture with identity maps, counters and lengths, each team's entrant and roster size, and each controller's declared `replay_state`. The field, rules and roster designs are inputs, not state: they are fixed for the segment and not hashed (the seed carries the field's name); waiting units and closed pads follow from them and the tick. | `n8_the_hash_covers_controller_state`; `n8_the_picture_hash_sees_geometry_extents_and_associations` (vertex, gate far corner, identity swap) | Two programs with different controller state hashed alike. |
+| N9 | `krobots_run::report` prints `compute: unmetered`. | `results_are_labelled_unmetered` (in process and through the binary) | The line was absent. |
+| N10 | A new obstacle identity is ordered by all its newly observed geometry (blocks in cell order, every coordinate). | `gate_and_obstacle_order_do_not_change_the_picture` | Not run red separately. |
+| N11 | `TeamEntry.entrant`; the segment seed hashes (gate, entrant) pairs; duplicate entrants are refused. | `seeds_depend_on_the_assignment_not_its_listing_order` (gate exchange), `a_different_seed_or_gate_exchange_changes_the_segment_seed` | Not run red separately (the field did not exist). |
+| N12 | A unit inside an enemy gate discovers it; a unit inside a former pad disc sees it open. | `n12_a_unit_inside_an_enemy_gate_discovers_it` | Gates 0, want 1. |
+| N13 | Long-sensor targets tested one at a time; narrow gap walled at both ends with a closed-gap control; exact circle cell set and geometry; own and unused gates in plain view excluded; contact reacquisition; snapshot test with moving recording controllers; a two-enemies-at-once fixture (spatial order opposite to engine order, both team orders, four unit permutations). | the tests named | Planted fault: removing the contact tie-break in `sense` now fails `two_enemies_seen_at_once_are_numbered_by_position` as well as the sensing test. |
+| K7 residue | Gate 1 centred at (120.4, 450.4), where rounding and flooring both pick the blocked node. | `validity` K7 test | — |
+
+Also from the council rulings, in code: a friendly unit's report now
+carries its energy and pad (T2); the arena tells a controller its gate's
+inward heading and the number of teams (T3); the validator refuses
+overlapping obstacles (`ObstaclesOverlap`, ref-7 §9.1).
+
+The council rulings went into the documents word for word as ruleset draft
+v8 (S3, T1, T2, T3, §10.2) and ref-7 (S1, S2, T4, M6, §9.1 overlap), each
+marked `[council]`. No sentence that was replaced carried `[Ken]` or
+`[agreed]`. One borderline case: S2 replaces a sentence in a ref §2.1
+sub-bullet. Its parent bullet reads "[Ken] … [council for the detail]", and
+the sub-bullets are that detail, so it was replaced in place. T2 leaves the
+stunned-unit rule in ruleset §7 ([Ken]) untouched; §6.2's new bullet
+restates it unchanged.
+
+New ambiguities, built to the narrowest reading:
+
+- **Enemy team labels (N5).** What a controller calls an enemy team is not
+  in the rules. Built as: 0 is its own team; enemy teams are numbered 1, 2…
+  in the order the team first saw them, ties on the same tick broken by the
+  smallest position seen. It reveals nothing a team does not already know.
+- **Controller state in the hash (N8).** A controller declares its state
+  through `Controller::replay_state` (default empty). The hash is engine
+  state plus whatever the controller declares; an undeclared field is not
+  covered. Team authors must declare everything they keep (T4 makes them
+  responsible).
+- **Arc points (N4).** A circular block is published as three points per
+  arc piece plus grid chords. Whether a team may be given the arc's exact
+  curvature (it can compute it from three points) is the same fact S1/§4.4
+  already allows a team to infer.
+
+Follow-ups for sprint 002 (from Astra, not code here):
+
+- `segment.rs` around the unit loop: every deployed unit is treated as
+  active unconditionally; stunned and disabled states arrive with weapons.
+- `segment.rs` around the controller loop: every active unit's controller
+  runs unconditionally; stunned units must not run.
+- T2's current IP and the stunned and disabled report forms.
+- The coach interface needs the team's actual roster designs (T2 note).
