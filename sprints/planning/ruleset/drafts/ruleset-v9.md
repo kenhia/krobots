@@ -1,0 +1,896 @@
+# krobots ruleset — draft v9
+
+Status: draft v9, 2026-12-19. This is v8 after Ken reviewed every rule change
+sprint 001 made ([notes/ken-on-sprint-001-rulings.md](notes/ken-on-sprint-001-rulings.md),
+verbatim). He accepted all of them, so the passages marked "v7" and "v8" are
+now [agreed]. He amended one (§2: the field boundary is known "if the match
+provides it") and added two rules, each marked "v9": a starting survey (§2,
+detail in reference configuration ref-8 §2.2) and one contact identity per
+enemy unit for the whole team (§6.1). He also accepted C7, so a missed beam
+ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. As of sprint
+002, the simulator follows draft v9 and ref-8 for the simulation core,
+sensing, unit life cycle and weapons. Firing reveals, hit reports, scoring,
+arena broadcasts and segment end are scheduled for sprint 003. Coaches, orders
+and the spec scout's fixed controller follow later. Astra reviewed this text
+and its corrections are in
+([../reference-config/reviews/ken-rulings-astra.md](../reference-config/reviews/ken-rulings-astra.md)).
+
+Before the combat build, Astra also named six places where a builder would
+have had to guess (reboot state, stun grace against each weapon, friendly
+beam fouls, coincident disabled markers, and firing reveals against
+contacts). Claude agrees with each. They are in §4, §5.1, §5.3 and §6.1,
+marked "v9 [council]": Ken has not ruled on them. The text is Astra's
+([../reference-config/reviews/ken-rulings-confirm-astra.md](../reference-config/reviews/ken-rulings-confirm-astra.md)).
+
+Draft v8, 2026-12-19. This was v7 plus the [council] rulings from
+sprint 001 checkpoint 3 (S3, T1, T2, T3 and the §10.2 alignment with the
+reference configuration's collision rule) and checkpoint 4 (enemy team
+labels, §6.1), agreed by Claude and Astra, each marked "v8". The text is Astra's
+([../reference-config/reviews/sprint-001-cp3-astra.md](../reference-config/reviews/sprint-001-cp3-astra.md)).
+The checkpoint 3 rulings S1, S2, T4 and M6 are in ref-7. v7 is frozen as
+`drafts/ruleset-v7.md`.
+
+Draft v7, 2026-12-19. This is v6 plus one [council] change from
+sprint 001 checkpoint 1 (ruling A1, agreed by Claude and Astra): a roster holds at least one unit (§3.1), marked "v7". The
+other checkpoint 1 rulings (A2 to A5) are in the reference configuration,
+ref-5 §9.1. v6 is frozen as `drafts/ruleset-v6.md`.
+
+Draft v6, 2026-12-18. This is v5 (Ken's notes on v3, then Astra's
+round 4 and round 5 corrections) plus the rulings Ken gave when he accepted
+the reference configuration
+([../reference-config/notes/ken-on-ref-2.md](../reference-config/notes/ken-on-ref-2.md)).
+Each v6 change is marked "v6". Claude and Astra agree on the mechanics.
+Items marked `[council]` have not been ruled on by Ken. Earlier drafts are
+frozen under `drafts/`; every review is under `reviews/`.
+
+**krobots** is a team robot arena, a sibling of the ksim sandbox, descended from CROBOTS
+(Tom Poindexter, 1985).
+
+Markers:
+
+- **[Ken]**: Ken stated it or decided it.
+- **[agreed]**: a member proposed it and Ken explicitly accepted it.
+- **[council]**: Claude and Astra agree; Ken has not ruled on it yet.
+- **[proposed]**: one member's proposal, not yet agreed by the others.
+
+Every number is a first guess for testing to change. "v0" means the first
+playable build (the POC). "v1+" means later.
+
+## 0. Pillars
+
+1. **Sport, not war.** [Ken] Combat is laser tag. Units are disabled, never
+   destroyed. When the round ends the teams shake hands and go home.
+2. **N teams from day one.** [Ken] Two-team rounds are the common case, but
+   nothing in the rules or the data model assumes two. Target 2 to 5.
+3. **Budgets make teams different.** [Ken] Every team spends the same budget.
+   Many light units and a few heavy ones must both be reasonable choices.
+4. **Information is a resource.** [Ken] Fog of war. A team knows only what its
+   units have sensed and shared. v9: The starting survey and the other
+   explicit exceptions in §6.2 qualify this principle. [council]
+5. **Teams are optimized, not hand-coded.** [Ken] So a round must be cheap to
+   simulate thousands of times and need no human judgement to resolve. Assume
+   every loophole in the rules gets found.
+6. **No perfect robot, kept true by changing the rules.** [Ken] The CROBOTS
+   league at Mission Critical died when three designs dominated. When a
+   dominant roster or tactic appears, the league issues new rules, as Formula 1
+   does. The rules are versioned and results are only comparable within one
+   version.
+   - Finding a clever winning combination is part of the sport. Exploiting
+     unintended incentives or simulator behaviour is a defect. The league may
+     revise rules to correct defects, or to restore competition when a
+     legitimate design or tactic becomes persistently dominant. [council]
+
+## 1. Competition structure
+
+- **Segment**: one continuous simulation on one field with one assignment of
+  teams to gates, 2 to 5 teams, and a fixed tick limit. [council]
+- **Casual round**: one segment, gates as the field has them. It may be
+  unfair. [Ken]
+- **League round**: the same field is played once for every assignment of
+  teams to gates, one segment each. With teams A, B, C and gates 1, 2, 3 the
+  segments are A1 B2 C3, A1 B3 C2, A2 B1 C3, and so on. [Ken]
+  - Official league rounds play all N! assignments: 2, 6, 24, 120 segments
+    for 2, 3, 4, 5 teams. [council]
+  - Training and preliminary evaluation may sample assignments, and such
+    results are labelled as reduced. For five teams the recommended reduced
+    schedule is the 20 assignments `gate(team) = (a × team + b) mod 5` for
+    `a = 1..4`, `b = 0..4`, which gives every pair of teams every ordered
+    pair of gates exactly once. [council]
+- **Segment reset**: each segment starts with fresh unit and coach state, full
+  starting resources and nothing learned from earlier segments. Rosters,
+  coach and controller parameters, and deployment order are fixed for the
+  match. No match history, segment index, field seed or random state is
+  visible to controllers. Field geometry is the same across a league round's
+  segments; the random seed differs (§10.3). [council]
+- **Round result**: sum each team's raw segment scores across the league
+  round. A team gets one placement point for each opponent it outscored and
+  half a point for each it tied. A tie between two teams that both earned no
+  hostile credit gives neither a point. This applies to every team count,
+  including two. [council]
+- **Match**: league rounds between the same teams on several fields. Match
+  score is the sum of placement points; equal scores are a draw. Every field
+  counts the same. [council]
+- **Season**: a league of many teams playing many matches. Standings come from
+  results against the whole pool. [council]
+- **Roster**: one roster per team for the whole match in v0. [Ken]
+
+## 2. The field
+
+- 2D. Positions are real numbers, not grid cells. The field is bounded with
+  hard edges: a unit stops at an edge and nothing wraps around to the other
+  side. The field need not fit in the viewer's window. [Ken]
+- No symmetry requirement; fairness comes from league rounds. [Ken]
+  Rectangular in v0. [council]
+- **Obstacles** block movement and line of sight. [Ken] v0 shapes: circles and
+  convex polygons. [council]
+- **Unknown at the start**: v9: At the start of a segment each team knows
+  its own gate area and inward heading, its own deployment pads and
+  schedule, and the number of participating teams. [agreed] It knows the
+  field boundary if the match provides it. [Ken] In V0 every match provides
+  it. [council] It receives no field identifier, other gate locations or
+  assignments, obstacle list or opposing roster information. Apart from
+  obstacle blocks supplied by the starting survey, obstacles and other
+  teams' gates must be scouted. [agreed]
+  - v9: **Starting survey.** [Ken] Every team receives a starting survey
+    before tick 0, looking all round from the centre of its starting
+    positions out to a short distance. [council] The survey may discover no
+    obstacle blocks. The distance and what the survey can see are in the reference
+    configuration (§2.2).
+  - v6: a gate area is a marking on the ground. Sensing any part of it
+    reveals its outline and whose it is, and nothing else. [Ken]
+  - v6: an obstacle is discovered a piece at a time, so sensing one end of a
+    long wall does not reveal all of it. The reference configuration says
+    how obstacles are divided. [Ken]
+- **Validity**: v9: every gate must have a navigable route to every other
+  gate, with the reachability margin specified in the reference
+  configuration §9.1. [agreed for connectivity, Ken for the margin]
+- **Gates**: each team has one gate where its units emerge. [Ken] A gate may be
+  anywhere on the field. [council]
+- **Deployment** [Ken for staggered deployment at the start; mechanics
+  council]:
+  - Automatic, beginning on tick zero, one unit at a time a few ticks apart,
+    in an order the team sets before the match.
+  - v6: a unit waiting to deploy sits on its launch pad behind an opaque
+    force field. The pad is on the field: it is an obstacle, and any unit
+    that senses it can tell it is a launch pad, but not what is behind it.
+    The waiting unit cannot act, observe or be tagged. When the unit deploys
+    the field drops and the pad is ordinary ground. [Ken]
+  - A deployed unit is **protected** until it leaves the gate area or a short
+    deployment grace runs out, whichever is first. A protected unit cannot be
+    tagged and cannot sense or fire. It occupies space for movement but does
+    not obstruct vision or beams, so it is no one's shield.
+  - Each gate has enough reserved deployment positions for a full roster.
+    Nothing another unit does can stop a scheduled deployment.
+  - Once deployment is over and protection has expired, the gate is ordinary
+    ground. There is no lasting safe zone.
+- The bench (holding units back) is deferred to v1+. [Ken]
+
+## 3. Units and construction
+
+### 3.1 Custom units
+
+A custom unit is a chassis plus components, bought from the team budget,
+free-form. [Ken]
+
+| Part | What it buys | What it costs besides budget |
+| --- | --- | --- |
+| Chassis (S/M/L) | component slots, base integrity | mass, size (bigger target) |
+| Drive | thrust | mass |
+| Armor | integrity points | mass |
+| Emitter | a weapon (§5) | mass, energy per shot |
+| Sensor | range, arc (§6) | mass |
+| Power | energy capacity and recharge | mass |
+| Recovery | extra or faster reboots (§4) | mass |
+
+- **Speed and turn rate come from thrust divided by mass.** Nothing has a
+  speed stat. [Ken]
+- **Energy** is the one in-round resource. Moving and firing draw it; the
+  power component refills it. [council]
+  - Movement takes energy first and is limited to what the unit can afford.
+  - A controller gives its firing requests as an ordered list. They are
+    checked in that order against the remaining energy and the cooldowns;
+    one that cannot be afforded or is not ready is refused. The accepted
+    shots then resolve together with every other team's.
+- A custom unit must have a drive and a power component. It need not have an
+  emitter. Custom units are chassis S or larger. [Ken]
+- v7: A roster contains at least one unit and at most 24 units. It need not
+  contain an armed unit. [agreed]
+
+### 3.2 Standard units
+
+League-issued designs that every team can buy and no team can change, like a
+spec engine in racing. [Ken]
+
+- **XS spec scout**, in v0. The only XS chassis. Fixed design, fixed
+  controller code, no emitter. Teams may design their own scouts at S or
+  larger. [Ken]
+  - It accepts a destination or a recall order from the coach and uses league
+    code to navigate and observe. [council]
+- **Standard combat designs**: the league may also offer fixed designs at a
+  modest discount. [Ken's suggestion, on trial] v0 offers one, a standard beam
+  unit, at 5% below the price of its parts. It uses league hardware and the
+  team's own controller. A standard lob unit waits until custom artillery has
+  been played. [council]
+- **Sub-budget**: all standard units, the scout included, count toward a cap
+  of 30% of the team budget at their actual price. [Ken for the cap; council
+  for including the scout]
+- The discount is an experiment. A cheaper identical unit both saves budget
+  and gives opponents fewer points, so filling the cap could become
+  compulsory. Record standard-unit spending and compare against a catalogue
+  with no discount. [council]
+
+### 3.3 Standard package
+
+Free and massless on every unit: [Ken for the idea; list council]
+
+- team comms (§7)
+- knowing its own position, heading and status
+- a short-range, all-round proximity sense with a stated range, detecting
+  units and obstacles
+- telling friend from foe on anything it senses
+- one reboot (§4)
+
+Because every chassis brings this package, a blocker's footprint and a share
+of compute, the cheapest legal unit may be worth more than its price. §9.5
+tests that. [council]
+
+### 3.4 Pricing
+
+Hand-set prices in v0. [council]
+
+## 4. Tagging: integrity, stun, disable
+
+There is no damage. [Ken] A unit has **integrity points** (IP): chassis base
+plus armor.
+
+- A hit removes IP equal to the weapon's power.
+- At 0 IP the unit is **stunned**: it cannot move, fire or sense. It sends its
+  team nothing except its own condition, so the coach knows it is stunned and
+  when it will come back. [Ken]
+- If it has a reboot left, a stunned unit comes back after its reboot time
+  with half its IP. Every unit has one reboot; the recovery component buys
+  more or makes them faster. [council]
+- A hit on a stunned unit **disables** it for the rest of the segment. So does
+  reaching 0 IP with no reboots left; that unit is never stunned, it goes
+  straight to disabled, and it pays the disable bonus (§9.2). [Ken]
+- Rebooting costs no energy in v0. A stunned unit keeps recharging. [council]
+
+**Blocking.** Active and stunned units block movement, vision and beams.
+(A unit still under deployment protection blocks movement only, §2.) Disabled
+units stay visible as inactive markers but block nothing and are ignored when
+weapons resolve. Otherwise a team could build permanent walls from cheap
+chassis. [council]
+
+**What the opponent sees.** An ordinary observation of a unit (§6) includes
+whether it is active, stunned or disabled, at no extra energy, action or time,
+like the lights on a laser-tag vest. Checking is cheaper than firing. A stale
+contact shows the state when last seen. Remaining IP, reboots and the reboot timer are not visible. [Ken]
+v6: an observation also shows whether an active unit is still under
+deployment protection. [Ken]
+
+**Stun grace.** [council, a trial] To keep the extra shot at a downed unit from
+being a reflex:
+
+- If a unit is stunned on tick S with reboot duration D, no hit can disable it
+  before tick `S + ceil(0.4 × D)`. This applies at impact time, including lobs
+  already in flight.
+- It becomes active at the start of tick `S + D` with
+  `max(1, ceil(full IP ÷ 2))` IP.
+- All hits on a unit that was active at the start of a tick's combat phase
+  resolve against its active life. Excess hits in that same tick cannot finish
+  it.
+
+An optimizer will learn the grace length and time its follow-up, so grace will
+not make reboots common by itself. What it buys is time for teammates to
+intervene and a cost to holding a firing position. Record the share of stuns
+that end in a reboot; if it is negligible, revisit.
+
+v9 [council]: A reboot consumes one remaining reboot and begins a new active
+life. The unit retains its identity, position, heading, stored energy, emitter
+cooldowns, current order and private controller state. It returns with the
+specified reboot IP and zero speed. It receives no deployment protection. Its
+controller runs and it may sense, move and fire on the reboot tick under the
+ordinary rules. A stunned or disabled unit's controller does not run.
+
+v9 [council]: A stunned unit's footprint continues to block beams throughout
+stun grace. An enemy beam meeting it uses the ordinary accuracy rule. A
+successful roll or a lob blast during grace produces no valid hit, IP change,
+credit or hit report and does not restart either timer. Once grace ends, any
+valid hit disables the still-stunned unit. All simultaneous valid finishing
+hits are retained for scoring and reporting.
+
+## 5. Weapons
+
+v0 has two. [council]
+
+### 5.1 Beam
+
+- Fired along a commanded direction. Instant, limited range, cooldown, energy
+  per shot.
+- The first obstacle or blocking unit (§4) the beam meets ends it. A teammate takes no tag
+  but the shot is spent: beams have no friendly fire [Ken], and teammates
+  block each other's shots [council]. Striking a teammate with a beam is a
+  scoring foul (§9.2). [Ken]
+- An enemy it meets gets one accuracy roll. [council] A miss ends the beam
+  in V0. [agreed, v9]
+- Hit probability falls with range and with the target's speed across the
+  beam (not toward or away from it), and rises with target radius. A target
+  in range always has some chance of being hit. Start with a simple bounded
+  formula; the curves belong in the reference configuration. [council]
+
+- v9 [council]: A beam meeting a blocking teammate ends there without an
+  accuracy roll. It records a beam foul even if the teammate is stunned. If
+  stun grace would prevent the corresponding friendly lob from producing a
+  valid hit, the foul's deduction is zero.
+
+### 5.2 Lob
+
+- Fires over obstacles and units at a point. The aim point is fixed at launch
+  and may be any legal point in range, including one the team has never seen.
+  No enemy contact is needed. A spotter improves the choice of aim point.
+  [Ken for blind fire being legal]
+- Each lob emitter has a minimum and maximum range, a fixed flight time, a
+  blast radius, a cooldown and an energy cost. Maximum range is well short of
+  the field diagonal and minimum range is meaningful, so artillery needs
+  protection and has to reposition. [council]
+- The lob lands even if its shooter is stunned or disabled meanwhile. The
+  blast tags every unit whose centre is inside the radius, whatever cover
+  stands between. [council]
+- **Lobs do friendly fire.** [Ken] §9.2 says what that costs.
+
+### 5.3 Firing gives you away
+
+A shot reveals the launch position and firing tick to units within a reveal
+radius, line of sight or not. It is not a continuing contact and says nothing
+about the shooter's state. The lob's radius is larger than the beam's.
+[agreed; Ken on the radii; council on the rest]
+
+Only a unit that is active and unprotected at the moment of launch receives a
+reveal. Its team has the observation on the next tick. Stunned, disabled and
+protected units receive nothing, so a field of downed scouts is not a
+detection network. A receiver stunned later in the same tick keeps what it
+received. [council]
+
+**Hit reports.** Every valid hit on a unit gives its team the shot's launch
+position and launch tick, whatever the reveal radius. This applies to beams
+and lobs, to hits that stun or disable, and to finishing hits on stunned
+units. Simultaneous hits give separate reports. Reports arrive at the next
+observation step and stay in the team picture, so the unit still has them
+when it reboots. They do not give the shooter's identity or where it is now.
+Protected units, disabled markers and hits stopped by stun grace produce no
+report. [Ken that a unit knows where the round that hit it came from; council
+on the detail]
+
+The v1+ counter-battery sensor still has a job: it finds artillery before
+impact, from misses, and from shots aimed at someone else.
+
+v9 [council]: Firing reveals and hit reports are separate event observations.
+They do not create, refresh, identify or otherwise modify ordinary unit
+contacts. A team may infer an association from information it already
+possesses. The simulator supplies no association. Ordinary observations of a
+previously identified unit continue to update its existing team-local contact
+under §6.1.
+
+## 6. Sensing and fog of war
+
+### 6.1 Sensors
+
+- A sensor has a range and an arc. An ordinary observation needs range, arc
+  and clear line of sight. [council]
+- Sensing is passive and free in v0. [council]
+- Each team has a **team picture** containing permanently discovered obstacle
+  blocks and gates, observed launch pads, and enemy contacts. Contacts and
+  pad observations can go stale; they are not removed. [council; v6 for
+  blocks, gates and pads]
+- v8 [agreed]: Observed launch pads include a team's own launch pads.
+  Knowledge of its own deployment schedule is separate from its observations
+  of the field.
+- v8 [agreed]: Each team uses label 0 for itself and assigns enemy labels
+  1, 2, and so on in order of first discovery. For enemies first discovered
+  on the same tick, order each by its least observed key `(x, y, kind)`,
+  comparing coordinates in that order and placing a unit centre before a
+  gate's minimum corner at equal coordinates. A team's label applies to all
+  its observed units and gates and remains fixed for the segment.
+- v9 [Ken]: An enemy unit keeps one contact identity in a team's picture
+  for the whole segment. Any unit of the team that observes it, at any
+  time, updates that same contact, whether or not contact was lost in
+  between. (Why, in the game's own terms: every unit's emissions are
+  distinctive. The first sighting records them, and every unit on the
+  team can match a later sighting against that record.)
+
+- v9 [council]: When newly observed units have identical centre coordinates,
+  distinguish them first by their observable state, chassis size and any
+  already established team label. Where otherwise indistinguishable
+  observations still require separate identities, use a reproducible,
+  observing-team-local tie-break independent of collection order. No
+  underlying engine identity is disclosed. The same applies to identical
+  first-discovery keys for enemy teams.
+
+### 6.2 What controllers and coaches may know
+
+[council]
+
+- An observation of a unit gives: a contact identity local to the observing
+  team, position, velocity (direction and speed) [Ken], chassis size, team,
+  state, and the tick observed. v6: Observing a static obstacle reveals the geometry of the discovered
+  piece (§2). Observing a closed launch pad reveals the temporary pad as
+  specified in the reference configuration.
+- v8 [agreed]: A team always knows its own roster, each unit's deployment
+  state and its last reported status. A waiting unit's pad and deployment
+  tick are known. An active unit, including a protected one, reports its
+  position, heading, velocity, current IP, energy and protection flag at the
+  observation step. A stunned unit reports only its condition and scheduled
+  return. A disabled unit reports its final change of state. Earlier reports
+  may be retained with their observation ticks. Hit reports remain subject to
+  §5.3.
+- v9 [council]: An active unit, including a protected one, also reports the
+  ready tick of each of its emitters, in emitter order. Its own controller,
+  its teammates and its coach receive this information at the observation
+  step. The reports of waiting, stunned and disabled units are unchanged.
+- v9 [council]: A unit's controller alone receives the result of each firing
+  request it issued, in request order. Each result says whether the request
+  fired or was refused and, if refused, why. Results become available at the
+  next observation step and are supplied once, on the controller's next call.
+  A stun does not discard pending results. These acknowledgements reveal no
+  contact, obstruction, impact, hit, miss, foul, accuracy draw or effect on
+  any unit.
+- A team never learns an enemy's component list. It can infer from size,
+  speed and what the unit fires.
+- Controllers and coaches get **no** live score, no global object
+  identifiers, no opposing roster lists and no random state. They get no hit
+  confirmation except by observation: a unit that can see an enemy sees its
+  state, so a coach that keeps eyes on the enemy can keep a fair picture of
+  its condition, at the cost of the units and compute spent watching. [Ken]
+- v9: The only exceptions to ordinary unit sensing are the starting survey
+  (§2), firing reveals and hit reports (§5.3), and arena broadcasts (§9.3).
+- The viewer may show everything. The controller interface is a separately
+  defined data structure.
+
+## 7. Comms
+
+- v0: team comms are perfect, instant and free. Anything an active unit senses
+  is in the team picture the same tick. [council; Ken that comms are standard]
+- A stunned unit reports only its own condition and scheduled return. A
+  disabled unit's last report is that it is disabled. Hit reports (§5.3) are
+  the one addition to both. [Ken]
+- There is no channel between teams. The simulator gives teams no shared
+  writable storage and no persistent opponent identity across contests.
+  [Ken for no channel; council for the rest]
+- v1+ candidates: comms range with relaying, jamming.
+
+## 8. The coach
+
+The coach is on the sideline and cannot be tagged. It sees only the team
+picture, never ground truth. A field captain is considered only after v0 has
+been played. [Ken]
+
+- Each unit runs a **controller** every tick: steer, aim, fire, dodge.
+- The coach runs every K ticks (first guess 20). It issues **orders**: per
+  unit, a mode (scout, hold, attack, escort, retreat), a waypoint and
+  optionally a target. A unit with no new order keeps its last one.
+  v6: [Ken's suggestion, council recommendation] Some modes have predefined
+  meanings. Teams may define additional modes within a fixed order-data
+  limit. Units supplied with league controller code accept only the orders
+  that code supports.
+- **Compute**: the rules set one controller compute allowance per team per
+  tick, shared among its active units, and a separate coach allowance. The
+  spec scout's controller uses a stated share. A 24-unit team does not get six
+  times the thinking of a 4-unit team. Compute accounting, and what happens
+  when an allowance is exceeded, are deterministic and do not depend on how
+  fast the host machine is. The numbers are owed by the controller design (§10.3). [council]
+- v6: **pre-league exception.** The pre-league build (§14.2) has no compute
+  metering, the spec scout included. Controllers and coaches are still
+  deterministic and isolated, and results from that build are labelled
+  unmetered. [Ken]
+
+## 9. Scoring and conduct
+
+### 9.1 The v0 game mode: skirmish
+
+v0 has one mode, a tag skirmish. Objective modes (capture an area, capture and
+return a flag, and so on) come in v1+. [Ken]
+
+Skirmish awards credit for tagging opponents and a bonus to the last team
+standing (§9.6). There are no points for individual surviving units or for
+merely reaching the tick limit. [council] Late arrival to tag units others
+have weakened is legal.
+
+### 9.2 Points
+
+Each hit scores for the team that made it, and stun and disable bonuses are
+shared among the teams that contributed, with more for a team that finishes
+alone. [Ken] The formula: [council]
+
+Every unit starts each segment with an **unawarded value R** equal to its
+price V. At the start of each active life, note R and the IP that life starts
+with.
+
+- **Hits**: each hit pays at once
+  `0.4 × (that life's starting R) × (IP it removed ÷ that life's starting IP)`,
+  and that amount comes off the unit's unawarded value. A unit that loses 3
+  of 10 IP and survives has still paid for those hits. Removing a whole life
+  therefore pays 40% of its starting R.
+- **Stun**: if the unit enters stun, a further 10% of that life's starting R
+  goes to the teams that removed IP in that life, in proportion. The remaining
+  half carries forward to the next life.
+- **Disable**: all remaining value is the disable bonus. Half goes to the team
+  or teams responsible for the disabling tick; the other half is shared in
+  proportion to IP removed over all the unit's lives in the segment.
+  - Finishing an active target: the finishing half is shared in proportion to
+    IP removed on that tick.
+  - Finishing a stunned target: shared equally among the distinct teams that
+    landed a valid hit. More shots from one team do not buy a larger share.
+- A unit that goes straight from active to disabled pays no stun bonus in
+  between; that value is in the disable bonus.
+- Simultaneous overkill is apportioned by weapon power before any credit is
+  worked out. Credit is fractional; nothing is rounded per hit.
+- Value still unawarded when the segment ends is lost.
+
+A disabled unit always pays out exactly V in total, however many times it
+rebooted. Example, V = 100: the first stun has paid 50; finishing it while
+down pays the other 50. If it reboots and later runs out of IP with no reboot
+left, that life pays 20 for hits and 30 for the disable.
+
+**Beam foul.** [Ken that friendly fire carries a scoring penalty and that the
+beam's is the heavier; the mechanism is council] A beam whose first blocking
+intersection is a teammate is a scoring foul. Work out the deduction a
+friendly lob of the same power would incur against that unit alone, in its
+state at the start of the combat phase, including any stun or disable shares.
+Dock the firing team 1.5 times that amount. Each foul is worked out
+separately. The beam removes no IP, changes no state, uses up none of the
+unit's unawarded value and gives no other team credit.
+
+The lob's penalty below is the lighter one on purpose, to leave room for
+indirect fire close to your own units. One tactic to watch: a cheap scout
+drawing pursuit into its own team's artillery, the scout's low value keeping
+the cost small.
+
+**Friendly fire.** Lob hits on your own units go through the same calculation. Any
+share your own team earns that way is **deducted** from your score. Other
+teams keep their shares. Scores may be negative. This is what makes
+indiscriminate fire legal but costly. It also makes deliberate credit denial
+costly: a team that lobs its own stunned unit to take the finishing share away
+from an opponent pays that share itself. It does not make denial impossible.
+In a round with three or more teams, a team can still change how two
+opponents stand relative to each other, at its own expense. [council]
+
+### 9.3 Arena broadcasts
+
+A team that takes a lead and then avoids contact for the rest of the segment
+is the failure this section exists to prevent. Controllers get no live score
+(§6.2), which helps. In addition: [agreed for the first trial; Ken's
+progressive broadcast is held for later testing]
+
+- The arena broadcasts rough positions to all teams on a public schedule that
+  does not depend on combat or scoring. For the first three quarters of a
+  segment it broadcasts every 600 ticks, starting at tick 600. For the final
+  quarter it broadcasts every 100 ticks, starting when that quarter starts.
+  With 6000-tick segments that is 7 early broadcasts and 15 late ones.
+- A broadcast says, for each team with active units, which cells of a fixed
+  4-by-4 grid they occupy. It gives no unit identities, counts, exact
+  positions, headings or equipment. Ordinary contacts are unchanged.
+- Teams with no hostile credit get no placement points from tying each other
+  (§1).
+
+The schedule is unconditional on purpose. A broadcast triggered by a lull in
+scoring was considered and rejected: two teams fighting each other would keep
+a third, hiding, team concealed; and a broadcast that stops when someone
+scores tells a team firing blind whether it hit.
+
+If this is not enough, the next things to try are: Ken's progressive
+broadcast, where the first broadcast names large areas (10% to 25% of the
+field) and each later one splits them finer; then a shrinking field or an
+objective. [Ken for the progressive form]
+
+### 9.4 Conduct
+
+- Opportunism is legal. Team B may see C attacking A and choose not to engage
+  C until A is out. [Ken]
+- **Collusion is cheating from the start.** No agreements between teams and no
+  signalling between teams by any means, including movement used as a code.
+  [Ken]
+- Ganging up on the leader is allowed in v0. The council watches for it and
+  for teaming-up becoming dominant. [Ken]
+- Entrants may train against copies of themselves, public opponents and
+  recorded policies. They may not jointly optimize separate entries for a
+  shared result, arrange mutual help, or implement an agreed signalling
+  protocol. [council]
+- Results are resolved mechanically. The council may separately investigate
+  suspected violations using replays and the provenance of entries.
+  Coordinated-looking movement is not by itself evidence. Two independently
+  trained teams can learn to leave each other alone. [council]
+- v0 enforces interface isolation (§7) and keeps replays. Detection tooling
+  waits. [council]
+
+### 9.5 Watching the game's health
+
+From the first build: [council]
+
+- **Reference opponents**, kept permanently and used to test every rule
+  change: a maximum-count swarm of the cheapest legal unit, a heavy beam team,
+  a scout-and-artillery team, a fast evasive team, a stationary ambush team, a
+  deliberate hider, and past champions. They need not be clever.
+- **Metrics**, reviewed alongside standings: first-contact time, time since
+  the last hostile tag, time remaining after the last score change, scoreless
+  segments, share of stuns that end in a reboot (overall, and by chassis and
+  by the weapon that caused the stun), friendly-fire losses and beam fouls, blind fire (lobs aimed where the team
+  had no contact: how many, and what they earned), credit
+  by weapon, roster composition, standard-unit spending, results by gate
+  assignment.
+
+- **Box score**, for every segment, round and match, in the baseball sense: a
+  compact record a person can read after watching, showing what worked and
+  where the surprises were, for both tactics and strategy. It is built from
+  the metrics above plus per-unit and per-team lines. Expect several rounds
+  of tuning what goes in it. [Ken]
+
+### 9.6 Segment end
+
+[council]
+
+- A team is in contention while it has an active unit, a stunned unit with a
+  reboot scheduled, or a unit waiting to deploy.
+- When at most one team is in contention, firing closes: no new shots.
+  Lobs already launched resolve under the ordinary rules. The segment ends
+  when the last of them lands or at the tick limit, whichever is first. A
+  surviving team cannot keep a decided segment running by launching more.
+- Otherwise the segment ends after the final tick. Lobs due to land after the
+  tick limit do not score.
+- **Last team standing.** [Ken that the final survivor earns a steep bonus;
+  formula council] When elimination leaves exactly one team in contention at
+  segment end, that team scores a bonus of `min(B, 2 × H)`, where B is the
+  team budget and H is the team's gross hostile credit in the segment (hit,
+  stun and disable credit, before friendly-fire deductions).
+  - A team that earned half a budget of hostile credit gets the full bonus. A
+    team that earns very little hostile credit receives a correspondingly
+    small bonus, even if it lands the last shot. A flat bonus
+    was rejected because it paid a team to wait while two others fought and
+    then finish the winner.
+  - Eligibility is decided after every impact due within the segment has
+    resolved. Elimination on the final tick counts. Lobs due after the tick
+    limit have no effect. If the last impacts eliminate every team, no bonus
+    is paid. If more than one team is still in contention, no bonus is paid.
+  - Record how often a sole survivor loses on points, and how much hostile
+    credit the survivor had earned before the first opposing team was
+    eliminated.
+
+## 10. Simulation contract
+
+### 10.1 A tick
+
+Each tick resolves in this order: [council]
+
+1. Deploy scheduled units, complete due reboots, update cooldowns, recharge
+   energy.
+2. v8 [agreed]: Build ordinary observations once, from the shared state
+   after every team's step 1. Deliver reports and firing reveals due this
+   tick and update each team's picture before any coach or controller runs.
+3. Run coaches that are due, then active unit controllers. Collect all
+   commands.
+4. Resolve movement and collisions for all units together. A unit that
+   leaves its deployment area loses protection here, before weapons resolve.
+5. Launch legal shots from the resulting positions. Resolve beams and all
+   lobs landing this tick against one shared snapshot.
+6. Add up hits, award credit, apply state changes.
+7. v8 [agreed]: Record this tick's events for delivery at the next
+   observation step as required by the rules, including hit reports, firing
+   reveals and reportable state changes. Test for segment end. Do not
+   perform another ordinary sensing pass.
+
+A unit entitled to shoot in step 5 gets its shot even if it is stunned in step
+6. A lob landing this tick can be dodged in step 4. No team acts first.
+
+### 10.2 Movement and collision
+
+[council]
+
+- Units have circular footprints. Movement uses swept collision tests against
+  the boundary, obstacles and blocking units.
+- v8 [agreed]: In V0, a contact stops movement only when continued relative
+  motion would cause overlap. Of the units involved, only those whose own
+  velocity points into the contact stop, as specified in the reference
+  configuration §5. Simultaneous contacts are resolved together using the
+  velocities before any stop is applied. There is no pushing, transfer of
+  motion or other collision effect, and no team-order priority.
+- The component table gives maximum speed, turn rate and movement energy as
+  functions of thrust, mass and the commanded motion.
+
+### 10.3 Randomness and replay
+
+- Randomness is part of the game. The best team is found over many rounds.
+  [Ken]
+- The same seed, rosters, controllers and build (git hash) play out
+  identically. A different build or rules version need not. Tests pin the
+  build, not just the seed. [Ken]
+- Each result records the build hash, rules version, component
+  configuration, field, gate assignment, competition seed, rosters, and
+  controller and coach versions. [council]
+- Each segment's seed is derived from the competition seed, the field
+  identifier and the gate assignment. It does not depend on the order in
+  which segments are simulated, so 120 segments can be spread across workers
+  and any one replayed alone. [council]
+- Each random outcome is derived from the segment seed and a stable event
+  identity (tick, firing unit, emitter), not drawn from one shared stream, so
+  one team's extra shot cannot shift another's rolls. [council]
+- Outcomes do not depend on collection iteration order, wall-clock time,
+  thread scheduling or rendering. Replay tests compare final state and score.
+  Identical floating-point results across machine architectures are not a v0
+  requirement. [council]
+- Runs headless, far faster than real time. The krobots window is a viewer on
+  the same simulation. [council]
+- The rules define what a controller and a coach can observe and command, and
+  their compute allowances. How controllers are represented and optimized is
+  a separate design. [council]
+
+### 10.4 Reference configuration
+
+The ruleset has a required companion: one versioned, complete, runnable
+configuration. Once this ruleset is accepted, it is the council's next
+document. Accepting the ruleset settles the mechanics; accepting the reference
+configuration supplies the first playable instance of them. Its compute
+figures may refer to the controller design. It contains: [council]
+
+- field dimensions, gate and obstacle geometry, and the field validity checks
+- team budget, prices, slots, chassis radii, base mass and IP
+- component stacking rules: the effect of fitting several drives, sensors,
+  emitters or power components
+- movement equations, energy rates and starting resources
+- weapon, sensor, reveal, deployment and broadcast parameters
+- the full XS scout specification and the standard beam unit
+- controller action limits and compute allowances
+- two example legal rosters and one example field
+
+## 11. Deferred to v1+
+
+Objective game modes. The bench (see below). Roster changes between rounds.
+Field captain.
+Counter-battery sensor. Mines and traps. A standard lob unit. Comms range,
+relays, jamming. Active sensing and stealth. Terrain types and elevation.
+Destructible obstacles. Repairing at the gate. Mid-round budget. Pushing and
+collision effects. Prices that move between seasons. Collusion detection
+tooling. Testing each rule change by replaying old champions under both
+configurations and then optimizing fresh entries under the new one.
+
+### 11.1 Notes for the bench, when it comes
+
+[Ken]
+
+- After the initial deployment protection lapses, a coach has a small number
+  of **safe deploys** (first guess two). Each re-establishes the protected
+  gate area for a short time so reserves can come out.
+- A safe deploy could include **smoke**: enemy units cannot see into the
+  protected area while it lasts, but can still move through it.
+- **Must field a unit**: a team with nothing active on the field has N ticks
+  (first guess 100) to deploy a unit from its reserve, or it is out of
+  contention. The deadline does not run out while the team has a reboot
+  pending.
+- **Ringing a gate**: reserved deployment positions cannot be occupied or
+  obstructed by opponents, and safe-deploy protection covers newly deployed
+  reserves only. Surrounding a gate outside the reserved positions is legal:
+  those units are tied up and exposed to artillery. The league tests whether
+  containment becomes effectively permanent before adding an escape. [council]
+
+### 11.2 Other ideas held for later
+
+[Ken]
+
+- **Known fields**: fields whose obstacles the coaches know in advance, and a
+  season that mixes known and unknown fields.
+- **Scouting reports**: a manager agent sees the season's results so far and
+  adjusts its team between matches.
+- **Team repositories**: each team's builder works in its own repository, and
+  the league delivers results into it. That could be just the coach's log and
+  the box score, or full replays (game film). How much practice and data a
+  team gets is decided when teams are first handed to builders.
+- v6: **Starting formations**: give a team a set amount of space at its gate
+  and let it arrange its own pads. Watch in V0 how long teams take to form
+  up and whether formations help.
+- v6: **Dug-in mortars**: a mortar that cannot fire on the move. It takes
+  time to set up, during which it is vulnerable; once dug in it is a harder
+  target, and on the move a softer one. Scouts are its forward observers.
+  To be tested, and dropped if it adds nothing.
+- v6: **Beam carry-through.** [Ken's question] A missed beam might have
+  another chance against something behind or beside its first target.
+  [agreed, v9] Retain the existing first-contact rule for V0 and consider
+  this experiment after observing play.
+
+## 12. Questions
+
+### Settled
+
+| Q | Answer | By |
+| --- | --- | --- |
+| Q1 roster changes | Single roster in v0. | Ken |
+| Q2 symmetric fields | No. League plays all gate assignments. | Ken |
+| Q3 the bench | Deferred. Neither Claude nor Astra objects. | Ken |
+| Q4 free-form or classes | Free-form, plus standard units capped at 30%. | Ken |
+| Q5 state visible | Yes, free with any observation. | Ken |
+| Q6 friendly fire | Lobs tag teammates. Beams incur a scoring foul only. | Ken |
+| Q7 coach | Sideline in v0. | Ken |
+| Q8 credit split | Fixed-value allocation, §9.2. | council |
+| Q9 ganging up | Allowed; watch it. Collusion is cheating. | Ken |
+| Q10 name | krobots. | Ken |
+| Q11 five-team schedule | All 120 officially; 20-assignment schedule for training. | council |
+| Q12 standard units | Scout fixed code; others team code; all count to the cap. | council |
+| Q13 stun grace | Trial it, §4. | council |
+| Q14 hiding | No points for surviving units or reaching the tick limit; scheduled arena broadcasts, §9.3. | Ken agreed the trial |
+| Q15 collusion enforcement | Isolation and replays in v0, §9.4. | council |
+| Q16 reference configuration | The council's next document, §10.4. | council |
+
+| Q17 beam foul | 1.5 × what a friendly lob of the same power would cost, §9.2. | council |
+| Q18 last team standing | `min(B, 2 × H)`, decided after the last impact, §9.6. | council |
+| Q19 hit reports | Beams and lobs both, §5.3. | council |
+| Q20 ringing a gate | Legal outside reserved positions; a bench matter, §11.1. | council |
+
+### Open
+
+None. v6: The reference configuration checks that no hostile weapon can
+affect a unit in an opposing gate area before deployment is complete. The
+ten-tick interval failed this check on Crossroads. The accepted interval is
+two ticks, and every field must pass the earliest-impact check.
+
+## 13. Numbers to tune
+
+These are placeholders until the reference configuration (§10.4) replaces
+them.
+
+| Thing | First guess |
+| --- | --- |
+| Teams per round | 2 to 5 |
+| Max units per team | 24 |
+| Segment length | 6000 ticks |
+| Coach period | every 20 ticks |
+| Reboot | 150 ticks, returns at half IP |
+| Stun grace | first 40% of the reboot time |
+| Standard-unit cap | 30% of budget |
+| Standard beam unit discount | 5% |
+| Hit / stun share of a life's value | 40% / 10% |
+| Arena broadcast | 4-by-4 grid; every 600 ticks, then every 100 in the final quarter |
+| Deployment interval | 2 ticks per unit (v6) |
+| Beam foul | 1.5 × the equivalent friendly-lob deduction |
+| Last-team-standing bonus | `min(B, 2 × H)` |
+| Safe deploys (v1+) | 2 per segment |
+| Must-field deadline (v1+) | 100 ticks |
+| Reveal radius | lob larger than beam |
+
+## 14. Documents and the first build
+
+### 14.1 The Team Ruleset
+
+[Ken]
+
+This document is the council's. It holds the rules, the reasons for them, the
+exploits the council is worried about and ideas for rules not yet in force.
+The last two must not go to the agents that build teams: describing a
+suspected weakness, or a rule we expect to need, invites builders to exploit
+it before it is closed.
+
+Teams receive a **Team Ruleset**: a sanitized copy holding the rules in force
+and the reference configuration, with no rationale, watch-list or future
+rules. It is produced from this document when teams are first handed to
+builders. To keep that practical, rationale and concerns in this document stay
+in sentences and blocks of their own, apart from the rule text. [council]
+
+When the first Team Ruleset is prepared, the sections and blocks meant for
+builders are identified explicitly and the Team Ruleset is produced from those
+and the matching reference configuration. Both carry the same rules version.
+The test: every legal action, observation and scoring consequence can be
+understood from the Team Ruleset alone. In the pre-league build, one
+team-writing session is given only the candidate Team Ruleset and reference
+configuration, and every question that needs the council document is
+recorded. [council]
+
+### 14.2 V0 is pre-league
+
+[Ken]
+
+- No teams are handed to outside builders in V0.
+- Claude and Astra each write teams, separately and together, that should be
+  interesting or instructive: a minimal swarm, a very heavy team, a balanced
+  team, and so on. These overlap with the reference opponents of §9.5.
+- When the whole field does not fit in the view, the viewer shows an inset
+  map of the whole field with a heatmap of each team's units. That is for
+  spectators; controllers never get it.
+- V0 is also where the viewer and the box score get their first serious
+  attention, and the first test of whether the reference material is good
+  enough for another agent to field a team from it.

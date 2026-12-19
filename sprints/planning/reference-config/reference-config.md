@@ -1,6 +1,14 @@
-# krobots reference configuration — ref-8
+# krobots reference configuration — ref-9
 
-Status: ref-8 is ref-7 after Ken reviewed every rule change sprint 001 made
+Status: ref-9 is ref-8 plus the text Astra and Claude agreed before sprint
+003 (broadcast schedule and grid in §2, the firing-closed refusal and the
+reveal-radius tolerance in §4.9, scoring and pricing in §7, instrumentation
+in §9.6). Each addition is marked "ref-9 [council]"; Ken has not ruled on
+them, and no number changes
+([reviews/sprint-003-pre-astra.md](reviews/sprint-003-pre-astra.md)). ref-8
+is frozen as `drafts/reference-config-v8.md`. The ruleset side is draft v10.
+
+ref-8 was ref-7 after Ken reviewed every rule change sprint 001 made
 ([../ruleset/notes/ken-on-sprint-001-rulings.md](../ruleset/notes/ken-on-sprint-001-rulings.md),
 verbatim). He accepted all of them, so the passages that were marked
 [council] from ref-5, ref-6 and ref-7 are now [agreed], along with C7 and C8
@@ -53,8 +61,8 @@ Earlier drafts are in [drafts/](drafts/).
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-9.
-Configuration version: ref-8.
+how the game works; this says how big everything is. Rules version: draft-10.
+Configuration version: ref-9.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -98,6 +106,24 @@ from a wrong idea.
 | Last-team-standing bonus | `min(1000, 2 × H)` |
 | Arena broadcast | 4 × 4 grid; ticks 600, 1200 … 4200; then every 100 from tick 4500 |
 | Starting survey radius | 200 m (§2.2) ref-8 |
+
+ref-9 [council]: For a segment of `N` ticks, let `Q = ceil(3N/4)`. Broadcast
+at positive multiples of 600 strictly before `Q`, then at `Q + 100k` for
+integers `k ≥ 0`, while the tick is less than `N`. A segment that ends early
+has no later broadcasts.
+
+ref-9 [council]: The broadcast grid divides field width `W` and height `H`
+into four equal columns and four equal rows. Number both from zero, increasing
+rightward and downward. A centre `(x,y)` occupies
+
+`column = min(3, floor(4x/W))`
+
+`row = min(3, floor(4y/H))`.
+
+An internal grid line belongs to the cell on its right or below it. The outer
+right and bottom edges belong to the last column and row. Use the centre
+alone, without footprint, rounding or geometric tolerance. Report cells in
+row-major order.
 
 ### 2.1 Deployment
 
@@ -462,15 +488,23 @@ tick. An accepted shot on tick `t` sets that emitter's ready tick to
 ready tick. A refusal leaves the ready tick unchanged. Readiness alone does
 not establish that a request is legal or affordable.
 
-ref-8 [council]: A firing request returns `Fired` or one refusal reason.
-Where several reasons apply, use the first applicable reason in this order:
-nonexistent emitter, duplicate request, wrong aim kind, non-finite aim,
-protected unit, emitter not ready, lob aim outside the field, lob aim
-outside the emitter's permitted distance, insufficient energy. The first
-four reasons each record one controller fault. Naming an existing emitter
-reserves its request for that tick before the remaining checks, even when
-the request is refused. A request result describes acceptance for launch
-only.
+ref-8 [council]: A firing request returns `Fired` or one refusal reason. Where
+several reasons apply, use the first applicable reason in this order:
+nonexistent emitter, duplicate request, wrong aim kind, non-finite aim, firing
+closed, protected unit, emitter not ready, lob aim outside the field, lob aim
+outside the emitter's permitted distance, insufficient energy. The first four
+reasons each record one controller fault. Naming an existing emitter reserves
+its request for that tick before the remaining checks, even when the request
+is refused. A request result describes acceptance for launch only.
+
+ref-9 [council] (and "firing closed" added to the list above): Once firing has
+closed under ruleset §9.6, every otherwise well-formed firing request is
+refused with `FiringClosed`, before the protection, readiness, aim-legality
+and energy checks. This refusal incurs no controller fault, spends no energy
+and leaves readiness unchanged. Lobs already in flight are unaffected.
+
+ref-9 [council]: A centre distance within `1e-9 m` of the firing reveal radius
+is treated as equal to that radius.
 
 ## 5. Movement and energy
 
@@ -589,6 +623,10 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
 A custom unit's price is the sum of its parts, a whole number. The Trooper's
 catalogue price is fixed at **137 cr** (95% of 144 is 136.8, rounded to the
 nearest credit). A future discounted design rounds the same way, halves up.
+
+ref-9 [council]: Whole-credit pricing and purchase-price rounding apply to
+roster construction and budgets. Segment and round scores are fractional under
+ruleset §9.2.
 
 ## 8. Standard units
 
@@ -860,6 +898,28 @@ What to try first if a reference opponent dominates across fields:
 | Every team buys ten scouts | scout price 40, then 50 |
 | R2 does worse than no recovery part | a fixed 60-tick grace for both reboot lengths |
 
+ref-9 [council]: For beam statistics, distinguish obstacle or closed-pad
+termination, field-edge termination, an unresolved footprint tie, friendly
+interception, enemy accuracy miss, successful but grace-invalid contact, valid
+hit and expiry at maximum range. Report blocked beams as obstacle or
+closed-pad terminations, friendly interceptions and unresolved footprint ties,
+retaining the separate counts.
+
+ref-9 [council]: For every accepted lob, record whether the team's ordinary
+picture on the launch tick contained a current observation of a non-disabled
+enemy whose observed centre was within one blast radius of the accepted aim
+point. Use the step-2 observation and the aim point before scatter. Also
+record whether any such enemy contact was present only as a stale observation.
+
+For the initial blind-fire statistic, classify a lob with no such current
+observation as **no current contact at aim**. Report its launches, valid
+hostile hits, hostile credit and friendly deductions. This is a spatial
+measure and does not establish the controller's reason for firing.
+
+Keep this measure separate from the optional targeting annotation. An
+unannotated shot has unknown declared targeting basis. It must not be assumed
+to have been chosen without a contact.
+
 ## 10. What the numbers are meant to do
 
 If play shows one of these is false, the number is wrong. If it is true and
@@ -955,6 +1015,18 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-8 (before sprint 003)
+
+Agreed by Claude and Astra before sprint 003 was built, not yet ruled on by
+Ken ([reviews/sprint-003-pre-astra.md](reviews/sprint-003-pre-astra.md)).
+
+| Where | What |
+| --- | --- |
+| §2 | Broadcast schedule stated for any segment length; how a unit's centre maps to a broadcast cell. |
+| §4.9 | `FiringClosed` refusal and its place in the order of reasons; reveal-radius tolerance. |
+| §7 | Scores are fractional; whole-credit rounding is for rosters only. |
+| §9.6 | What beam and lob statistics distinguish; the spatial "no current contact at aim" measure. |
 
 ### From ref-7 (Ken's review, 2026-12-19)
 

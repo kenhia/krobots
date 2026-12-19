@@ -31,6 +31,11 @@ The fuller version of this plan, with what each step has to prove, is
   [record](../002-combat-life-cycle-beams-lobs.md)). The ref-8 catch-up,
   the unit life cycle, firing requests with private results and ready
   ticks, beams and lobs, reviewed over four rounds by Claude and Astra.
+- **Rules for sprint 003: written** (ruleset draft v10, reference
+  configuration ref-9). Astra read the reveal, scoring, broadcast and
+  segment-end rules for gaps before the build and supplied the text
+  ([review](reference-config/reviews/sprint-003-pre-astra.md)). All of it is
+  marked [council]; Ken's review of it is korg work item 5566.
 - **Sprint 003, combat scoring and segment end: next** (korg proposal
   5555).
 

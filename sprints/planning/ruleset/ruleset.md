@@ -1,6 +1,18 @@
-# krobots ruleset — draft v9
+# krobots ruleset — draft v10
 
-Status: draft v9, 2026-12-19. This is v8 after Ken reviewed every rule change
+Status: draft v10, 2026-12-19. This is v9 plus the text Astra and Claude
+agreed before sprint 003 so that the build of firing reveals, hit reports,
+scoring, arena broadcasts and segment end would not have to guess. Each
+addition is marked "v10 [council]"; Ken has not ruled on any of them. The
+text is Astra's
+([../reference-config/reviews/sprint-003-pre-astra.md](../reference-config/reviews/sprint-003-pre-astra.md),
+S1 to S21), which also says which are new decisions and which only make an
+existing rule exact. The first three bullets of §9.6, already [council], are
+replaced. No [Ken] or [agreed] sentence is changed. v9 is frozen as
+`drafts/ruleset-v9.md`. The simulator implements v9 as described below; the
+v10 text is built in sprint 003.
+
+Draft v9, 2026-12-19. This is v8 after Ken reviewed every rule change
 sprint 001 made ([notes/ken-on-sprint-001-rulings.md](notes/ken-on-sprint-001-rulings.md),
 verbatim). He accepted all of them, so the passages marked "v7" and "v8" are
 now [agreed]. He amended one (§2: the field boundary is known "if the match
@@ -371,6 +383,46 @@ possesses. The simulator supplies no association. Ordinary observations of a
 previously identified unit continue to update its existing team-local contact
 under §6.1.
 
+v10 [council]: Every accepted shot generates one firing reveal for each
+opposing team with at least one eligible receiver. A receiver is an active,
+unprotected unit whose centre is within the emitter's reveal radius of the
+firing unit's centre. Use both centres and both units' states after movement
+in step 5, before any combat state changes. Range is inclusive. Sensor range,
+sensor arc, obstacles, launch pads and intervening units have no effect.
+
+A team receives at most one reveal per shot, however many of its units receive
+it. Separate shots give separate reveals, including shots from different
+emitters on the same unit. The firing team receives no reveal of its own shot.
+
+A miss, a blocked beam, a beam foul and a lob that eventually lands off the
+field all give the ordinary firing reveal. A refused request gives none. A lob
+gives its reveal at launch only.
+
+v10 [council]: A firing reveal contains exactly the firing tick and the firing
+unit's centre at launch. It contains no team, unit or contact identity, weapon
+or emitter identification, heading, aim point, impact position, result,
+receiver identity or receiver count. Its delivery does not discover an enemy
+team or allocate a team label.
+
+v10 [council]: Each valid weapon hit generates one hit report for the team of
+the unit hit. The report contains exactly that unit's friendly roster
+position, the impact tick, the shot's launch tick and the firing unit's centre
+at launch. It contains no firing-team or firing-unit identity, weapon or
+emitter identification, power, IP removed, impact position, scoring
+information or other result.
+
+This includes friendly lob hits, including self-hits. A single lob hitting
+several units generates one report per unit hit. Separate simultaneous hits on
+the same unit generate separate reports, even when their report contents are
+identical.
+
+The firing team receives no report by virtue of having fired. A team whose own
+lob hits one of its units receives that unit's ordinary hit report. A beam
+foul, a miss, a refused request or an invalid hit generates no hit report.
+
+A firing reveal and a hit report are independent observations. Receiving
+either does not suppress, replace or link the other.
+
 ## 6. Sensing and fog of war
 
 ### 6.1 Sensors
@@ -405,6 +457,30 @@ under §6.1.
   observing-team-local tie-break independent of collection order. No
   underlying engine identity is disclosed. The same applies to identical
   first-discovery keys for enemy teams.
+
+v10 [council]: A broadcast uses the receiving team's ordinary team labels. On
+a broadcast tick complete ordinary team discovery and label assignment first.
+For any remaining unlabelled teams represented in the broadcast, assign new
+labels in lexicographic order of their complete ordered lists of occupied
+cells. If these lists are identical, use the existing reproducible
+observing-team-local tie-break for indistinguishable teams. Use no undisclosed
+position, unit count or roster information to distinguish the lists.
+
+A team first identified by broadcast retains that label when one of its units
+or gates is subsequently observed. A broadcast allocates no unit contact
+identity and changes no existing contact's last observation. Publish broadcast
+entries in increasing local-label order.
+
+v10 [council]: The team picture also contains separate histories of firing
+reveals and hit reports (§5.3). Events from tick `t` become available together
+in step 2 of tick `t + 1`, before any coach or controller runs, and remain in
+the picture for the rest of the segment. Delivery does not depend on whether a
+receiving unit is still active or whether any controller runs that tick.
+
+Order each history by delivery tick, then by its disclosed contents: launch
+tick, launch x, launch y, and, for hit reports, friendly roster position.
+Preserve the multiplicity of identical records. No event identifier, hidden
+tie-break, engine ordering or association between histories is supplied.
 
 ### 6.2 What controllers and coaches may know
 
@@ -445,6 +521,12 @@ under §6.1.
   (§2), firing reveals and hit reports (§5.3), and arena broadcasts (§9.3).
 - The viewer may show everything. The controller interface is a separately
   defined data structure.
+
+v10 [council]: Every running controller and the coach may read the same team
+picture, including its combat observation histories and arena broadcasts. A
+protected unit cannot originate a sensing observation or receive a firing
+reveal directly, but its controller may read observations shared by its team.
+Private firing-request results remain private.
 
 ## 7. Comms
 
@@ -554,6 +636,79 @@ from an opponent pays that share itself. It does not make denial impossible.
 In a round with three or more teams, a team can still change how two
 opponents stand relative to each other, at its own expense. [council]
 
+v10 [council]: At the start of an active life record its starting unawarded
+value `R₀` and starting IP `I₀`. Let `I` be its IP at the start of this tick's
+combat phase and `P` the sum of the powers of all valid hits on it this tick.
+For each such hit of power `p`, its effective IP removal is
+
+`q = p × min(I, P) / P`.
+
+Apply this formula only when there are valid hits on an active target. Record
+each `q` both for the current active life and cumulatively for the whole
+segment. Include effective IP removed by friendly lob hits. Contributions
+belong to the firing team, even if the firing unit subsequently becomes
+stunned or disabled.
+
+Each hit earns `0.4 × R₀ × q / I₀`. Subtract the unsigned amounts awarded from
+the target's unawarded value. If the target enters stun, distribute `0.1 × R₀`
+in proportion to effective IP removed throughout that active life, including
+this tick. The remaining unawarded value is then `0.5 × R₀`.
+
+Reboot begins a new life with the remaining unawarded value and the actual
+reboot IP. Clear the current-life contributions and retain the cumulative
+contributions.
+
+v10 [council]: On disable, first award any hit credit due for the disabling
+tick. Let `D` be all unawarded value then remaining. Distribute `D/2` as
+finishing credit and `D/2` as cumulative contribution credit, then set the
+unit's unawarded value to zero.
+
+For disable from active, the finishing weights are that tick's effective IP
+removals. For disable from stun, each distinct team with at least one valid
+finishing hit receives an equal finishing share. Finishing hits on a stunned
+unit remove no IP and add nothing to either IP contribution history.
+
+The cumulative half uses effective IP removed in all lives, including the
+disabling tick when disabling from active. Use the amounts of IP removed,
+without weighting them by their lives' values.
+
+Calculate every share before applying its sign. A share belonging to the
+target's own team is a deduction, including shares arising later from its
+earlier friendly lob hits. All other shares are hostile credit. The unsigned
+shares paid by a disabled unit total its purchase price.
+
+v10 [council] (beam foul): For each beam foul independently, take a copy of
+the teammate's state and scoring histories immediately before this tick's
+combat resolution. Resolve one hypothetical friendly lob hit of the beam's
+power against that copy, excluding every other hit and foul of this tick. No
+accuracy roll, scatter, range test or blast against other units is made.
+
+The hypothetical cost is the sum of the shares that would be newly deducted
+from the firing team in that calculation, including any shares arising from
+its earlier contributions. Do not include awards or deductions from earlier
+ticks. Deduct 1.5 times that cost. Discard the hypothetical state, histories
+and awards.
+
+The foul is recorded even when its cost is zero. It cannot generate a hit
+report, hostile credit, IP contribution or change to the real target.
+
+v10 [council]: Scoring uses exact fractional quantities. Do not round
+effective IP removals, contributions, awards, deductions, bonuses or raw
+totals. Compare scores and test for zero hostile credit using their exact
+values. A displayed score may be rounded for presentation only. Equivalent
+fractions represent the same score.
+
+v10 [council]: For each team retain gross hostile credit `H`, friendly-lob
+deductions `F`, beam-foul deductions `Q`, and last-team-standing bonus `L`.
+Deductions are recorded as non-negative amounts. The team's raw segment score
+is
+
+`H − F − Q + L`.
+
+`H` contains hostile hit, stun and disable shares only. It includes shares
+earned after the firing unit or its team has been eliminated. `L` does not
+increase `H`. No score is floored at zero.
+
 ### 9.3 Arena broadcasts
 
 A team that takes a lead and then avoids contact for the rest of the segment
@@ -581,6 +736,27 @@ If this is not enough, the next things to try are: Ken's progressive
 broadcast, where the first broadcast names large areas (10% to 25% of the
 field) and each later one splits them finer; then a shrinking field or an
 objective. [Ken for the progressive form]
+
+v10 [council]: A scheduled broadcast is constructed and delivered in step 2 of
+its stated tick, using the same post-step-1 state as ordinary observations,
+before movement and before any coach or controller runs. It is delivered to
+every participating team's picture, including its own occupancy and including
+teams with no active units.
+
+For each team having at least one active unit, list the distinct grid cells
+containing the centres of its active units, protected units included. A cell
+occupied by several units of one team appears once for that team. Omit teams
+with no active units. Waiting, stunned and disabled units contribute no cells.
+
+A broadcast contains only its tick, the receiving team's local labels for the
+teams represented, and their occupied cells. Retain the broadcast history in
+the team picture for the segment. It gives no ordinary unit contact or gate
+observation. The absence of a team from a broadcast is not an elimination
+announcement.
+
+Broadcasts continue on schedule while firing is closed and the segment is
+still running. A scheduled broadcast with no occupied cells is still a
+broadcast.
 
 ### 9.4 Conduct
 
@@ -624,18 +800,89 @@ From the first build: [council]
   the metrics above plus per-unit and per-team lines. Expect several rounds
   of tuning what goes in it. [Ken]
 
+v10 [council]: Record ticks using the segment's zero-based tick numbers. An
+event that never occurred has an absent tick. If the last tick played is `T`,
+the number of ticks remaining after an event on tick `t` is `T − t`.
+
+First contact is the first ordinary observation of an enemy unit. Record it by
+observing unit, by observing team and for the segment. Firing reveals, hit
+reports, gates, pads and broadcasts are separate kinds of information and do
+not count as first contact.
+
+A hostile tag is a valid weapon hit on another team's unit, including a valid
+finishing hit. Record first and last hostile-tag ticks, both inflicted and
+received. Ignore grace-invalid hits, friendly hits and beam fouls for this
+measure.
+
+Record the last tick on which any team's net score changed through combat,
+after combining that tick's awards and deductions. Record the end-of-segment
+bonus separately. For the inactivity measure, exclude that bonus.
+
+A scoreless segment is one in which no team earned hostile credit. Record
+separately whether every final raw score was zero. A segment containing only
+friendly-fire deductions can be scoreless under the first measure.
+
+v10 [council]: Retain each scoring contribution's originating shot, firing
+unit, team, emitter and weapon type in the engine record. Attribute hit credit
+to the hit that earned it. Attribute stun credit and the cumulative disable
+half to the contributing hits in proportion to their effective IP removals.
+Attribute the active finishing half to the disabling tick's hits in proportion
+to effective IP removed.
+
+For a stunned finish, first divide the finishing half among distinct finishing
+teams under §9.2. For statistics only, divide each team's share equally among
+its valid finishing hits. This subdivision has no effect on team scores.
+
+Attribute friendly-lob deductions to the shots responsible for the underlying
+shares and beam-foul deductions to the offending beam. Keep the
+last-team-standing bonus as a team-only amount.
+
+Count firing requests, refusals by reason, accepted shots, blocked beams,
+accuracy misses, beam fouls, grace-invalid hits, valid hits, effective IP
+removed, hostile credit and deductions separately. Count shots by launch and
+hits by target. One lob may earn several hits.
+
+v10 [council]: Record each stun once, with its starting tick, target chassis,
+fitted recovery group, and the weapon types of the valid hits on the stunning
+tick. Classify its cause as beam only, lob only or mixed. Record friendly
+involvement separately.
+
+A stun ends by reboot, disable while stunned, or segment end while still
+stunned. Record all three counts and elapsed times. Report both reboots
+divided by all stuns and reboots divided by stuns whose outcome was resolved
+before segment end. An empty denominator gives no rate.
+
+Record each team's first elimination tick. For a sole survivor, record its
+gross hostile credit through the tick immediately preceding the first opposing
+elimination, and record the credit earned on that elimination tick separately.
+An elimination on tick zero has zero preceding credit. A sole survivor loses
+on points if any other team has a strictly greater final raw score. Record
+ties separately.
+
 ### 9.6 Segment end
 
 [council]
 
-- A team is in contention while it has an active unit, a stunned unit with a
-  reboot scheduled, or a unit waiting to deploy.
-- When at most one team is in contention, firing closes: no new shots.
-  Lobs already launched resolve under the ordinary rules. The segment ends
-  when the last of them lands or at the tick limit, whichever is first. A
-  surviving team cannot keep a decided segment running by launching more.
-- Otherwise the segment ends after the final tick. Lobs due to land after the
-  tick limit do not score.
+v10 [council], replacing the three bullets that stood here:
+
+- A team is in contention if it has at least one active unit, including a
+  protected unit, a stunned unit with a scheduled reboot, or a unit waiting to
+  deploy. A scheduled reboot counts even if its return tick is beyond the
+  segment limit. An unarmed unit counts. A disabled unit, a coach and a lob in
+  flight do not count.
+- Firing starts open. In step 7, after every combat state change and award for
+  this tick, determine all teams' contention together. If at most one team
+  remains in contention, close firing permanently. This does not cancel any
+  shot accepted this tick.
+- While firing is closed, subsequent ticks continue under the ordinary rules
+  for deployment, reboot, observations, controller execution, movement,
+  energy, broadcasts, impacts and scoring. No new shot may be launched. Lobs
+  in flight still resolve even when their firing teams have been eliminated.
+- End the segment after completing the current tick if the tick limit has been
+  reached, or if firing is closed and no lobs remain in flight. Otherwise play
+  the next tick. This applies also when no team remains in contention.
+- At the tick limit, lobs still in flight remain recorded as unresolved. They
+  produce no subsequent impact, award or report. No additional tick is played.
 - **Last team standing.** [Ken that the final survivor earns a steep bonus;
   formula council] When elimination leaves exactly one team in contention at
   segment end, that team scores a bonus of `min(B, 2 × H)`, where B is the
@@ -653,6 +900,20 @@ From the first build: [council]
   - Record how often a sole survivor loses on points, and how much hostile
     credit the survivor had earned before the first opposing team was
     eliminated.
+
+v10 [council]: At segment end, after all awards and state changes for the
+final tick, count the teams still in contention. If exactly one remains, award
+it `min(B, 2 × H)` once, using its final gross hostile credit and the
+configured team budget. Otherwise award no bonus.
+
+A team represented solely by a stunned unit awaiting reboot qualifies. The
+segment does not wait for that reboot solely to establish eligibility. The
+bonus does not require an active armed unit, positive net score or early
+termination.
+
+Record the firing-closure tick, if any, the final tick played, the final
+contenders and the bonus recipient and amount. A sole survivor with zero
+hostile credit receives a zero bonus.
 
 ## 10. Simulation contract
 
@@ -679,6 +940,11 @@ Each tick resolves in this order: [council]
 
 A unit entitled to shoot in step 5 gets its shot even if it is stunned in step
 6. A lob landing this tick can be dodged in step 4. No team acts first.
+
+v10 [council] (step 7): A reportable state change is one the receiving team is
+entitled to know under §6. An enemy's change of state is not automatically
+reported. Events on the final tick are recorded for the result and replay.
+They do not cause an additional observation step or controller call.
 
 ### 10.2 Movement and collision
 
@@ -721,6 +987,40 @@ A unit entitled to shoot in step 5 gets its shot even if it is stunned in step
 - The rules define what a controller and a coach can observe and command, and
   their compute allowances. How controllers are represented and optimized is
   a separate design. [council]
+
+v10 [council]: A completed competitive segment records its actual duration,
+termination reason, firing-closure tick if applicable, final contenders, bonus
+recipient if any, and each team's gross hostile credit by category,
+friendly-lob deductions, beam-foul deductions, last-team-standing bonus and
+raw score. Record the team and unit statistics required by §9.5 and the
+available reference-configuration instrumentation.
+
+Record roster composition, ordered designs and actual purchase prices,
+standard-unit expenditure, unused budget, gate assignment, controller and
+coach versions, and the rules, configuration, build and seeds needed to
+reproduce the result. Preserve the unmetered label required by §8.
+
+The complete result and its scoring records are available to the runner,
+viewer and replay tools. They are never part of a live controller or coach
+observation.
+
+v10 [council]: Construct observation records using only their permitted
+fields. Canonicalize their order using those fields before publication.
+Preserve equal records as separate occurrences where required. No ordering,
+identifier, debug representation or retained association may disclose hidden
+engine information.
+
+Resolve every target's combat contributions from its pre-resolution state.
+Determine team eliminations, firing closure, bonuses and tick-level statistics
+only after all targets' results have been combined. No calculation may depend
+on the first unit, contributor, team or observer encountered.
+
+Replay comparison covers the complete score and result tallies as well as
+simulation state. Include pending and delivered observations, broadcast
+histories and label assignments, scoring histories, effective IP
+contributions, deductions and awards, firing closure, termination state and
+collected metrics in the deterministic state comparison. Represent equal
+fractional quantities canonically.
 
 ### 10.4 Reference configuration
 
