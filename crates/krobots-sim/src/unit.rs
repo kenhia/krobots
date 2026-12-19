@@ -295,7 +295,13 @@ impl Rules {
         let mut drives = 0;
         let mut powers = 0;
 
-        for part in &d.parts {
+        // Additive statistics are summed in a canonical order (by component
+        // id), never in the team's list order: floating-point addition is
+        // not associative, and two listings of the same parts must build the
+        // same unit (ruleset §10.3; K5, sprint 001 checkpoint 1).
+        let mut canonical: Vec<&Part> = d.parts.iter().collect();
+        canonical.sort_by_key(|p| p.id);
+        for part in canonical {
             let c = cat.component(part.id);
             price += c.price;
             mass += c.mass;
@@ -314,6 +320,16 @@ impl Rules {
                     capacity += cap;
                     recharge += r;
                 }
+                ComponentKind::Recovery(RecoveryEffect::SpareBoot) => spare_boots += 1,
+                ComponentKind::Recovery(RecoveryEffect::FastBoot) => fast_boot = true,
+                ComponentKind::Sensor(_) | ComponentKind::Beam(_) | ComponentKind::Lob(_) => {}
+            }
+        }
+        // Sensors and emitters keep the declared order: emitter numbering is
+        // a legitimate ordered input.
+        for part in &d.parts {
+            let c = cat.component(part.id);
+            match c.kind {
                 ComponentKind::Sensor(s) => match part.mount {
                     Some(m) => sensors.push(FittedSensor {
                         spec: s,
@@ -323,8 +339,7 @@ impl Rules {
                 },
                 ComponentKind::Beam(b) => emitters.push(Emitter::Beam(part.id, b)),
                 ComponentKind::Lob(l) => emitters.push(Emitter::Lob(part.id, l)),
-                ComponentKind::Recovery(RecoveryEffect::SpareBoot) => spare_boots += 1,
-                ComponentKind::Recovery(RecoveryEffect::FastBoot) => fast_boot = true,
+                _ => {}
             }
             if part.mount.is_some() && !matches!(c.kind, ComponentKind::Sensor(_)) {
                 errors.push(DesignError::MountOnNonSensor(part.id));
@@ -501,6 +516,75 @@ mod tests {
             .unwrap();
         assert_eq!((plain.reboots, plain.reboot_ticks), (1, 150));
         assert_eq!(plain.stun_grace_ticks, 60);
+    }
+
+    /// Every derived physical figure, for exact comparison.
+    fn physics(u: &UnitSpec) -> Vec<f64> {
+        vec![
+            u.mass,
+            u.thrust,
+            u.energy_capacity,
+            u.recharge,
+            u.top_speed,
+            u.acceleration,
+            u.reverse_speed,
+            u.turn_rate,
+            u.energy_per_metre,
+            f64::from(u.price),
+            f64::from(u.ip),
+            f64::from(u.slots_used),
+            f64::from(u.reboots),
+            f64::from(u.reboot_ticks),
+        ]
+    }
+
+    #[test]
+    fn k5_part_order_does_not_change_the_physics() {
+        // ref-4 legal L: D1, three P1, two P2. Summed in list order, 0.5 ×
+        // 3 + 1.2 × 2 is 3.9000000000000004 one way and 3.9 the other.
+        let rules = Rules::ref4();
+        let orders = [
+            vec![P1, P1, P1, P2, P2, D1],
+            vec![P2, P2, P1, P1, P1, D1],
+            vec![D1, P2, P1, P2, P1, P1],
+        ];
+        let built: Vec<UnitSpec> = orders
+            .iter()
+            .map(|ids| {
+                let parts = ids.iter().map(|&id| Part::new(id)).collect();
+                rules
+                    .build_custom(&CustomDesign::new("cells", Chassis::L, parts))
+                    .unwrap()
+            })
+            .collect();
+        for u in &built[1..] {
+            assert_eq!(physics(u), physics(&built[0]));
+        }
+        assert!((built[0].recharge - 3.9).abs() < 1e-12);
+    }
+
+    #[test]
+    fn emitters_keep_their_declared_order() {
+        let d = CustomDesign::new(
+            "mixed",
+            Chassis::L,
+            vec![
+                Part::new(L1),
+                Part::new(D1),
+                Part::new(B2),
+                Part::new(P1),
+                Part::new(B1),
+            ],
+        );
+        let u = Rules::ref4().build_custom(&d).unwrap();
+        let ids: Vec<ComponentId> = u
+            .emitters
+            .iter()
+            .map(|e| match e {
+                Emitter::Beam(id, _) | Emitter::Lob(id, _) => *id,
+            })
+            .collect();
+        assert_eq!(ids, [L1, B2, B1]);
     }
 
     #[test]
