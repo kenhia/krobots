@@ -1,13 +1,13 @@
-//! Match parameters and movement constants (ref-5 §2 and §5).
+//! Match parameters and movement constants (ref-6 §2 and §5).
 //!
 //! Every number here comes from the reference configuration. None is
 //! balanced; they are what a first build runs on.
 
 /// The reference configuration this build carries. Every recorded result
 /// names it alongside [`crate::RULES_VERSION`].
-pub const CONFIG_VERSION: &str = "ref-5";
+pub const CONFIG_VERSION: &str = "ref-6";
 
-/// Match parameters (ref-5 §2).
+/// Match parameters (ref-6 §2).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MatchParams {
     /// Team budget in credits.
@@ -26,15 +26,15 @@ pub struct MatchParams {
     pub deployment_interval: u32,
     /// Deployment protection length in ticks.
     pub protection_ticks: u32,
-    /// Radius of a launch pad's disc (ref-5 §2.1). One number shared by
+    /// Radius of a launch pad's disc (ref-6 §2.1). One number shared by
     /// field validation and deployment; it must be at least the largest
     /// legal unit's radius.
     pub launch_pad_radius: f64,
     /// Reboot time in ticks without a fast boot.
     pub reboot_ticks: u32,
-    /// Reboot time in ticks with an R2 fast boot fitted (ref-5 §4.7).
+    /// Reboot time in ticks with an R2 fast boot fitted (ref-6 §4.7).
     pub fast_reboot_ticks: u32,
-    /// Stun grace as a percentage of the reboot time, rounded up (ref-5 §2:
+    /// Stun grace as a percentage of the reboot time, rounded up (ref-6 §2:
     /// `ceil(0.4 × reboot time)`).
     pub stun_grace_percent: u32,
     /// Reboots every unit has from the standard package.
@@ -42,8 +42,8 @@ pub struct MatchParams {
 }
 
 impl MatchParams {
-    /// The ref-5 values.
-    pub fn ref5() -> Self {
+    /// The ref-6 values.
+    pub fn ref6() -> Self {
         Self {
             team_budget: 1000,
             standard_unit_cap: 300,
@@ -66,7 +66,7 @@ impl MatchParams {
     }
 
     /// The last tick on which a full roster can still be deploying: the
-    /// deployment tick of position `max_roster_units − 1`. Tick 46 in ref-5.
+    /// deployment tick of position `max_roster_units − 1`. Tick 46 in ref-6.
     pub fn last_deployment_tick(&self) -> u32 {
         self.deployment_tick(self.max_roster_units - 1)
     }
@@ -83,7 +83,7 @@ impl MatchParams {
     }
 }
 
-/// The movement model's constants (ref-5 §5).
+/// The movement model's constants (ref-6 §5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovementParams {
     /// Absolute top speed for any unit, m/tick.
@@ -103,8 +103,8 @@ pub struct MovementParams {
 }
 
 impl MovementParams {
-    /// The ref-5 values.
-    pub fn ref5() -> Self {
+    /// The ref-6 values.
+    pub fn ref6() -> Self {
         Self {
             speed_cap: 4.0,
             speed_factor: 2.0,
@@ -127,7 +127,7 @@ impl MovementParams {
     }
 
     /// The fastest acceleration any unit can have: `speed_cap ÷ accel_divisor`
-    /// (4/15 m/tick per tick in ref-5, used by field validity check 3).
+    /// (4/15 m/tick per tick in ref-6, used by field validity check 3).
     pub fn max_acceleration(&self) -> f64 {
         self.speed_cap / self.accel_divisor
     }
@@ -139,14 +139,14 @@ mod tests {
 
     #[test]
     fn deployment_ends_on_tick_46() {
-        let p = MatchParams::ref5();
+        let p = MatchParams::ref6();
         assert_eq!(p.deployment_tick(0), 0);
         assert_eq!(p.last_deployment_tick(), 46);
     }
 
     #[test]
     fn stun_grace_is_60_and_36() {
-        let p = MatchParams::ref5();
+        let p = MatchParams::ref6();
         assert_eq!(p.stun_grace(p.reboot_ticks), 60);
         assert_eq!(p.stun_grace(p.fast_reboot_ticks), 36);
     }
@@ -154,7 +154,7 @@ mod tests {
     #[test]
     fn stun_grace_rounds_up_when_it_does_not_divide() {
         // K9: 0.4 × 151 = 60.4, which must become 61, not 60.
-        assert_eq!(MatchParams::ref5().stun_grace(151), 61);
+        assert_eq!(MatchParams::ref6().stun_grace(151), 61);
     }
 
     #[test]

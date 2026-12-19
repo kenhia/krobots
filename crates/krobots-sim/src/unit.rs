@@ -1,4 +1,4 @@
-//! Unit construction (ref-5 §3 to §5, §7, §8).
+//! Unit construction (ref-6 §3 to §5, §7, §8).
 //!
 //! A design is a chassis plus parts. Building it against a [`Catalogue`]
 //! either refuses it with every reason it is illegal or yields a
@@ -109,9 +109,9 @@ pub enum Emitter {
 /// Why a design was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesignError {
-    /// No drive fitted (ref-5 §3).
+    /// No drive fitted (ref-6 §3).
     NoDrive,
-    /// No power component fitted (ref-5 §3).
+    /// No power component fitted (ref-6 §3).
     NoPower,
     /// The parts take more slots than the chassis has.
     TooManySlots {
@@ -120,7 +120,7 @@ pub enum DesignError {
         /// Slots the chassis has.
         available: u32,
     },
-    /// More of one component than the per-unit limit (ref-5 §4.8).
+    /// More of one component than the per-unit limit (ref-6 §4.8).
     OverLimit {
         /// Which component.
         id: ComponentId,
@@ -129,7 +129,7 @@ pub enum DesignError {
         /// The limit.
         limit: u32,
     },
-    /// A sensor fitted with no mount bearing (ref-5 §4.4).
+    /// A sensor fitted with no mount bearing (ref-6 §4.4).
     SensorWithoutMount(ComponentId),
     /// A mount bearing given for a part that is not a sensor.
     MountOnNonSensor(ComponentId),
@@ -217,18 +217,18 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// The ref-5 configuration.
-    pub fn ref5() -> Self {
+    /// The ref-6 configuration.
+    pub fn ref6() -> Self {
         Self {
-            catalogue: Catalogue::ref5(),
-            params: MatchParams::ref5(),
-            movement: MovementParams::ref5(),
+            catalogue: Catalogue::ref6(),
+            params: MatchParams::ref6(),
+            movement: MovementParams::ref6(),
         }
     }
 
     /// Problems with the rules data itself. A simulation or validator must
     /// refuse rules with any of these before computing with them (K3, K10,
-    /// sprint 001 checkpoint 1). Empty for ref-5.
+    /// sprint 001 checkpoint 1). Empty for ref-6.
     pub fn check(&self) -> Vec<RulesProblem> {
         let mut out: Vec<RulesProblem> = self
             .catalogue
@@ -282,7 +282,7 @@ impl Rules {
         }
     }
 
-    /// The XS spec scout (ref-5 §8.1). It follows the common movement model.
+    /// The XS spec scout (ref-6 §8.1). It follows the common movement model.
     pub fn build_scout(&self) -> UnitSpec {
         let s = &self.catalogue.scout;
         let reboot_ticks = self.params.reboot_ticks;
@@ -321,7 +321,7 @@ impl Rules {
         spec
     }
 
-    /// The Trooper (ref-5 §8.2): its parts, at its fixed catalogue price.
+    /// The Trooper (ref-6 §8.2): its parts, at its fixed catalogue price.
     pub fn build_trooper(&self) -> UnitSpec {
         let t = &self.catalogue.trooper;
         let design = CustomDesign::new(
@@ -500,8 +500,8 @@ mod tests {
     }
 
     #[test]
-    fn scout_matches_ref5_8_1() {
-        let s = Rules::ref5().build_scout();
+    fn scout_matches_ref6_8_1() {
+        let s = Rules::ref6().build_scout();
         assert_eq!(s.price, 30);
         assert_eq!(s.radius, 3.0);
         assert_eq!((s.mass, s.thrust), (30.0, 52.5));
@@ -514,14 +514,14 @@ mod tests {
         assert_eq!((s.energy_capacity, s.recharge), (120.0, 0.8));
         assert!(s.emitters.is_empty());
         assert!(s.kind.is_standard());
-        // "At a sprint it spends 0.42 energy a tick" (ref-5 §8.1).
+        // "At a sprint it spends 0.42 energy a tick" (ref-6 §8.1).
         assert_eq!(r2(s.energy_per_metre * s.top_speed), 0.42);
         assert!(s.sensors.iter().any(|f| f.spec.range == 200.0));
     }
 
     #[test]
-    fn trooper_matches_ref5_8_2() {
-        let t = Rules::ref5().build_trooper();
+    fn trooper_matches_ref6_8_2() {
+        let t = Rules::ref6().build_trooper();
         assert_eq!(t.kind, UnitKind::Trooper);
         assert_eq!(t.parts_price, 144);
         assert_eq!(t.price, 137);
@@ -530,7 +530,7 @@ mod tests {
         assert_eq!(t.ip, 6);
         assert_eq!(r2(t.top_speed), 1.68);
         assert_eq!(r2(t.turn_rate), 0.21);
-        // Intent 6 (ref-5 §10): 1.12 to move flat out against 1.2 recharged.
+        // Intent 6 (ref-6 §10): 1.12 to move flat out against 1.2 recharged.
         assert_eq!(r2(t.energy_per_metre * t.top_speed), 1.12);
         assert_eq!(t.recharge, 1.2);
     }
@@ -547,7 +547,7 @@ mod tests {
                 Part::sensor(S2, Mount::Rear),
             ],
         );
-        let u = Rules::ref5().build_custom(&d).unwrap();
+        let u = Rules::ref6().build_custom(&d).unwrap();
         assert_eq!(u.sensors.len(), 3);
         assert_eq!(u.sensors[0].spec.range, 40.0);
         assert_eq!(u.sensors[1].bearing, std::f64::consts::FRAC_PI_2);
@@ -556,7 +556,7 @@ mod tests {
 
     #[test]
     fn recovery_parts_add_reboots_and_shorten_them() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let d = CustomDesign::new(
             "tough",
             Chassis::M,
@@ -605,9 +605,9 @@ mod tests {
 
     #[test]
     fn k5_part_order_does_not_change_the_physics() {
-        // ref-5 legal L: D1, three P1, two P2. Summed in list order, 0.5 ×
+        // ref-6 legal L: D1, three P1, two P2. Summed in list order, 0.5 ×
         // 3 + 1.2 × 2 is 3.9000000000000004 one way and 3.9 the other.
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let orders = [
             vec![P1, P1, P1, P2, P2, D1],
             vec![P2, P2, P1, P1, P1, D1],
@@ -629,9 +629,9 @@ mod tests {
     }
 
     #[test]
-    fn ref5_rules_have_no_problems_and_bad_ones_are_reported() {
-        assert_eq!(Rules::ref5().check(), vec![]);
-        let mut r = Rules::ref5();
+    fn ref6_rules_have_no_problems_and_bad_ones_are_reported() {
+        assert_eq!(Rules::ref6().check(), vec![]);
+        let mut r = Rules::ref6();
         r.movement.accel_divisor = 0.0;
         r.movement.speed_cap = f64::NAN;
         r.params.launch_pad_radius = 10.0;
@@ -668,7 +668,7 @@ mod tests {
                 Part::new(Plate),
             ],
         );
-        let u = Rules::ref5().build_custom(&d).unwrap();
+        let u = Rules::ref6().build_custom(&d).unwrap();
         assert_eq!(u.thrust, 200.0);
         assert_eq!(u.energy_capacity, 350.0);
         assert!((u.recharge - 1.7).abs() < 1e-12);
@@ -684,7 +684,7 @@ mod tests {
     #[test]
     fn every_legal_recovery_combination() {
         // K9: (R1 count, R2 count) → (reboots, reboot ticks, grace).
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let cases = [
             (0, 0, 1, 150, 60),
             (1, 0, 2, 150, 60),
@@ -712,7 +712,7 @@ mod tests {
     fn complete_sensor_and_emitter_records() {
         // K9: the scout's sensor, and every fitted record carried through
         // whole, not just its range.
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let scout = rules.build_scout();
         assert_eq!(scout.sensors.len(), 2);
         assert_eq!(scout.sensors[1].spec, rules.catalogue.scout.sensor);
@@ -756,7 +756,7 @@ mod tests {
                 Part::new(B1),
             ],
         );
-        let u = Rules::ref5().build_custom(&d).unwrap();
+        let u = Rules::ref6().build_custom(&d).unwrap();
         let ids: Vec<ComponentId> = u
             .emitters
             .iter()
@@ -769,7 +769,7 @@ mod tests {
 
     #[test]
     fn illegal_designs_are_refused_with_every_reason() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let no_drive_no_power =
             CustomDesign::new("brick", Chassis::S, vec![Part::new(Plate), Part::new(B1)]);
         let e = rules.build_custom(&no_drive_no_power).unwrap_err();

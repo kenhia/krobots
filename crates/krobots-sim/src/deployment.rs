@@ -1,4 +1,4 @@
-//! Deployment, launch pads and protection (ref-5 §2.1, ruleset v7 §2 and
+//! Deployment, launch pads and protection (ref-6 §2.1, ruleset v7 §2 and
 //! §10.1 steps 1 and 4).
 //!
 //! A roster's unit `k` (counting from 0, in the deployment order the team
@@ -52,7 +52,7 @@ pub enum ScheduleError {
 
 impl Schedule {
     /// The schedule for `units` units at `gate`. Unit `k` takes pad `k` on
-    /// tick `k × deployment_interval` (ref-5 §2, §2.1).
+    /// tick `k × deployment_interval` (ref-6 §2, §2.1).
     pub fn new(gate: &Gate, params: &MatchParams, units: usize) -> Result<Self, ScheduleError> {
         if units > gate.pads.len() {
             return Err(ScheduleError::NotEnoughPads {
@@ -96,7 +96,7 @@ impl Schedule {
 }
 
 /// The body a unit appears as: on its pad, stationary, heading inward,
-/// with full energy (ref-5 §2.1). Emitters are ready because nothing has
+/// with full energy (ref-6 §2.1). Emitters are ready because nothing has
 /// used them; cooldowns arrive with weapons in sprint 002.
 pub fn spawn(spec: &UnitSpec, slot: &Slot) -> Body {
     Body {
@@ -141,7 +141,7 @@ impl Protection {
     }
 
     /// Step 4, after movement: protection lapses when the unit's centre is
-    /// outside its gate rectangle. The rectangle is closed (ref-5 §1: all
+    /// outside its gate rectangle. The rectangle is closed (ref-6 §1: all
     /// boundaries inclusive), so a centre on the edge is still inside.
     pub fn after_movement(&mut self, centre: Vec2, gate: &Gate) {
         if !gate.area.contains(centre) {
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn unit_k_takes_pad_k_on_tick_2k_and_24_are_out_by_tick_46() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let gate = &field.gates[0];
         let s = Schedule::new(gate, &rules.params, 24).unwrap();
@@ -181,7 +181,7 @@ mod tests {
 
     #[test]
     fn pads_close_until_their_unit_appears_and_unused_pads_are_bare() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let gate = &field.gates[0];
         let s = Schedule::new(gate, &rules.params, 5).unwrap();
@@ -199,7 +199,7 @@ mod tests {
 
     #[test]
     fn a_roster_larger_than_the_gate_is_refused() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         assert_eq!(
             Schedule::new(&field.gates[0], &rules.params, 25),
@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_unit_appears_stationary_heading_inward_with_full_energy() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let heavy = rules.build(&reference::heavy()).unwrap();
         for gate in &field.gates {
@@ -226,13 +226,13 @@ mod tests {
         }
     }
 
-    /// ref-5 §2.1: "from every pad the straight path along the inward
+    /// ref-6 §2.1: "from every pad the straight path along the inward
     /// heading clears every pad still closed by at least 6 m, even for an L
     /// chassis". Checked geometrically for every pad of every Crossroads
     /// gate, out to the far side of the field.
     #[test]
     fn every_inward_path_clears_every_still_closed_pad_by_6_m() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let l_radius = 12.0;
         for gate in &field.gates {
@@ -257,7 +257,7 @@ mod tests {
     /// real progress inward by tick 60.
     #[test]
     fn twenty_four_heavies_per_gate_deploy_and_drive_out_unhindered() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let heavy = rules.build(&reference::heavy()).unwrap();
         let schedules: Vec<Schedule> = field
@@ -312,7 +312,7 @@ mod tests {
     /// into it on tick 10. It is stopped touching the pad.
     #[test]
     fn a_closed_pad_stops_a_unit_driving_into_it() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let gate = &field.gates[0];
         let s = Schedule::new(gate, &rules.params, 24).unwrap();
@@ -349,7 +349,7 @@ mod tests {
     }
     #[test]
     fn protection_ends_at_the_start_of_tick_d_plus_60() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let gate = &field.gates[0];
         let mut p = Protection::new(10, &rules.params);
@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn protection_ends_in_the_movement_step_that_leaves_the_gate_and_never_returns() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let gate = &field.gates[0];
         let mut p = Protection::new(0, &rules.params);
@@ -387,7 +387,7 @@ mod tests {
     /// not a tick later.
     #[test]
     fn a_unit_driving_out_loses_protection_on_the_tick_it_leaves() {
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let field = Field::crossroads();
         let gate = &field.gates[0];
         let trooper = rules.build_trooper();

@@ -7,7 +7,7 @@
 //!
 //! The rules are `sprints/planning/ruleset/ruleset.md` (draft v7) and the
 //! numbers are `sprints/planning/reference-config/reference-config.md`
-//! (ref-5). Where a rule had to be read narrowly because the documents do not
+//! (ref-6). Where a rule had to be read narrowly because the documents do not
 //! settle it, the code says so at a named constant or function and the
 //! sprint record carries the question to the council.
 
@@ -35,6 +35,6 @@ mod tests {
     #[test]
     fn rules_and_config_versions_are_named() {
         assert_eq!(RULES_VERSION, "draft-7");
-        assert_eq!(CONFIG_VERSION, "ref-5");
+        assert_eq!(CONFIG_VERSION, "ref-6");
     }
 }

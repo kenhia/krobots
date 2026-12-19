@@ -1,9 +1,11 @@
-# krobots reference configuration — ref-5
+# krobots reference configuration — ref-6
 
-Status: ref-5 is ref-4 plus five [council] rulings from sprint 001
-checkpoint 1 (A1 to A5), agreed by Claude and Astra and not yet ruled on by
-Ken: §9.1 field well-formedness, validity checks 1 and 2, and V0 gate
-headings; the roster minimum is in ruleset v7 §3.1 (§14).
+Status: ref-6 is ref-5 plus one [council] ruling from sprint 001
+checkpoint 2 (O1): which units a collision stops (§5). ref-5 was ref-4 plus
+five [council] rulings from checkpoint 1 (A1 to A5): §9.1 field
+well-formedness, validity checks 1 and 2, and V0 gate headings; the roster
+minimum is in ruleset v7 §3.1. All six are agreed by Claude and Astra and not
+yet ruled on by Ken (§14).
 
 **ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
 ("Accept all as recommended"), together with the three points that went past
@@ -27,7 +29,7 @@ This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
 how the game works; this says how big everything is. Rules version: draft-7.
-Configuration version: ref-5.
+Configuration version: ref-6.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -355,9 +357,15 @@ turn. The movement step applies them in this order, for every unit:
 Turning costs nothing, moving or not. Reverse costs the same as forward.
 
 **Units colliding with each other.** All units move together. The engine
-advances to the earliest contact in the tick, stops every unit taking part in
-that contact where it is with speed zero, and continues with the rest until
-the tick's movement is used up. No team or array order is involved.
+advances to the earliest contact in the tick at which continued relative
+motion would cause overlap. For every such simultaneous contact, using the
+velocities immediately before resolving any of them, a unit stops where it is
+with speed zero if its own velocity has a positive component along the line
+from its centre toward the other unit's centre. A unit moving away or
+tangentially keeps its velocity unless another simultaneous contact stops it.
+All required stops take effect together. No unit imparts motion to another.
+The engine recomputes contacts at that instant and continues until the
+tick's movement is used up. No team or array order is involved. [council]
 
 A contact stops movement only when the proposed motion would carry the
 participants into overlap. Units already touching may move apart or move
@@ -769,6 +777,18 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-5 (sprint 001 checkpoint 2)
+
+From sprint 001 checkpoint 2, ruling O1, agreed by Claude and Astra and not
+yet ruled on by Ken. The text is Astra's
+([reviews/sprint-001-cp2-astra.md](reviews/sprint-001-cp2-astra.md), brief
+[reviews/sprint-001-cp2-brief.md](reviews/sprint-001-cp2-brief.md)). No
+number changed. ref-5 is frozen as `drafts/reference-config-v5.md`.
+
+| Ruling | Change |
+| --- | --- |
+| O1 | In a collision, only a unit whose own velocity points toward the other unit stops; a unit moving away or tangentially keeps its velocity, and no unit imparts motion to another. A rear-end contact stops the rear unit only; head-on stops both (§5). |
 
 ### From ref-4 (sprint 001 checkpoint 1)
 

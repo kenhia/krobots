@@ -1,7 +1,7 @@
-//! Field validity (ruleset §2, ref-5 §9.1).
+//! Field validity (ruleset §2, ref-6 §9.1).
 //!
 //! A field is valid when the rules data is sound, the field is well formed
-//! (ref-5 §9.1, the paragraph before the checks) and it passes the four
+//! (ref-6 §9.1, the paragraph before the checks) and it passes the four
 //! checks:
 //!
 //! 1. every deployment pad of every gate is connected to every pad of every
@@ -15,7 +15,7 @@
 //! run a calculation whose inputs are already known to be bad: problems in
 //! the rules data stop everything, and a field that is not well formed is
 //! not put through the four checks (K3, sprint 001 checkpoint 1). Closed
-//! launch pads take no part in any of this (ref-5 §2.1).
+//! launch pads take no part in any of this (ref-6 §2.1).
 
 use crate::catalogue::{Catalogue, ComponentId};
 use crate::field::{order_pads, Field, Gate};
@@ -99,7 +99,7 @@ pub enum FieldViolation {
         /// The other's.
         b: usize,
     },
-    /// Well-formedness: the pads are not in the deployment order ref-5
+    /// Well-formedness: the pads are not in the deployment order ref-6
     /// §9.1 prescribes.
     PadsOutOfOrder {
         /// Gate number.
@@ -115,7 +115,7 @@ pub enum FieldViolation {
     },
     /// Check 1: the validator's grid search could not certify a route
     /// between two gate centres for the largest chassis. This is the V0
-    /// authoring restriction in ref-5 §9.1, not a proof that no route
+    /// authoring restriction in ref-6 §9.1, not a proof that no route
     /// exists: a geometrically possible route too narrow or poorly aligned
     /// for the 1 m grid is not certified.
     RouteNotCertified {
@@ -192,7 +192,7 @@ pub fn check_field(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
 
 // --------------------------------------------------------- well-formedness
 
-/// ref-5 §9.1 [council], before the four checks: "The field has finite,
+/// ref-6 §9.1 [council], before the four checks: "The field has finite,
 /// positive dimensions. Every gate rectangle and static obstacle lies
 /// wholly inside the field, including its boundary. Contact with the field
 /// edge is allowed. Every gate has a unique number and 24 distinct
@@ -311,7 +311,7 @@ fn duplicates(values: impl Iterator<Item = u32>) -> Vec<u32> {
 
 // ---------------------------------------------------------------- check 1
 
-/// Grid spacing for the route search, metres. ref-5 §9.1 check 1 [council]:
+/// Grid spacing for the route search, metres. ref-6 §9.1 check 1 [council]:
 /// "For V0, a field must demonstrate this connectivity using the
 /// validator's 1 m grid and swept-segment checks." The search is sound
 /// (every route it finds is real, because each step is tested as a swept
@@ -323,7 +323,7 @@ pub const ROUTE_GRID_STEP: f64 = 1.0;
 /// reported as uncertified rather than exhausting memory.
 pub const ROUTE_GRID_MAX_NODES: usize = 50_000_000;
 
-/// Check 1, ref-5 §9.1 [council]: "With units and temporary launch pads
+/// Check 1, ref-6 §9.1 [council]: "With units and temporary launch pads
 /// absent, a disc of the largest legal chassis radius must be able to travel
 /// from every deployment pad of every gate to every deployment pad of every
 /// other gate without penetrating a static obstacle or crossing the field
@@ -541,7 +541,7 @@ impl<'a> ClearanceGrid<'a> {
 
 // ---------------------------------------------------------------- check 2
 
-/// Check 2, ref-5 §9.1 [council]: "No static obstacle overlaps a gate area,
+/// Check 2, ref-6 §9.1 [council]: "No static obstacle overlaps a gate area,
 /// and no two gate areas overlap. Overlap means a shared region of positive
 /// area. A shared boundary point or edge is allowed."
 pub fn check_gate_overlaps(field: &Field) -> Vec<FieldViolation> {
@@ -607,7 +607,7 @@ impl ImpactBound {
 
 /// Distance the check-3 attacker covers in `n` movement steps: it starts at
 /// rest, gains `accel` a step and is capped at `cap` (4 m/tick and 4/15 in
-/// ref-5, giving `4n(n+1)/30` up to 15 steps and `4n − 28` after).
+/// ref-6, giving `4n(n+1)/30` up to 15 steps and `4n − 28` after).
 pub fn attacker_travel(n: u32, cap: f64, accel: f64) -> f64 {
     (1..=n).map(|k| cap.min(accel * f64::from(k))).sum()
 }
@@ -651,7 +651,7 @@ pub fn earliest_impacts(
     Ok(impact_bounds(field, rules))
 }
 
-/// Check 3, ref-5 §9.1. Pairs are distinct gate entries, never compared by
+/// Check 3, ref-6 §9.1. Pairs are distinct gate entries, never compared by
 /// number (K2).
 fn impact_bounds(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
     let cat = &rules.catalogue;
@@ -723,7 +723,7 @@ mod tests {
     use crate::geom::{Circle, Rect};
 
     fn rules() -> Rules {
-        Rules::ref5()
+        Rules::ref6()
     }
 
     fn r1(x: f64) -> f64 {
@@ -776,7 +776,7 @@ mod tests {
             .unwrap()
     }
 
-    // ------------------------------------------------ Crossroads and ref-5
+    // ------------------------------------------------ Crossroads and ref-6
 
     #[test]
     fn crossroads_passes_all_four_checks() {
@@ -789,7 +789,7 @@ mod tests {
     }
 
     #[test]
-    fn crossroads_figures_match_ref5() {
+    fn crossroads_figures_match_ref6() {
         let f = Field::crossroads();
         let g = |n| f.gate(n).unwrap().centre();
         assert_eq!(g(1).dist(g(2)).round(), 1160.0);
@@ -828,7 +828,7 @@ mod tests {
         }
     }
 
-    /// ref-5 §9.1's table, on the nearest pairs of gates: weapon, effective
+    /// ref-6 §9.1's table, on the nearest pairs of gates: weapon, effective
     /// reach, distance to travel, launch tick, earliest impact tick. The
     /// 1–2 pair is Astra's independent figures (cp1 review).
     #[test]
@@ -1153,7 +1153,7 @@ mod tests {
 
     #[test]
     fn k7_an_exact_24_m_corridor_on_a_grid_row_is_certified() {
-        // Tangential contact is allowed (ref-5 §9.1 check 1).
+        // Tangential contact is allowed (ref-6 §9.1 check 1).
         assert_eq!(check_field(&corridor(438.0, 462.0), &rules()), vec![]);
     }
 
@@ -1162,7 +1162,7 @@ mod tests {
         // 437.5–462.0 leaves the L centre a band 449.5–450.0, which holds
         // the grid row y = 450: certified. Shifted down 0.75 m the band is
         // 450.25–450.75 and holds no grid row: a real route the V0 grid
-        // cannot certify. This is the authoring restriction ref-5 §9.1
+        // cannot certify. This is the authoring restriction ref-6 §9.1
         // states, not a proof that no route exists.
         assert_eq!(check_field(&corridor(437.5, 462.0), &rules()), vec![]);
         assert_eq!(
@@ -1207,7 +1207,7 @@ mod tests {
                 gate: 1
             }]
         );
-        // Touching only is not overlap (ref-5 §9.1 check 2).
+        // Touching only is not overlap (ref-6 §9.1 check 2).
         f.obstacles[0] = disc(9, 225.0, 450.0, 15.0);
         assert_eq!(check_gate_overlaps(&f), vec![]);
 

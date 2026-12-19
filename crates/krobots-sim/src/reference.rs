@@ -1,4 +1,4 @@
-//! The ref-5 example designs and rosters (ref-5 §9.2 to §9.5).
+//! The ref-6 example designs and rosters (ref-6 §9.2 to §9.5).
 //!
 //! These are data, kept in the sim crate because the reference opponents
 //! are permanent test fixtures (ruleset §9.5) and later sprints play them.
@@ -202,7 +202,7 @@ mod tests {
         (x * 100.0).round() / 100.0
     }
 
-    /// ref-5 §9.2, row by row: name, price, mass, slots used, slots total,
+    /// ref-6 §9.2, row by row: name, price, mass, slots used, slots total,
     /// IP, top speed.
     const TABLE_9_2: [(&str, u32, f64, u32, u32, u32, f64); 8] = [
         ("Skirmisher", 63, 72.0, 4, 4, 2, 1.67),
@@ -216,8 +216,8 @@ mod tests {
     ];
 
     #[test]
-    fn every_design_matches_ref5_9_2() {
-        let rules = Rules::ref5();
+    fn every_design_matches_ref6_9_2() {
+        let rules = Rules::ref6();
         assert_eq!(designs().len(), TABLE_9_2.len());
         for (choice, row) in designs().iter().zip(TABLE_9_2) {
             let (name, price, mass, used, total, ip, speed) = row;
@@ -231,7 +231,7 @@ mod tests {
         }
     }
 
-    /// ref-5 §9.3 to §9.5: name, units, total, standard-unit spend.
+    /// ref-6 §9.3 to §9.5: name, units, total, standard-unit spend.
     const ROSTER_TABLE: [(&str, usize, u32, u32); 8] = [
         ("Balanced", 11, 972, 257),
         ("Swarm", 19, 999, 180),
@@ -244,8 +244,8 @@ mod tests {
     ];
 
     #[test]
-    fn every_roster_is_legal_and_matches_ref5() {
-        let rules = Rules::ref5();
+    fn every_roster_is_legal_and_matches_ref6() {
+        let rules = Rules::ref6();
         assert_eq!(rosters().len(), ROSTER_TABLE.len());
         for (roster, row) in rosters().iter().zip(ROSTER_TABLE) {
             let (name, units, total, standard) = row;
@@ -258,7 +258,7 @@ mod tests {
     }
 
     /// K9: each roster's composition in deployment order, as runs of
-    /// `(count, unit name)` typed from ref-5 §9.3 to §9.5, so a substitution
+    /// `(count, unit name)` typed from ref-6 §9.3 to §9.5, so a substitution
     /// with equal totals or a reordering is caught.
     #[test]
     fn every_roster_has_the_documented_composition_in_order() {
@@ -278,7 +278,7 @@ mod tests {
             &[(10, "XS scout"), (11, "Minimum armed"), (3, "Minimum unit")],
             &[(24, "Minimum unit")],
         ];
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         let all = rosters();
         assert_eq!(all.len(), want.len());
         for (roster, runs) in all.iter().zip(want) {
@@ -296,9 +296,9 @@ mod tests {
 
     #[test]
     fn cheapest_figures_in_intent_8_hold() {
-        // ref-5 §10 intent 8: cheapest armed 53, cheapest custom 38, and an
+        // ref-6 §10 intent 8: cheapest armed 53, cheapest custom 38, and an
         // all-armed custom swarm is 18 units, not 24.
-        let rules = Rules::ref5();
+        let rules = Rules::ref6();
         assert_eq!(rules.build(&minimum_armed()).unwrap().price, 53);
         assert_eq!(rules.build(&minimum_unit()).unwrap().price, 38);
         assert_eq!(rules.params.team_budget / 53, 18);
