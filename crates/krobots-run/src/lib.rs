@@ -1,32 +1,46 @@
 //! Headless segments (ruleset §10.3: "Runs headless, far faster than real
 //! time"), and the drive-and-look team the sprint 001 replay tests play.
 //!
-//! [`Wanderer`] is not a team anyone should field. Its units only drive and
-//! look: each patrols a ring of waypoints, heads for an enemy gate once the
-//! team has found one, and backs out and turns when it is stuck. It exists
-//! so a whole segment exercises deployment, movement, collisions, sensing
-//! and the team picture. It also drives the XS scouts, which is test
+//! [`Wanderer`] is not a team anyone should field. Its units drive, look
+//! and shoot: each patrols a ring of waypoints, heads for an enemy gate once
+//! the team has found one, backs out and turns when it is stuck, and asks
+//! every beam emitter to fire at the nearest enemy it sees this tick within
+//! that beam's range (refusals cost nothing, so it does not track
+//! cooldowns). It exists so a whole segment exercises deployment, movement,
+//! collisions, sensing, the team picture, beams and the life cycle. It also drives the XS scouts, which is test
 //! behaviour only: the scout's fixed controller arrives in sprint 003. Real
 //! teams belong in `krobots-teams`.
 //!
 //! [`report`] is the result record ruleset §10.3 asks for. Every result says
-//! `compute: unmetered` (ref-7 §6, the pre-league exception).
+//! `compute: unmetered` (ref-8 §6, the pre-league exception).
+//!
+//! [`demo_hits`] is a fixed script of hits that exercises the unit life
+//! cycle (stun, grace, reboot, disable) in a whole segment until the test
+//! team can fight; `krobots-run --scripted-hits` plays it.
 
 use krobots_sim::config::CONFIG_VERSION;
 use krobots_sim::field::Field;
 use krobots_sim::geom::Vec2;
 use krobots_sim::movement::{wrap_heading, MoveCommand};
 use krobots_sim::roster::Roster;
-use krobots_sim::segment::{Controller, Segment, SetupError, TeamEntry, TeamProgram, View};
-use krobots_sim::unit::{Rules, UnitSpec};
+use krobots_sim::segment::{
+    Aim, Controller, FireRequest, ScriptedHit, Segment, SetupError, TeamEntry, TeamProgram, View,
+    Weapon,
+};
+use krobots_sim::sensing::UnitState;
+use krobots_sim::unit::{Emitter, Rules, UnitSpec};
 use krobots_sim::RULES_VERSION;
 
 /// The build this binary was compiled from (see `build.rs`).
 pub const BUILD: &str = env!("KROBOTS_BUILD");
 
-/// The drive-and-look team program.
+/// The drive-look-and-shoot team program.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Wanderer;
+pub struct Wanderer {
+    /// Never fire: the scripted life-cycle demonstration holds fire so its
+    /// script is the only source of hits.
+    pub holds_fire: bool,
+}
 
 impl TeamProgram for Wanderer {
     fn name(&self) -> &str {
@@ -34,11 +48,12 @@ impl TeamProgram for Wanderer {
     }
 
     fn version(&self) -> &str {
-        "1"
+        "2"
     }
 
     fn controller(&self, roster_index: usize, _: &UnitSpec) -> Box<dyn Controller> {
         Box::new(WandererUnit {
+            holds_fire: self.holds_fire,
             next: roster_index % WAYPOINTS.len(),
             stuck: 0,
             escape: 0,
@@ -64,6 +79,7 @@ const STUCK_TICKS: u32 = 8;
 const ESCAPE_TICKS: u32 = 12;
 
 struct WandererUnit {
+    holds_fire: bool,
     next: usize,
     stuck: u32,
     escape: u32,
@@ -72,6 +88,7 @@ struct WandererUnit {
 impl Controller for WandererUnit {
     fn replay_state(&self) -> Vec<u64> {
         vec![
+            u64::from(self.holds_fire),
             self.next as u64,
             u64::from(self.stuck),
             u64::from(self.escape),
@@ -132,7 +149,54 @@ impl Controller for WandererUnit {
             turn,
         }
     }
+
+    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+        if self.holds_fire {
+            return Vec::new();
+        }
+        let me = view.me.pos;
+        let seen: Vec<Vec2> = view
+            .picture
+            .contacts
+            .iter()
+            .filter(|o| o.tick == view.tick)
+            .filter(|o| !matches!(o.state, UnitState::Disabled))
+            .map(|o| o.pos)
+            .collect();
+        view.spec
+            .emitters
+            .iter()
+            .enumerate()
+            .filter_map(|(n, e)| match e {
+                Emitter::Beam(_, b) => seen
+                    .iter()
+                    .filter(|p| me.dist(**p) <= b.range)
+                    .min_by(|a, c| me.dist(**a).total_cmp(&me.dist(**c)))
+                    .map(|p| FireRequest {
+                        emitter: n,
+                        aim: Aim::Heading((-(p.y - me.y)).atan2(p.x - me.x)),
+                    }),
+                // A lob at the nearest enemy seen this tick that is
+                // comfortably inside its range, so this tick's movement
+                // does not carry it out (ref-8 §4.6).
+                Emitter::Lob(_, l) => seen
+                    .iter()
+                    .filter(|p| {
+                        let d = me.dist(**p);
+                        d >= l.min_range + LOB_MARGIN && d <= l.max_range - LOB_MARGIN
+                    })
+                    .min_by(|a, c| me.dist(**a).total_cmp(&me.dist(**c)))
+                    .map(|p| FireRequest {
+                        emitter: n,
+                        aim: Aim::Point(*p),
+                    }),
+            })
+            .collect()
+    }
 }
+
+/// How far inside a lob's range limits the test team keeps its aim, m.
+const LOB_MARGIN: f64 = 5.0;
 
 /// One headless segment's setup.
 #[derive(Clone, Debug)]
@@ -141,6 +205,63 @@ pub struct Match {
     pub seed: u64,
     /// `(entrant identity, gate number, roster)` per team.
     pub teams: Vec<(u64, u32, Roster)>,
+    /// Scripted hits (see [`ScriptedHit`]); empty for an ordinary segment.
+    pub hits: Vec<ScriptedHit>,
+    /// Every team holds fire (the scripted demonstration does).
+    pub hold_fire: bool,
+}
+
+/// The scripted life-cycle demonstration for Balanced at gate 1 against
+/// Scout net at gate 2 (every unit is out of protection by tick 106):
+///
+/// - gate 1's Heavy (roster 10, 9 IP) is stunned on tick 200, hit in grace
+///   on 230 (nothing happens) and finished on 260, the first tick after
+///   grace;
+/// - gate 2's unit 12 (a minimum armed unit) is stunned on 300, reboots on
+///   450 and, with no reboot left, is disabled straight from active on 500;
+/// - gate 1's Trooper (roster 4) loses one IP on 300;
+/// - on tick 1000 both teams lose a unit at once (gate 1's skirmisher 5,
+///   gate 2's scout 0); both reboot on 1150; the skirmisher is disabled from
+///   active on 1200.
+///
+/// The script names roster positions, so it only means anything for
+/// [`DEMO_ROSTERS`]; [`demo_hits_for`] refuses any other pairing.
+pub fn demo_hits() -> Vec<ScriptedHit> {
+    let hit = |tick, gate, roster_index, power| ScriptedHit {
+        tick,
+        gate,
+        roster_index,
+        power,
+    };
+    vec![
+        hit(200, 1, 10, 99),
+        hit(230, 1, 10, 1),
+        hit(260, 1, 10, 1),
+        hit(300, 2, 12, 99),
+        hit(500, 2, 12, 99),
+        hit(300, 1, 4, 1),
+        hit(1000, 1, 5, 99),
+        hit(1000, 2, 0, 99),
+        hit(1200, 1, 5, 99),
+    ]
+}
+
+/// The reference rosters [`demo_hits`] is written for: gate 1, gate 2.
+pub const DEMO_ROSTERS: (&str, &str) = ("Balanced", "Scout net");
+
+/// [`demo_hits`], if gate 1 and gate 2 hold [`DEMO_ROSTERS`]; otherwise an
+/// explanation (the engine's [`Segment::script_hits`] still takes any
+/// script for any roster).
+pub fn demo_hits_for(gate1: &str, gate2: &str) -> Result<Vec<ScriptedHit>, String> {
+    let (want1, want2) = DEMO_ROSTERS;
+    if (gate1, gate2) == DEMO_ROSTERS {
+        Ok(demo_hits())
+    } else {
+        Err(format!(
+            "--scripted-hits plays a script written for {want1} at gate 1 and {want2} at \
+             gate 2 (it names their roster positions); got {gate1} and {gate2}"
+        ))
+    }
 }
 
 /// How a run is played.
@@ -165,7 +286,9 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
             entrant: *entrant,
             gate: *gate,
             roster: roster.clone(),
-            program: Box::new(Wanderer),
+            program: Box::new(Wanderer {
+                holds_fire: m.hold_fire,
+            }),
         })
         .collect();
     if shuffle.reverse_teams {
@@ -178,7 +301,9 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     if shuffle.reverse_obstacles {
         field.obstacles.reverse();
     }
-    Segment::new(Rules::ref6(), field, entries, m.seed)
+    let mut s = Segment::new(Rules::ref8(), field, entries, m.seed)?;
+    s.script_hits(m.hits.iter().copied());
+    Ok(s)
 }
 
 /// Plays a segment to the end.
@@ -211,6 +336,11 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     line(format!("competition seed: {}", m.seed));
     line(format!("segment seed: {:#018x}", s.seed()));
     line(format!("shuffle: {shuffle:?}"));
+    line(format!(
+        "scripted hits: {}{}",
+        m.hits.len(),
+        if m.hold_fire { ", fire held" } else { "" }
+    ));
     for t in s.teams() {
         line(format!(
             "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads",
@@ -218,7 +348,36 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
             t.contacts, t.blocks, t.gates, t.pads
         ));
     }
-    let faults: u32 = s.units().iter().map(|u| u.command_faults).sum();
+    let units = s.units();
+    let count =
+        |f: fn(&krobots_sim::life::Life) -> bool| units.iter().filter(|u| f(&u.life)).count();
+    line(format!(
+        "life: {} active, {} stunned, {} disabled; {} life events",
+        count(|l| matches!(l, krobots_sim::life::Life::Active)),
+        count(|l| matches!(l, krobots_sim::life::Life::Stunned { .. })),
+        count(|l| matches!(l, krobots_sim::life::Life::Disabled { .. })),
+        s.events().len()
+    ));
+    let fouls = s
+        .shots()
+        .iter()
+        .filter(|x| matches!(x.outcome, krobots_sim::segment::BeamOutcome::Foul { .. }))
+        .count();
+    let hits = |w: Weapon| s.hits().iter().filter(move |h| h.weapon == w);
+    line(format!(
+        "beams: {} fired, {} hits ({} valid), {fouls} fouls",
+        s.shots().len(),
+        hits(Weapon::Beam).count(),
+        hits(Weapon::Beam).filter(|h| h.valid).count()
+    ));
+    line(format!(
+        "lobs: {} launched, {} in flight, {} hits ({} valid)",
+        s.lobs().len(),
+        s.in_flight().len(),
+        hits(Weapon::Lob).count(),
+        hits(Weapon::Lob).filter(|h| h.valid).count()
+    ));
+    let faults: u64 = units.iter().map(|u| u.command_faults).sum();
     line(format!("ticks: {}, controller faults: {faults}", s.tick()));
     line(format!("final state hash: {:#018x}", s.state_hash()));
     out

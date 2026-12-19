@@ -21,7 +21,10 @@ and look.
 
 ## Status
 
-Planning. The rules are drafted; there is no simulation yet.
+Building. The rules are drafted and a headless simulator plays whole
+segments: deployment, movement, sensing and the team picture, beams and
+lobs, and units that are stunned, reboot and are disabled. Scoring, the
+coach and the viewer are still to come.
 
 - [The ruleset](sprints/planning/ruleset/ruleset.md)
 - [How the ruleset was written](sprints/planning/ruleset/README.md): a council

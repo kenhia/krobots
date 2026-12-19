@@ -17,9 +17,11 @@
 //! not put through the four checks (K3, sprint 001 checkpoint 1). Closed
 //! launch pads take no part in any of this (ref-6 §2.1).
 
+use crate::beam::BEAM_EPSILON;
 use crate::catalogue::{Catalogue, ComponentId};
 use crate::field::{order_pads, Field, Gate};
 use crate::geom::{polygons_overlap_interior, Shape, Vec2};
+use crate::lob::LOB_EPSILON;
 use crate::unit::{Rules, RulesProblem};
 
 /// Why a field is not valid.
@@ -180,7 +182,7 @@ pub fn check_field(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
     if !wf.is_empty() {
         return wf;
     }
-    let mut v = check_routes(field, rules.catalogue.largest_radius());
+    let mut v = check_routes(field, rules.reachability_radius());
     v.extend(check_gate_overlaps(field));
     v.extend(
         impact_bounds(field, rules)
@@ -352,21 +354,36 @@ fn duplicates(values: impl Iterator<Item = u32>) -> Vec<u32> {
 /// chassis width, or poorly aligned to the grid, may not be certified).
 pub const ROUTE_GRID_STEP: f64 = 1.0;
 
+/// How far a route's test disc may come short of its radius and still count
+/// as clear, metres. ref-8 §9.1 check 1 [council]: "For V0 route
+/// certification, a clearance shortfall of at most `1e-9 m` is treated as
+/// tangential contact." The ref-8 test disc (13.2 m) is not a binary
+/// fraction, so a corridor exactly 26.4 m wide would otherwise fail by an
+/// ulp. The same order as movement's `CONTACT_EPSILON`.
+pub const ROUTE_TOLERANCE: f64 = 1e-9;
+
 /// The most grid nodes the route search will allocate. A larger field is
 /// reported as uncertified rather than exhausting memory.
 pub const ROUTE_GRID_MAX_NODES: usize = 50_000_000;
 
-/// Check 1, ref-6 §9.1 [council]: "With units and temporary launch pads
-/// absent, a disc of the largest legal chassis radius must be able to travel
-/// from every deployment pad of every gate to every deployment pad of every
-/// other gate without penetrating a static obstacle or crossing the field
-/// boundary. Tangential contact is allowed. A gate centre may represent all
-/// its pads when each pad has a clear swept path to that centre."
+/// Check 1, ref-8 §9.1 [agreed]: "With units and temporary launch pads
+/// absent, a test disc must be able to travel from every deployment pad of
+/// every gate to every deployment pad of every other gate without
+/// penetrating a static obstacle or crossing the field boundary. Tangential
+/// contact is allowed. A gate centre may represent all its pads when each
+/// pad has a clear swept path to that centre." ref-8 [Ken]: "The test
+/// disc's radius is `1.10 × the largest legal chassis radius`, currently
+/// 13.2 m. Every reachability check uses this radius, including each swept
+/// path from a pad to its gate centre." [`check_field`] passes
+/// [`Rules::reachability_radius`]; this function takes the radius so tests
+/// can probe it directly.
 ///
 /// So: every pad must have a clear straight swept path to its gate centre,
 /// and every pair of gate centres must be connected on the grid. Gates are
-/// assumed well formed.
+/// assumed well formed. Clearance is compared with [`ROUTE_TOLERANCE`]
+/// allowed.
 pub fn check_routes(field: &Field, radius: f64) -> Vec<FieldViolation> {
+    let radius = radius - ROUTE_TOLERANCE;
     let inset = |p: Vec2| {
         p.x >= radius
             && p.y >= radius
@@ -732,14 +749,20 @@ fn impact_bounds(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
     let last_deployment = rules.params.last_deployment_tick();
     let target_radius = cat.largest_radius();
 
-    // (weapon, reach, flight)
+    // (weapon, reach, flight). Each reach includes the play's own spatial
+    // tolerances (C2, korg:5562), so the check stays conservative: a beam
+    // contact within `BEAM_EPSILON` of range or tangency counts; a lob aim
+    // point can be `LOB_EPSILON` past its maximum range (scatter is drawn
+    // from the canonical maximum), and the blast reaches `LOB_EPSILON`
+    // past its radius.
     let mut weapons: Vec<(ComponentId, f64, u32)> = Vec::new();
     for (id, b) in cat.beams() {
-        weapons.push((id, b.range + target_radius, 0));
+        weapons.push((id, b.range + target_radius + 2.0 * BEAM_EPSILON, 0));
     }
     for (id, l) in cat.lobs() {
         let scatter = cat.lob_scatter_fraction * l.max_range;
-        weapons.push((id, l.max_range + scatter + l.blast_radius, l.flight));
+        let reach = l.max_range + scatter + l.blast_radius + 2.0 * LOB_EPSILON;
+        weapons.push((id, reach, l.flight));
     }
 
     let mut out = Vec::new();
@@ -795,7 +818,7 @@ mod tests {
     use crate::geom::{Circle, Rect};
 
     fn rules() -> Rules {
-        Rules::ref6()
+        Rules::ref8()
     }
 
     fn r1(x: f64) -> f64 {
@@ -1246,23 +1269,91 @@ mod tests {
     }
 
     #[test]
-    fn k7_an_exact_24_m_corridor_on_a_grid_row_is_certified() {
-        // Tangential contact is allowed (ref-6 §9.1 check 1).
-        assert_eq!(check_field(&corridor(438.0, 462.0), &rules()), vec![]);
+    fn k7_an_exact_26_4_m_corridor_on_a_grid_row_is_certified() {
+        // ref-8 §9.1 check 1 [Ken]: "The test disc's radius is `1.10 × the
+        // largest legal chassis radius`, currently 13.2 m." Tangential
+        // contact is allowed ([agreed]), so a corridor exactly twice that
+        // wide, centred on a grid row, is certified.
+        assert_eq!(rules().reachability_radius(), 13.2);
+        assert_eq!(check_field(&corridor(436.8, 463.2), &rules()), vec![]);
     }
 
     #[test]
-    fn k7_an_offset_24_5_m_corridor_is_not_certified() {
-        // 437.5–462.0 leaves the L centre a band 449.5–450.0, which holds
-        // the grid row y = 450: certified. Shifted down 0.75 m the band is
-        // 450.25–450.75 and holds no grid row: a real route the V0 grid
-        // cannot certify. This is the authoring restriction ref-6 §9.1
-        // states, not a proof that no route exists.
-        assert_eq!(check_field(&corridor(437.5, 462.0), &rules()), vec![]);
+    fn k7_an_offset_26_9_m_corridor_is_not_certified() {
+        // 436.3–463.2 leaves the test disc's centre a band 449.5–450.0,
+        // which holds the grid row y = 450: certified. Shifted down 0.75 m
+        // the band is 450.25–450.75 and holds no grid row: a real route the
+        // V0 grid cannot certify. This is the authoring restriction ref-8
+        // §9.1 states, not a proof that no route exists.
+        assert_eq!(check_field(&corridor(436.3, 463.2), &rules()), vec![]);
         assert_eq!(
-            check_field(&corridor(438.25, 462.75), &rules()),
+            check_field(&corridor(437.05, 463.95), &rules()),
             vec![FieldViolation::RouteNotCertified { from: 1, to: 2 }]
         );
+    }
+
+    /// WI 5548, ref-8 §9.1 check 1 [Ken]: "The margin excludes routes that
+    /// only barely accommodate the largest chassis". A corridor an L
+    /// chassis (24 m) fits through with a metre to spare is now refused;
+    /// 26.4 m is certified. Both corridors are centred on the grid row
+    /// y = 450, so grid alignment does not decide either.
+    #[test]
+    fn the_reachability_margin_refuses_26_m_and_certifies_26_4_m() {
+        assert_eq!(
+            check_field(&corridor(437.0, 463.0), &rules()),
+            vec![FieldViolation::RouteNotCertified { from: 1, to: 2 }]
+        );
+        assert_eq!(check_field(&corridor(436.8, 463.2), &rules()), vec![]);
+        // The same gap between two discs (the shape check 1 was first
+        // measured on): 26 m refused, 26.4 m certified.
+        let between = |gap: f64| {
+            let mut f = open_field();
+            let top = 450.0 - gap / 2.0 - 40.0;
+            let bottom = 450.0 + gap / 2.0 + 40.0;
+            f.obstacles.push(wall(1, 690.0, 0.0, 710.0, top - 40.0));
+            f.obstacles
+                .push(wall(2, 690.0, bottom + 40.0, 710.0, 900.0));
+            f.obstacles.push(disc(3, 700.0, top, 40.0));
+            f.obstacles.push(disc(4, 700.0, bottom, 40.0));
+            f
+        };
+        assert_eq!(
+            check_field(&between(26.0), &rules()),
+            vec![FieldViolation::RouteNotCertified { from: 1, to: 2 }]
+        );
+        assert_eq!(check_field(&between(26.4), &rules()), vec![]);
+        // Without the margin (a 12 m disc) the 26 m corridor would pass:
+        // the margin, not the chassis, refuses it.
+        assert_eq!(check_routes(&corridor(437.0, 463.0), 12.0), vec![]);
+    }
+
+    /// The margin follows the largest chassis (ref-8 §9.1: "follows any
+    /// change to that chassis radius") and is one named value in the rules
+    /// data, not a literal.
+    #[test]
+    fn the_reachability_radius_follows_the_largest_chassis_and_the_margin() {
+        let mut r = rules();
+        assert_eq!(r.params.reachability_margin_percent, 10);
+        r.params.reachability_margin_percent = 25;
+        assert_eq!(r.reachability_radius(), 15.0);
+        let mut r = rules();
+        for c in r.catalogue.chassis.iter_mut() {
+            if c.radius == 12.0 {
+                c.radius = 10.0;
+            }
+        }
+        assert_eq!(r.reachability_radius(), 11.0);
+        // The launch-pad radius does not take the margin ([council]).
+        assert_eq!(rules().params.launch_pad_radius, 12.0);
+    }
+
+    /// WI 5548: "Crossroads must still pass". Astra's witness (ref-8 review)
+    /// has at least 1.8 m to spare at the outermost pad.
+    #[test]
+    fn crossroads_passes_check_1_at_13_2_m() {
+        let f = Field::crossroads();
+        assert_eq!(check_routes(&f, rules().reachability_radius()), vec![]);
+        assert_eq!(check_field(&f, &rules()), vec![]);
     }
 
     #[test]
@@ -1312,6 +1403,46 @@ mod tests {
         assert!(check_routes(&f, 20.0)
             .iter()
             .any(|x| matches!(x, FieldViolation::PadNotConnected { gate: 1, .. })));
+    }
+
+    /// A5 (korg:5558), Astra's fixture: the pad sweep at the ref-8 radius.
+    /// Gate 1's west column of pads moves from x = 45 to x = 43 (still 13 m
+    /// inside the gate's west edge at x = 30, legal under the 12 m pad
+    /// reservation), and a wall ends at that edge. Each moved pad has 13 m
+    /// of clearance: enough for a 12 m test disc, not for check 1's
+    /// 13.2 m. The gate centre and the gate-to-gate route stay usable.
+    #[test]
+    fn check_1_sweeps_the_pads_at_the_margin_radius() {
+        let mut f = open_field();
+        let moved: Vec<Vec2> = f.gates[0]
+            .pads
+            .iter()
+            .filter(|p| p.x == 45.0)
+            .copied()
+            .collect();
+        assert_eq!(moved.len(), 4);
+        for p in f.gates[0].pads.iter_mut().filter(|p| p.x == 45.0) {
+            p.x = 43.0;
+        }
+        f.obstacles.push(wall(1, 10.0, 390.0, 30.0, 510.0));
+        assert_eq!(rules().reachability_radius(), 13.2);
+        assert_eq!(check_routes(&f, 12.0), vec![]);
+        let v = check_field(&f, &rules());
+        let mut cut: Vec<Vec2> = v
+            .iter()
+            .filter_map(|x| match x {
+                FieldViolation::PadNotConnected { gate: 1, pad } => Some(f.gates[0].pads[*pad]),
+                _ => None,
+            })
+            .collect();
+        cut.sort_by(|a, b| a.y.total_cmp(&b.y));
+        let want: Vec<Vec2> = moved.iter().map(|p| Vec2::new(43.0, p.y)).collect();
+        assert_eq!(cut, want, "{v:?}");
+        assert!(
+            v.iter()
+                .all(|x| matches!(x, FieldViolation::PadNotConnected { gate: 1, .. })),
+            "only the moved pads: {v:?}"
+        );
     }
 
     // ------------------------------------------------------------ check 2
@@ -1430,9 +1561,10 @@ mod tests {
         r.catalogue.lob_scatter_fraction = 0.0;
         assert_eq!((tick(&r, L1), tick(&r, L2)), (65, 60));
         let b = earliest_impacts(&f, &r).unwrap();
+        // Each reach carries the lob tolerances (C2, korg:5562).
         assert_eq!(
             (bound(&b, 1, 3, L2).reach, bound(&b, 1, 3, L1).reach),
-            (628.0, 420.0)
+            (628.0 + 2.0 * LOB_EPSILON, 420.0 + 2.0 * LOB_EPSILON)
         );
 
         // Deployment interval 2 → 3: the last deployment is tick 69, and

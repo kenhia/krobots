@@ -7,8 +7,11 @@ verbatim). He accepted all of them, so the passages that were marked
 (§11). He added two things, each marked "ref-8": reachability is checked for
 a disc 10% larger than the largest chassis (§9.1), and a starting survey
 (§2.2, one new match parameter). ref-7 is frozen as
-`drafts/reference-config-v7.md`. The simulator on `main` implements ref-7;
-the two ref-8 additions are not built yet. Astra reviewed this text; its
+`drafts/reference-config-v7.md`. As of sprint 002, the simulator follows draft
+v9 and ref-8 for the simulation core, sensing, unit life cycle and weapons.
+Firing reveals, hit reports, scoring, arena broadcasts and segment end are
+scheduled for sprint 003. Coaches, orders and the spec scout's fixed
+controller follow later. Astra reviewed this text; its
 corrections are in ([reviews/ken-rulings-astra.md](reviews/ken-rulings-astra.md)).
 
 Before the combat build Astra also settled three things a builder would have
@@ -336,6 +339,13 @@ is ignored. The firing unit's own footprint is ignored. An enemy selected by
 the first-contact rule is hit when a uniform draw `u` in `[0,1)` satisfies
 `u < p`.
 
+ref-8 [council]: In V0 beam geometry, a spatial discrepancy of at most
+`1e-9 m` is treated as equality when testing boundary contact, maximum range
+and contact ties. A ray within this tolerance of tangency is treated as
+tangent. For a tie, compare every candidate with the least contact distance,
+then every remaining footprint with the least centre distance. Numerical
+tolerance must not make the result depend on collection order.
+
 ### 4.6 Lob emitters
 
 | Lob | Price | Mass | Slots | Power | Min range | Max range | Flight | Blast radius | Cooldown | Energy | Reveal radius |
@@ -362,6 +372,24 @@ the first-contact rule is hit when a uniform draw `u` in `[0,1)` satisfies
   the blast tags whatever units it covers.
 - Every unit whose centre is within the blast radius of the impact point
   takes the full power. There is no roll.
+
+ref-8 [council]: In V0 lob geometry, a spatial discrepancy of at most
+`1e-9 m` is treated as equality when testing the field boundary, either
+limit of the emitter's range, and the blast radius. Test the field boundary
+first. An aim coordinate within this tolerance of a field boundary is set
+to that boundary. Calculate the launch distance from the firing unit's
+centre after movement to the resulting aim point. A distance within this
+tolerance of a range limit is treated as that limit for acceptance and
+scatter. A unit whose centre is within this tolerance of the blast boundary
+is inside the blast. These conventions do not clamp or move the scattered
+impact point.
+
+ref-8 [council]: A lob blast is tested against the centres of deployed,
+unprotected active and stunned units, including the firing unit and its
+teammates. Waiting units, protected units and disabled markers are ignored
+and generate no hit record. A stunned unit inside grace generates an
+invalid hit record under ruleset §4. The blast is not screened by
+obstacles, launch pads, other units or the field boundary.
 
 ### 4.7 Recovery
 
@@ -427,6 +455,22 @@ launch tick, stable firing-unit identity, emitter number and draw purpose.
 Beam accuracy, lob scatter radius and lob scatter direction have distinct draw
 purposes. The order of firing requests, the number of other accepted shots and
 the order of impact resolution do not affect those draws.
+
+ref-8 [council]: An emitter's ready tick is initially its unit's deployment
+tick. An accepted shot on tick `t` sets that emitter's ready tick to
+`t + C`. The emitter is ready whenever the current tick is at least its
+ready tick. A refusal leaves the ready tick unchanged. Readiness alone does
+not establish that a request is legal or affordable.
+
+ref-8 [council]: A firing request returns `Fired` or one refusal reason.
+Where several reasons apply, use the first applicable reason in this order:
+nonexistent emitter, duplicate request, wrong aim kind, non-finite aim,
+protected unit, emitter not ready, lob aim outside the field, lob aim
+outside the emitter's permitted distance, insufficient energy. The first
+four reasons each record one controller fault. Naming an existing emitter
+reserves its request for that tick before the remaining checks, even when
+the request is refused. A request result describes acceptance for launch
+only.
 
 ## 5. Movement and energy
 
@@ -685,6 +729,12 @@ positive radius, and polygons are simple, convex and of positive area.
    1 m grid and swept-segment checks. A geometrically possible route too
    narrow or poorly aligned for that search may require the field author to
    widen or reposition it. [agreed]
+
+   [council] For V0 route certification, a clearance shortfall of at most
+   `1e-9 m` is treated as tangential contact. This numerical tolerance
+   applies to the test disc's clearance from static obstacles and the field
+   boundary, including pad-to-centre sweeps. It does not change the test
+   radius or the physical movement rules.
 2. No static obstacle overlaps a gate area, and no two gate areas overlap.
    Overlap means a shared region of positive area. A shared boundary point
    or edge is allowed. [agreed]
@@ -914,8 +964,8 @@ Ken reviewed every rule change sprint 001 made, one at a time
 | Where | What |
 | --- | --- |
 | §2.1, §4.4, §5, §6, §9.1 | Every passage marked [council] from ref-5, ref-6 and ref-7 is now [agreed]: accepted as written. |
-| §9.1 check 1 | [Ken] Reachability is checked for a disc 10% larger than the largest chassis (13.2 m). Not built yet. |
-| §2, §2.2 | [Ken] Starting survey: a team's picture starts with what is visible from its gate centre. Radius 200 m; static obstacles only; own pads and waiting units ignored [agreed: "Yes, as proposed"]. Timing, identity and the rest of §2.2 [council]. Not built yet. |
+| §9.1 check 1 | [Ken] Reachability is checked for a disc 10% larger than the largest chassis (13.2 m). Built in sprint 002. |
+| §2, §2.2 | [Ken] Starting survey: a team's picture starts with what is visible from its gate centre. Radius 200 m; static obstacles only; own pads and waiting units ignored [agreed: "Yes, as proposed"]. Timing, identity and the rest of §2.2 [council]. Built in sprint 002. |
 | §11 | C7 and C8 accepted. C8 is a starting value to tune (§4.7). |
 | ruleset v9 | The field boundary is known "if the match provides it" [Ken]; in V0 it always is [council]. One contact identity per enemy unit for the whole team [Ken]. |
 | held, in korg | Three brainstorms Ken asked for, all for later: physics in collisions (5545), see-through obstacles (5546), unknown boundaries and non-rectangular fields (5547). |

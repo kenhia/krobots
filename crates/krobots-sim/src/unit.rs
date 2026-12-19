@@ -198,6 +198,15 @@ pub enum RulesProblem {
     Negative(&'static str),
     /// A derived figure would not fit its type.
     TooLarge(&'static str),
+    /// A beam or lob row with a figure out of its domain (B6, korg:5560):
+    /// range, energy, power, reveal radius, blast radius, flight, or a
+    /// cooldown or flight that would carry a tick past `u32::MAX`.
+    BadEmitter {
+        /// The row.
+        id: ComponentId,
+        /// The figure.
+        field: &'static str,
+    },
     /// The launch pad cannot hold the largest legal unit.
     PadTooSmall {
         /// Launch pad radius.
@@ -219,12 +228,12 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// The ref-6 configuration.
-    pub fn ref6() -> Self {
+    /// The ref-8 configuration.
+    pub fn ref8() -> Self {
         Self {
-            catalogue: Catalogue::ref6(),
-            params: MatchParams::ref6(),
-            movement: MovementParams::ref6(),
+            catalogue: Catalogue::ref8(),
+            params: MatchParams::ref8(),
+            movement: MovementParams::ref8(),
         }
     }
 
@@ -246,6 +255,14 @@ impl Rules {
             ("turn_cap", mv.turn_cap),
             ("turn_factor", mv.turn_factor),
             ("launch_pad_radius", self.params.launch_pad_radius),
+            (
+                "beam_accuracy.reference_radius",
+                self.catalogue.beam_accuracy.reference_radius,
+            ),
+            (
+                "beam_accuracy.crossing_divisor",
+                self.catalogue.beam_accuracy.crossing_divisor,
+            ),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -256,11 +273,31 @@ impl Rules {
             ("reverse_fraction", mv.reverse_fraction),
             ("energy_per_metre_per_mass", mv.energy_per_metre_per_mass),
             ("lob_scatter_fraction", self.catalogue.lob_scatter_fraction),
+            ("survey_radius", self.params.survey_radius),
+            ("beam_accuracy.scale", self.catalogue.beam_accuracy.scale),
+            (
+                "beam_accuracy.range_falloff",
+                self.catalogue.beam_accuracy.range_falloff,
+            ),
+            ("beam_accuracy.floor", self.catalogue.beam_accuracy.floor),
+            (
+                "beam_accuracy.ceiling",
+                self.catalogue.beam_accuracy.ceiling,
+            ),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
                 out.push(RulesProblem::Negative(name));
             }
+        }
+        // A chance is held between floor and ceiling; `f64::clamp` needs
+        // `floor ≤ ceiling`, and no chance exceeds 1.
+        let acc = &self.catalogue.beam_accuracy;
+        if acc.floor > acc.ceiling {
+            out.push(RulesProblem::TooLarge("beam_accuracy.floor"));
+        }
+        if acc.ceiling > 1.0 {
+            out.push(RulesProblem::TooLarge("beam_accuracy.ceiling"));
         }
         if self.params.max_roster_units == 0 {
             out.push(RulesProblem::NotPositive("max_roster_units"));
@@ -277,6 +314,23 @@ impl Rules {
         if last.checked_mul(self.params.deployment_interval).is_none() {
             out.push(RulesProblem::TooLarge("last deployment tick"));
         }
+        // The life cycle's deadlines (A7, korg:5558): a stun can begin on
+        // the segment's last tick, so that tick plus the grace and plus the
+        // reboot time must still be ticks, for either reboot time.
+        let p = &self.params;
+        let last_tick = u64::from(p.segment_ticks.saturating_sub(1));
+        let tick_max = u64::from(u32::MAX);
+        let reboots = [p.reboot_ticks, p.fast_reboot_ticks];
+        if reboots
+            .iter()
+            .any(|&d| last_tick + p.stun_grace_wide(d) > tick_max)
+        {
+            out.push(RulesProblem::TooLarge("stun grace"));
+        }
+        if reboots.iter().any(|&d| last_tick + u64::from(d) > tick_max) {
+            out.push(RulesProblem::TooLarge("reboot return tick"));
+        }
+        out.extend(self.emitter_problems(last_tick));
         let largest = self.catalogue.largest_radius();
         if self.params.launch_pad_radius < largest {
             out.push(RulesProblem::PadTooSmall {
@@ -285,6 +339,59 @@ impl Rules {
             });
         }
         out
+    }
+
+    /// Each beam and lob row's figures (B6, korg:5560). A shot on the
+    /// segment's last tick must leave a representable ready tick, and a lob
+    /// launched then a representable landing tick.
+    fn emitter_problems(&self, last_tick: u64) -> Vec<RulesProblem> {
+        use crate::catalogue::ComponentKind;
+        let tick_max = u64::from(u32::MAX);
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+        let mut out = Vec::new();
+        for c in &self.catalogue.components {
+            let mut bad = |ok: bool, field: &'static str| {
+                if !ok {
+                    out.push(RulesProblem::BadEmitter { id: c.id, field });
+                }
+            };
+            match &c.kind {
+                ComponentKind::Beam(b) => {
+                    bad(b.power > 0, "power");
+                    bad(positive(b.range), "range");
+                    bad(non_negative(b.energy), "energy");
+                    bad(non_negative(b.reveal_radius), "reveal_radius");
+                    bad(last_tick + u64::from(b.cooldown) <= tick_max, "cooldown");
+                }
+                ComponentKind::Lob(l) => {
+                    bad(l.power > 0, "power");
+                    bad(
+                        non_negative(l.min_range) && l.min_range <= l.max_range,
+                        "min_range",
+                    );
+                    bad(positive(l.max_range), "max_range");
+                    bad(non_negative(l.blast_radius), "blast_radius");
+                    bad(non_negative(l.energy), "energy");
+                    bad(non_negative(l.reveal_radius), "reveal_radius");
+                    bad(l.flight > 0, "flight");
+                    bad(last_tick + u64::from(l.flight) <= tick_max, "flight");
+                    bad(last_tick + u64::from(l.cooldown) <= tick_max, "cooldown");
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    /// The radius of field validity check 1's test disc: the largest legal
+    /// chassis radius with the reachability margin added (ref-8 §9.1 check
+    /// 1 [Ken]), 13.2 m in ref-8. It follows any change to the largest
+    /// chassis. The 12 m launch-pad radius does not use it, and nor does
+    /// movement, weapon geometry or check 3 ([council]).
+    pub fn reachability_radius(&self) -> f64 {
+        let percent = 100.0 + f64::from(self.params.reachability_margin_percent);
+        self.catalogue.largest_radius() * percent / 100.0
     }
 
     /// Builds any roster choice.
@@ -515,7 +622,7 @@ mod tests {
 
     #[test]
     fn scout_matches_ref6_8_1() {
-        let s = Rules::ref6().build_scout();
+        let s = Rules::ref8().build_scout();
         assert_eq!(s.price, 30);
         assert_eq!(s.radius, 3.0);
         assert_eq!((s.mass, s.thrust), (30.0, 52.5));
@@ -535,7 +642,7 @@ mod tests {
 
     #[test]
     fn trooper_matches_ref6_8_2() {
-        let t = Rules::ref6().build_trooper();
+        let t = Rules::ref8().build_trooper();
         assert_eq!(t.kind, UnitKind::Trooper);
         assert_eq!(t.parts_price, 144);
         assert_eq!(t.price, 137);
@@ -561,7 +668,7 @@ mod tests {
                 Part::sensor(S2, Mount::Rear),
             ],
         );
-        let u = Rules::ref6().build_custom(&d).unwrap();
+        let u = Rules::ref8().build_custom(&d).unwrap();
         assert_eq!(u.sensors.len(), 3);
         assert_eq!(u.sensors[0].spec.range, 40.0);
         assert_eq!(u.sensors[1].bearing, std::f64::consts::FRAC_PI_2);
@@ -570,7 +677,7 @@ mod tests {
 
     #[test]
     fn recovery_parts_add_reboots_and_shorten_them() {
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let d = CustomDesign::new(
             "tough",
             Chassis::M,
@@ -621,7 +728,7 @@ mod tests {
     fn k5_part_order_does_not_change_the_physics() {
         // ref-6 legal L: D1, three P1, two P2. Summed in list order, 0.5 ×
         // 3 + 1.2 × 2 is 3.9000000000000004 one way and 3.9 the other.
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let orders = [
             vec![P1, P1, P1, P2, P2, D1],
             vec![P2, P2, P1, P1, P1, D1],
@@ -644,8 +751,8 @@ mod tests {
 
     #[test]
     fn ref6_rules_have_no_problems_and_bad_ones_are_reported() {
-        assert_eq!(Rules::ref6().check(), vec![]);
-        let mut r = Rules::ref6();
+        assert_eq!(Rules::ref8().check(), vec![]);
+        let mut r = Rules::ref8();
         r.movement.accel_divisor = 0.0;
         r.movement.speed_cap = f64::NAN;
         r.params.launch_pad_radius = 10.0;
@@ -662,6 +769,125 @@ mod tests {
         assert!(p.contains(&RulesProblem::DuplicateRow(
             crate::catalogue::DuplicateRow::Component(D1)
         )));
+    }
+
+    /// B6 (korg:5560): a beam or lob row with a malformed figure is refused.
+    /// A `NaN` energy cost would pass the affordability test (`e < NaN` is
+    /// false) and then corrupt stored energy; a negative one would make
+    /// energy.
+    #[test]
+    fn malformed_emitter_rows_are_refused() {
+        use crate::catalogue::ComponentId::{B1, L1};
+        use crate::catalogue::ComponentKind;
+        let with = |id: ComponentId, change: fn(&mut ComponentKind)| {
+            let mut r = Rules::ref8();
+            let row = r
+                .catalogue
+                .components
+                .iter_mut()
+                .find(|c| c.id == id)
+                .unwrap();
+            change(&mut row.kind);
+            r.check()
+        };
+        let bad = |id, field| vec![RulesProblem::BadEmitter { id, field }];
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.energy = f64::NAN
+            }),
+            bad(B1, "energy")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.energy = -8.0
+            }),
+            bad(B1, "energy")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.range = 0.0
+            }),
+            bad(B1, "range")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.range = f64::INFINITY
+            }),
+            bad(B1, "range")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.power = 0
+            }),
+            bad(B1, "power")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.reveal_radius = -1.0
+            }),
+            bad(B1, "reveal_radius")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.cooldown = u32::MAX
+            }),
+            bad(B1, "cooldown")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.energy = f64::NAN
+            }),
+            bad(L1, "energy")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.min_range = 500.0
+            }),
+            bad(L1, "min_range")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.blast_radius = f64::NAN
+            }),
+            bad(L1, "blast_radius")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.flight = 0
+            }),
+            bad(L1, "flight")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.flight = u32::MAX
+            }),
+            bad(L1, "flight")
+        );
+    }
+
+    /// A7 (korg:5558): rules whose stun grace, or whose latest possible
+    /// finishing or return tick (a stun on the segment's last tick plus the
+    /// grace or the reboot time), cannot be held as a tick are refused. A
+    /// long reboot that still fits is accepted.
+    #[test]
+    fn life_cycle_ticks_that_cannot_be_represented_are_refused() {
+        let with = |reboot: u32, fast: u32, percent: u32| {
+            let mut r = Rules::ref8();
+            r.params.reboot_ticks = reboot;
+            r.params.fast_reboot_ticks = fast;
+            r.params.stun_grace_percent = percent;
+            r.check()
+        };
+        assert_eq!(with(107_374_183, 90, 40), vec![]);
+        let grace = RulesProblem::TooLarge("stun grace");
+        let back = RulesProblem::TooLarge("reboot return tick");
+        // A grace of 150 × 4,294,967,295% does not fit a tick.
+        assert_eq!(with(150, 90, u32::MAX), vec![grace.clone()]);
+        // A stun on tick 5,999 could not return.
+        assert_eq!(with(u32::MAX - 100, 90, 40), vec![back.clone()]);
+        assert_eq!(with(150, u32::MAX - 100, 40), vec![back.clone()]);
+        // Grace above 100% can outrun the return.
+        assert_eq!(with(u32::MAX / 2, 90, 200), vec![grace]);
     }
 
     #[test]
@@ -682,7 +908,7 @@ mod tests {
                 Part::new(Plate),
             ],
         );
-        let u = Rules::ref6().build_custom(&d).unwrap();
+        let u = Rules::ref8().build_custom(&d).unwrap();
         assert_eq!(u.thrust, 200.0);
         assert_eq!(u.energy_capacity, 350.0);
         assert!((u.recharge - 1.7).abs() < 1e-12);
@@ -698,7 +924,7 @@ mod tests {
     #[test]
     fn every_legal_recovery_combination() {
         // K9: (R1 count, R2 count) → (reboots, reboot ticks, grace).
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let cases = [
             (0, 0, 1, 150, 60),
             (1, 0, 2, 150, 60),
@@ -726,7 +952,7 @@ mod tests {
     fn complete_sensor_and_emitter_records() {
         // K9: the scout's sensor, and every fitted record carried through
         // whole, not just its range.
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let scout = rules.build_scout();
         assert_eq!(scout.sensors.len(), 2);
         assert_eq!(scout.sensors[1].spec, rules.catalogue.scout.sensor);
@@ -805,7 +1031,7 @@ mod tests {
                 Part::new(B1),
             ],
         );
-        let u = Rules::ref6().build_custom(&d).unwrap();
+        let u = Rules::ref8().build_custom(&d).unwrap();
         let ids: Vec<ComponentId> = u
             .emitters
             .iter()
@@ -818,7 +1044,7 @@ mod tests {
 
     #[test]
     fn illegal_designs_are_refused_with_every_reason() {
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let no_drive_no_power =
             CustomDesign::new("brick", Chassis::S, vec![Part::new(Plate), Part::new(B1)]);
         let e = rules.build_custom(&no_drive_no_power).unwrap_err();

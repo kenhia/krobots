@@ -282,6 +282,55 @@ pub struct Catalogue {
     /// `ρ = 0.03 × launch_distance × sqrt(u)`). Shared by field validity
     /// check 3 and, from sprint 002, by firing, so the two cannot drift.
     pub lob_scatter_fraction: f64,
+    /// The beam hit chance (ref-8 §4.5).
+    pub beam_accuracy: BeamAccuracy,
+}
+
+/// The beam hit chance (ref-8 §4.5):
+///
+/// ```text
+/// p = scale × (r ÷ reference_radius) × (1 − range_falloff × d ÷ range)
+///       ÷ (1 + vt ÷ crossing_divisor)
+/// ```
+///
+/// held between `floor` and `ceiling`; in ref-8 `0.9 × (r ÷ 8) × (1 − 0.6 ×
+/// d ÷ range) ÷ (1 + vt ÷ 2)`, held between 0.05 and 0.95.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeamAccuracy {
+    /// The leading factor, 0.9.
+    pub scale: f64,
+    /// The radius at which the size factor is 1, metres (8: the M chassis).
+    pub reference_radius: f64,
+    /// How much of the chance is lost at full range, 0.6.
+    pub range_falloff: f64,
+    /// The crossing speed, m/tick, that halves the chance, 2.
+    pub crossing_divisor: f64,
+    /// The least chance, 0.05.
+    pub floor: f64,
+    /// The greatest chance, 0.95.
+    pub ceiling: f64,
+}
+
+impl BeamAccuracy {
+    /// The ref-8 values.
+    pub fn ref8() -> Self {
+        Self {
+            scale: 0.9,
+            reference_radius: 8.0,
+            range_falloff: 0.6,
+            crossing_divisor: 2.0,
+            floor: 0.05,
+            ceiling: 0.95,
+        }
+    }
+
+    /// The chance that a beam of `range` hits a target of radius `r` whose
+    /// footprint it meets at distance `d`, crossing the beam at `vt`.
+    pub fn chance(&self, r: f64, d: f64, range: f64, vt: f64) -> f64 {
+        let p = self.scale * (r / self.reference_radius) * (1.0 - self.range_falloff * d / range)
+            / (1.0 + vt / self.crossing_divisor);
+        p.clamp(self.floor, self.ceiling)
+    }
 }
 
 /// A catalogue id that appears on more than one row.
@@ -304,8 +353,8 @@ fn deg(d: f64) -> f64 {
 }
 
 impl Catalogue {
-    /// The ref-6 catalogue.
-    pub fn ref6() -> Self {
+    /// The ref-8 catalogue (its rows are unchanged since ref-6).
+    pub fn ref8() -> Self {
         use ComponentId::*;
         use ComponentKind as K;
         let c = |id, price, mass, slots, max_per_unit, kind| ComponentSpec {
@@ -479,6 +528,7 @@ impl Catalogue {
             },
             standard_discount_percent: 5,
             lob_scatter_fraction: 0.03,
+            beam_accuracy: BeamAccuracy::ref8(),
         }
     }
 
@@ -559,7 +609,7 @@ mod tests {
     #[test]
     fn trooper_price_follows_the_rounding_rule() {
         // 95% of 144 is 136.8, which rounds to 137 (ref-6 §7).
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         assert_eq!(discounted_price(144, cat.standard_discount_percent), 137);
         assert_eq!(cat.trooper.price, 137);
         // Halves round up: 95% of 10 is 9.5.
@@ -568,7 +618,7 @@ mod tests {
 
     #[test]
     fn every_component_and_chassis_has_one_row() {
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         let chassis: Vec<Chassis> = cat.chassis.iter().map(|c| c.chassis).collect();
         assert_eq!(chassis, [Chassis::S, Chassis::M, Chassis::L]);
         assert_eq!(cat.components.len(), 17);
@@ -581,7 +631,7 @@ mod tests {
 
     #[test]
     fn k10_duplicate_rows_are_reported() {
-        let mut cat = Catalogue::ref6();
+        let mut cat = Catalogue::ref8();
         cat.chassis.push(cat.chassis[0].clone());
         cat.components.push(cat.components[3].clone());
         assert_eq!(
@@ -597,7 +647,7 @@ mod tests {
     /// slots.
     #[test]
     fn chassis_rows_match_ref6_3() {
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         let rows = [
             (Chassis::S, 20, 5.0, 40.0, 2, 4),
             (Chassis::M, 45, 8.0, 90.0, 4, 7),
@@ -618,7 +668,7 @@ mod tests {
     fn component_rows_match_ref6_4() {
         use ComponentId::*;
         use ComponentKind as K;
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         let a120 = 120f64.to_radians();
         let rows: [(ComponentId, u32, f64, u32, Option<u32>, ComponentKind); 17] = [
             (D1, 10, 10.0, 1, None, K::Drive { thrust: 60.0 }),
@@ -811,7 +861,7 @@ mod tests {
 
     #[test]
     fn extremes_used_by_the_validity_checks() {
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         assert_eq!(cat.largest_radius(), 12.0);
         assert_eq!(cat.longest_lob_range(), 600.0);
     }

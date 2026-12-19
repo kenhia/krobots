@@ -7,11 +7,12 @@ now [agreed]. He amended one (§2: the field boundary is known "if the match
 provides it") and added two rules, each marked "v9": a starting survey (§2,
 detail in reference configuration ref-8 §2.2) and one contact identity per
 enemy unit for the whole team (§6.1). He also accepted C7, so a missed beam
-ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. The
-simulator on `main` implements draft v8. It already supplies the V0 field
-boundary and preserves team-local contact identities across observations.
-The starting survey and the revised field reachability check in ref-8 remain
-to be built. Astra reviewed this text and its corrections are in
+ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. As of sprint
+002, the simulator follows draft v9 and ref-8 for the simulation core,
+sensing, unit life cycle and weapons. Firing reveals, hit reports, scoring,
+arena broadcasts and segment end are scheduled for sprint 003. Coaches, orders
+and the spec scout's fixed controller follow later. Astra reviewed this text
+and its corrections are in
 ([../reference-config/reviews/ken-rulings-astra.md](../reference-config/reviews/ken-rulings-astra.md)).
 
 Before the combat build, Astra also named six places where a builder would
@@ -422,6 +423,17 @@ under §6.1.
   return. A disabled unit reports its final change of state. Earlier reports
   may be retained with their observation ticks. Hit reports remain subject to
   §5.3.
+- v9 [council]: An active unit, including a protected one, also reports the
+  ready tick of each of its emitters, in emitter order. Its own controller,
+  its teammates and its coach receive this information at the observation
+  step. The reports of waiting, stunned and disabled units are unchanged.
+- v9 [council]: A unit's controller alone receives the result of each firing
+  request it issued, in request order. Each result says whether the request
+  fired or was refused and, if refused, why. Results become available at the
+  next observation step and are supplied once, on the controller's next call.
+  A stun does not discard pending results. These acknowledgements reveal no
+  contact, obstruction, impact, hit, miss, foul, accuracy draw or effect on
+  any unit.
 - A team never learns an enemy's component list. It can infer from size,
   speed and what the unit fires.
 - Controllers and coaches get **no** live score, no global object

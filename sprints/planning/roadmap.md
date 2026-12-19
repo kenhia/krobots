@@ -15,13 +15,25 @@ The fuller version of this plan, with what each step has to prove, is
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
   reachability margin, a starting survey and one contact identity per enemy
-  unit. The simulator implements v8 and ref-7; sprint 002 brings it up.
+  unit. As of sprint 002, the simulator follows draft v9 and ref-8 for the
+  simulation core, sensing, unit life cycle and weapons. Firing reveals, hit
+  reports, scoring, arena broadcasts and segment end are scheduled for
+  sprint 003. Coaches, orders and the spec scout's fixed controller follow
+  later.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
   and replays bit for bit, whatever the team order, unit order, or the
   order of the field's gate and obstacle arrays. Shipped 2026-12-19 after
   four review rounds by Claude and Astra.
+- **Sprint 002, combat: unit life cycle, beams and lobs: shipped** (korg
+  proposal 5554, work items 5548 to 5551;
+  [record](../002-combat-life-cycle-beams-lobs.md)). The ref-8 catch-up,
+  the unit life cycle, firing requests with private results and ready
+  ticks, beams and lobs, reviewed over four rounds by Claude and Astra.
+- **Sprint 003, combat scoring and segment end: next** (korg proposal
+  5555).
+
 ## Next
 
 V0, the pre-league build. Roughly one sprint each, in this order:
@@ -29,8 +41,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
 1. ~~Sim core without weapons~~: done in sprint 001.
 2. Combat and scoring, in two sprints. Every worked example in the ruleset is
    a test.
-   - Sprint 002 (korg proposal 5554): catch up to ref-8, then integrity, stun,
-     grace, reboot, disable, beams and lobs.
+   - ~~Sprint 002 (korg proposal 5554)~~: done: ref-8 catch-up, integrity,
+     stun, grace, reboot, disable, beams and lobs.
    - Sprint 003 (korg proposal 5555): firing reveals, hit reports, credit,
      fouls, last team standing, arena broadcasts, segment end.
 3. Coach and the controller interface; the spec scout's fixed controller.

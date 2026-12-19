@@ -411,7 +411,17 @@ pub fn resolve_movement(
         let b = &mut bodies[i];
         let spent = b.mobility.energy_per_metre * distance;
         b.energy = (b.energy - spent).max(0.0);
-        b.velocity = Vec2::from_heading(b.heading) * b.speed;
+        // A unit standing still has positive-zero speed and velocity: a
+        // product of the heading and a zero speed keeps the signs of the
+        // heading's components, which would tell an observer where a
+        // stationary enemy faces (korg:5558 A1). `-0.0 == 0.0`, so this
+        // also catches a negative zero from the energy cut-off.
+        if b.speed == 0.0 {
+            b.speed = 0.0;
+            b.velocity = Vec2::default();
+        } else {
+            b.velocity = Vec2::from_heading(b.heading) * b.speed;
+        }
         let mut s = std::mem::take(&mut stopped_by[i]);
         s.sort_by_key(|&x| stop_rank(x));
         s.dedup();
@@ -610,7 +620,7 @@ mod tests {
     }
 
     fn trooper() -> UnitSpec {
-        Rules::ref6().build_trooper()
+        Rules::ref8().build_trooper()
     }
 
     fn open() -> Surroundings<'static> {
@@ -691,6 +701,32 @@ mod tests {
         b.speed = -t.reverse_speed;
         let (_, s) = plan(&b, go(-t.reverse_speed).unwrap());
         assert_eq!(s, -(0.5 / t.energy_per_metre));
+    }
+
+    /// korg:5558 A1: whatever its heading, a unit that ends a movement
+    /// step at rest has positive-zero speed and velocity, including an
+    /// empty unit cut off in reverse (whose planned speed is `-0.0`).
+    #[test]
+    fn a_unit_at_rest_has_positive_zero_speed_and_velocity() {
+        let t = trooper();
+        for heading in [0.0, PI, -PI, 3.0 * PI / 4.0, -PI / 4.0, 2.0] {
+            for (speed, energy, cmd) in [
+                (0.0, 100.0, None),
+                (0.0, 100.0, go(0.0)),
+                (-t.reverse_speed, 0.0, go(-t.reverse_speed)),
+            ] {
+                let mut b = vec![body_of(&t, 500.0, 500.0, heading)];
+                b[0].speed = speed;
+                b[0].energy = energy;
+                resolve_movement(&open(), &mut b, &[cmd]);
+                let bits = (
+                    b[0].speed.to_bits(),
+                    b[0].velocity.x.to_bits(),
+                    b[0].velocity.y.to_bits(),
+                );
+                assert_eq!(bits, (0, 0, 0), "heading {heading}, speed {speed}");
+            }
+        }
     }
 
     #[test]
@@ -919,7 +955,7 @@ mod tests {
     fn a_crowd_terminates_and_never_overlaps() {
         // 24 scouts (radius 3) in a ring of radius 30, 7.85 m apart, all
         // driving to the centre at once: they jam within a few ticks.
-        let s = Rules::ref6().build_scout();
+        let s = Rules::ref8().build_scout();
         let n = 24;
         let mut b: Vec<Body> = (0..n)
             .map(|k| {
@@ -946,7 +982,7 @@ mod tests {
     /// results for each body.
     #[test]
     fn body_order_does_not_change_any_result() {
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let specs = [
             rules.build_trooper(),
             rules.build_scout(),
@@ -1033,7 +1069,7 @@ mod tests {
     #[test]
     fn a_unit_that_can_pay_runs_indefinitely_and_one_that_cannot_slows() {
         // ref-6 §5: a fast design with a small plant sprints, then slows.
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let runner = rules.build(&reference::twin_beam_runner()).unwrap();
         let mut b = vec![body_of(&runner, 100.0, 100.0, 0.0)];
         let mut env = open();
@@ -1146,7 +1182,7 @@ mod cp2_tests {
     /// half a tick and must pass.
     #[test]
     fn m1_a_scout_passes_exactly_between_two_closed_pads() {
-        let scout = Rules::ref6().build_scout();
+        let scout = Rules::ref8().build_scout();
         let env = pads(Vec2::new(165.0, 435.0), Vec2::new(165.0, 465.0));
         let mut b = vec![free(164.0, 450.0, 0.0, 2.0, scout.radius)];
         let out = resolve_movement(&env, &mut b, &[go(2.0)]);
@@ -1271,7 +1307,7 @@ mod cp2_tests {
     /// its full 0.5 m and keeps its speed.
     #[test]
     fn o1_in_a_rear_end_contact_only_the_rear_unit_stops() {
-        let t = Rules::ref6().build_trooper();
+        let t = Rules::ref8().build_trooper();
         let mut b = vec![
             free(500.0, 500.0, 0.0, 1.5, t.radius),
             free(516.5, 500.0, 0.0, 0.5, t.radius),
@@ -1654,7 +1690,7 @@ mod cp3_tests {
     /// collision a third of the way through must not change that.
     #[test]
     fn n2_a_slow_end_of_tick_stop_survives_an_unrelated_collision() {
-        let t = Rules::ref6().build_trooper();
+        let t = Rules::ref8().build_trooper();
         assert_eq!(t.radius, 8.0);
         let slow = 0.015625;
         let a = free(1391.984375, 300.0, 0.0, slow, t.radius);

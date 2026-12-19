@@ -217,7 +217,7 @@ mod tests {
 
     #[test]
     fn every_design_matches_ref6_9_2() {
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         assert_eq!(designs().len(), TABLE_9_2.len());
         for (choice, row) in designs().iter().zip(TABLE_9_2) {
             let (name, price, mass, used, total, ip, speed) = row;
@@ -245,7 +245,7 @@ mod tests {
 
     #[test]
     fn every_roster_is_legal_and_matches_ref6() {
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         assert_eq!(rosters().len(), ROSTER_TABLE.len());
         for (roster, row) in rosters().iter().zip(ROSTER_TABLE) {
             let (name, units, total, standard) = row;
@@ -278,7 +278,7 @@ mod tests {
             &[(10, "XS scout"), (11, "Minimum armed"), (3, "Minimum unit")],
             &[(24, "Minimum unit")],
         ];
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         let all = rosters();
         assert_eq!(all.len(), want.len());
         for (roster, runs) in all.iter().zip(want) {
@@ -298,7 +298,7 @@ mod tests {
     fn cheapest_figures_in_intent_8_hold() {
         // ref-6 §10 intent 8: cheapest armed 53, cheapest custom 38, and an
         // all-armed custom swarm is 18 units, not 24.
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         assert_eq!(rules.build(&minimum_armed()).unwrap().price, 53);
         assert_eq!(rules.build(&minimum_unit()).unwrap().price, 38);
         assert_eq!(rules.params.team_budget / 53, 18);

@@ -65,12 +65,22 @@ under fog of war, two to five teams to a field. Teams are meant to be
 optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
-**Status: sim core, no weapons yet** (sprint 001). The ruleset is draft v9 and
-the numbers are ref-8; the simulator implements v8 and ref-7 until sprint 002. `krobots-sim` simulates the field, rosters,
-deployment, movement and collision, energy, sensing, the team picture and
-the tick, with the weapon steps still empty. `krobots-run` plays a headless
-Crossroads segment with a drive-and-look test team and prints the result
-record (labelled `compute: unmetered`) and its final-state hash.
+**Status: sim core, unit life cycle, beams and lobs** (sprints 001 and
+002 shipped; sprint 003, scoring and segment end, is next).
+The ruleset is draft v9 and the numbers are ref-8, and the simulator follows
+both (`RULES_VERSION` `draft-9`, `CONFIG_VERSION` `ref-8`). `krobots-sim`
+simulates the field (with check 1's 13.2 m reachability margin), rosters,
+deployment, each team's starting survey, movement and collision, energy,
+sensing, the team picture, the unit life cycle (integrity, stun, grace,
+reboot, disable), firing requests (ready ticks in the friendly report,
+private request results), beams (first contact with a 1e-9 m tolerance,
+accuracy draws, fouls), lobs (aim limits, flight, scatter, blast, with a
+1e-9 m tolerance), the per-hit record and the tick. Tests can also land
+scripted hits (`Segment::script_hits`).
+`krobots-run` plays a headless Crossroads segment with a drive, look and
+shoot test team and prints the result record (labelled `compute:
+unmetered`) and its final-state hash; `--scripted-hits` plays the
+life-cycle demonstration instead, with every team holding fire.
 
 ### The council
 
@@ -107,6 +117,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
 - `cargo run -p krobots-run -- --seed N` plays one headless segment;
   `--shuffle KEY` reorders teams and units, and `--reverse-gates` and
   `--reverse-obstacles` reverse the field's arrays; none may change the hash.
+  `--scripted-hits` plays the life-cycle demonstration script.
   `--help` lists the reference rosters.
 - Replay tests pin the build: a hash is only comparable within one build.
 - The toolchain is pinned in `rust-toolchain.toml`, mirrored from ksim.
