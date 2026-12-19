@@ -13,10 +13,12 @@
 
 pub mod catalogue;
 pub mod config;
+pub mod field;
 pub mod geom;
 pub mod reference;
 pub mod roster;
 pub mod unit;
+pub mod validity;
 
 /// The ruleset draft this build follows. Every recorded result carries it,
 /// because results are only comparable within one rules version.
