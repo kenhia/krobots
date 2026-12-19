@@ -422,6 +422,17 @@ under §6.1.
   return. A disabled unit reports its final change of state. Earlier reports
   may be retained with their observation ticks. Hit reports remain subject to
   §5.3.
+- v9 [council]: An active unit, including a protected one, also reports the
+  ready tick of each of its emitters, in emitter order. Its own controller,
+  its teammates and its coach receive this information at the observation
+  step. The reports of waiting, stunned and disabled units are unchanged.
+- v9 [council]: A unit's controller alone receives the result of each firing
+  request it issued, in request order. Each result says whether the request
+  fired or was refused and, if refused, why. Results become available at the
+  next observation step and are supplied once, on the controller's next call.
+  A stun does not discard pending results. These acknowledgements reveal no
+  contact, obstruction, impact, hit, miss, foul, accuracy draw or effect on
+  any unit.
 - A team never learns an enemy's component list. It can infer from size,
   speed and what the unit fires.
 - Controllers and coaches get **no** live score, no global object

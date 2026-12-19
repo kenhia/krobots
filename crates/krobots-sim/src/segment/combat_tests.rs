@@ -48,7 +48,7 @@ fn gunners(gate: u32, units: usize, plan: Plan) -> TeamEntry {
     entry_with(gate, units, Box::new(Gunners(plan, 0.0)))
 }
 
-fn beam(emitter: usize, heading: f64) -> FireRequest {
+pub(super) fn beam(emitter: usize, heading: f64) -> FireRequest {
     FireRequest {
         emitter,
         aim: Aim::Heading(heading),
@@ -57,12 +57,12 @@ fn beam(emitter: usize, heading: f64) -> FireRequest {
 
 /// The heading from one point to another (ref-8 §1: forward is
 /// `(cos θ, −sin θ)`).
-fn aim(from: Vec2, to: Vec2) -> f64 {
+pub(super) fn aim(from: Vec2, to: Vec2) -> f64 {
     (-(to.y - from.y)).atan2(to.x - from.x)
 }
 
 /// The accuracy draw a shot's event identity gives (ref-8 §4.9).
-fn draw(s: &Segment, t: u32, gate: u32, k: usize, emitter: usize) -> f64 {
+pub(super) fn draw(s: &Segment, t: u32, gate: u32, k: usize, emitter: usize) -> f64 {
     unit_draw(derive_seed(
         s.seed,
         &[
@@ -74,21 +74,21 @@ fn draw(s: &Segment, t: u32, gate: u32, k: usize, emitter: usize) -> f64 {
     ))
 }
 
-fn unit(s: &Segment, gate: u32, k: usize) -> UnitSummary {
+pub(super) fn unit(s: &Segment, gate: u32, k: usize) -> UnitSummary {
     s.units()
         .into_iter()
         .find(|u| u.gate == gate && u.roster_index == k)
         .expect("deployed")
 }
 
-fn index(s: &Segment, gate: u32, k: usize) -> usize {
+pub(super) fn index(s: &Segment, gate: u32, k: usize) -> usize {
     s.units
         .iter()
         .position(|u| u.team == TeamId(gate) && u.roster_index == k)
         .expect("deployed")
 }
 
-fn run_to(s: &mut Segment, tick: u32) {
+pub(super) fn run_to(s: &mut Segment, tick: u32) {
     while s.tick() <= tick {
         s.step();
     }
@@ -168,6 +168,7 @@ fn a_beam_rolls_once_against_the_enemy_it_meets() {
                 &[HitRecord {
                     tick: 1,
                     launch_tick: 1,
+                    weapon: Weapon::Beam,
                     firer_gate: 1,
                     firer_roster_index: 0,
                     emitter: 0,
@@ -691,3 +692,89 @@ fn cooldowns_and_the_combat_logs_are_in_the_state_hash() {
 }
 
 use std::f64::consts::PI;
+
+/// B1 (korg:5560) in a segment, friend and foe exchanged: gate 1's unit at
+/// (300, 300) fires west along the common tangent of two M footprints
+/// touching at (200, 300). Whichever team each belongs to, "the beam ends
+/// without a hit or a foul" (ref-8 §4.5).
+#[test]
+fn a_tangent_tie_is_no_hit_and_no_foul_whoever_the_pair_belong_to() {
+    fn west_on_1(k: usize, v: &View) -> Vec<FireRequest> {
+        if v.tick == 1 && k == 0 {
+            vec![beam(0, PI)]
+        } else {
+            Vec::new()
+        }
+    }
+    let gate = |n: u32, pads: Vec<Vec2>| {
+        let mut g = Gate::with_cell_pads(
+            n,
+            Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(400.0, 400.0)),
+            Inward::MinusX,
+            200.0,
+        );
+        g.pads = pads;
+        g
+    };
+    let (firer, up, down, away) = (
+        Vec2::new(300.0, 300.0),
+        Vec2::new(200.0, 292.0),
+        Vec2::new(200.0, 308.0),
+        Vec2::new(380.0, 40.0),
+    );
+    for (one, two) in [
+        (vec![firer, away], vec![up, down]),
+        (vec![firer, up], vec![down, away]),
+        (vec![firer, down], vec![up, away]),
+        (vec![firer, away], vec![down, up]),
+    ] {
+        let f = Field {
+            name: "tangent".into(),
+            width: 400.0,
+            height: 400.0,
+            gates: vec![gate(1, one.clone()), gate(2, two.clone())],
+            obstacles: vec![],
+        };
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            f,
+            vec![gunners(1, 2, west_on_1), entry(2, 2, || Box::new(Still))],
+            5,
+        )
+        .unwrap();
+        run_to(&mut s, 1);
+        match s.shots()[0].outcome {
+            BeamOutcome::Tie { distance } => assert!((distance - 100.0).abs() <= 1e-9),
+            other => panic!("{one:?} {two:?}: {other:?}"),
+        }
+        assert!(s.hits().is_empty());
+    }
+}
+
+/// B7 (korg:5560): a fault is recorded per malformed firing request, so a
+/// controller can now raise many a tick; the per-unit count is a `u64`
+/// (this did not compile while it was a `u32`), and 500 bad requests on one
+/// tick are all counted.
+#[test]
+fn fault_counts_are_wide_and_count_every_bad_request() {
+    fn junk(k: usize, v: &View) -> Vec<FireRequest> {
+        if k == 0 && v.tick == 1 {
+            (0..500).map(|_| beam(9, 0.0)).collect()
+        } else {
+            Vec::new()
+        }
+    }
+    let mut s = Segment::new_unvalidated(
+        duel_rules(),
+        duel(),
+        vec![gunners(1, 1, junk), entry(2, 1, || Box::new(Still))],
+        5,
+    )
+    .unwrap();
+    run_to(&mut s, 1);
+    let faults: u64 = unit(&s, 1, 0).command_faults;
+    assert_eq!(faults, 500);
+    let i = index(&s, 1, 0);
+    s.units[i].command_faults = u64::from(u32::MAX) + 1;
+    assert_eq!(unit(&s, 1, 0).command_faults, 1 << 32);
+}

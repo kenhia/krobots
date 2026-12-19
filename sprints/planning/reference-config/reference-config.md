@@ -336,6 +336,13 @@ is ignored. The firing unit's own footprint is ignored. An enemy selected by
 the first-contact rule is hit when a uniform draw `u` in `[0,1)` satisfies
 `u < p`.
 
+ref-8 [council]: In V0 beam geometry, a spatial discrepancy of at most
+`1e-9 m` is treated as equality when testing boundary contact, maximum range
+and contact ties. A ray within this tolerance of tangency is treated as
+tangent. For a tie, compare every candidate with the least contact distance,
+then every remaining footprint with the least centre distance. Numerical
+tolerance must not make the result depend on collection order.
+
 ### 4.6 Lob emitters
 
 | Lob | Price | Mass | Slots | Power | Min range | Max range | Flight | Blast radius | Cooldown | Energy | Reveal radius |
@@ -427,6 +434,22 @@ launch tick, stable firing-unit identity, emitter number and draw purpose.
 Beam accuracy, lob scatter radius and lob scatter direction have distinct draw
 purposes. The order of firing requests, the number of other accepted shots and
 the order of impact resolution do not affect those draws.
+
+ref-8 [council]: An emitter's ready tick is initially its unit's deployment
+tick. An accepted shot on tick `t` sets that emitter's ready tick to
+`t + C`. The emitter is ready whenever the current tick is at least its
+ready tick. A refusal leaves the ready tick unchanged. Readiness alone does
+not establish that a request is legal or affordable.
+
+ref-8 [council]: A firing request returns `Fired` or one refusal reason.
+Where several reasons apply, use the first applicable reason in this order:
+nonexistent emitter, duplicate request, wrong aim kind, non-finite aim,
+protected unit, emitter not ready, lob aim outside the field, lob aim
+outside the emitter's permitted distance, insufficient energy. The first
+four reasons each record one controller fault. Naming an existing emitter
+reserves its request for that tick before the remaining checks, even when
+the request is refused. A request result describes acceptance for launch
+only.
 
 ## 5. Movement and energy
 

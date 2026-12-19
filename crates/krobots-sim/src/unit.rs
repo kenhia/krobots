@@ -198,6 +198,15 @@ pub enum RulesProblem {
     Negative(&'static str),
     /// A derived figure would not fit its type.
     TooLarge(&'static str),
+    /// A beam or lob row with a figure out of its domain (B6, korg:5560):
+    /// range, energy, power, reveal radius, blast radius, flight, or a
+    /// cooldown or flight that would carry a tick past `u32::MAX`.
+    BadEmitter {
+        /// The row.
+        id: ComponentId,
+        /// The figure.
+        field: &'static str,
+    },
     /// The launch pad cannot hold the largest legal unit.
     PadTooSmall {
         /// Launch pad radius.
@@ -321,12 +330,56 @@ impl Rules {
         if reboots.iter().any(|&d| last_tick + u64::from(d) > tick_max) {
             out.push(RulesProblem::TooLarge("reboot return tick"));
         }
+        out.extend(self.emitter_problems(last_tick));
         let largest = self.catalogue.largest_radius();
         if self.params.launch_pad_radius < largest {
             out.push(RulesProblem::PadTooSmall {
                 pad: self.params.launch_pad_radius,
                 largest_unit: largest,
             });
+        }
+        out
+    }
+
+    /// Each beam and lob row's figures (B6, korg:5560). A shot on the
+    /// segment's last tick must leave a representable ready tick, and a lob
+    /// launched then a representable landing tick.
+    fn emitter_problems(&self, last_tick: u64) -> Vec<RulesProblem> {
+        use crate::catalogue::ComponentKind;
+        let tick_max = u64::from(u32::MAX);
+        let positive = |v: f64| v.is_finite() && v > 0.0;
+        let non_negative = |v: f64| v.is_finite() && v >= 0.0;
+        let mut out = Vec::new();
+        for c in &self.catalogue.components {
+            let mut bad = |ok: bool, field: &'static str| {
+                if !ok {
+                    out.push(RulesProblem::BadEmitter { id: c.id, field });
+                }
+            };
+            match &c.kind {
+                ComponentKind::Beam(b) => {
+                    bad(b.power > 0, "power");
+                    bad(positive(b.range), "range");
+                    bad(non_negative(b.energy), "energy");
+                    bad(non_negative(b.reveal_radius), "reveal_radius");
+                    bad(last_tick + u64::from(b.cooldown) <= tick_max, "cooldown");
+                }
+                ComponentKind::Lob(l) => {
+                    bad(l.power > 0, "power");
+                    bad(
+                        non_negative(l.min_range) && l.min_range <= l.max_range,
+                        "min_range",
+                    );
+                    bad(positive(l.max_range), "max_range");
+                    bad(non_negative(l.blast_radius), "blast_radius");
+                    bad(non_negative(l.energy), "energy");
+                    bad(non_negative(l.reveal_radius), "reveal_radius");
+                    bad(l.flight > 0, "flight");
+                    bad(last_tick + u64::from(l.flight) <= tick_max, "flight");
+                    bad(last_tick + u64::from(l.cooldown) <= tick_max, "cooldown");
+                }
+                _ => {}
+            }
         }
         out
     }
@@ -716,6 +769,100 @@ mod tests {
         assert!(p.contains(&RulesProblem::DuplicateRow(
             crate::catalogue::DuplicateRow::Component(D1)
         )));
+    }
+
+    /// B6 (korg:5560): a beam or lob row with a malformed figure is refused.
+    /// A `NaN` energy cost would pass the affordability test (`e < NaN` is
+    /// false) and then corrupt stored energy; a negative one would make
+    /// energy.
+    #[test]
+    fn malformed_emitter_rows_are_refused() {
+        use crate::catalogue::ComponentId::{B1, L1};
+        use crate::catalogue::ComponentKind;
+        let with = |id: ComponentId, change: fn(&mut ComponentKind)| {
+            let mut r = Rules::ref8();
+            let row = r
+                .catalogue
+                .components
+                .iter_mut()
+                .find(|c| c.id == id)
+                .unwrap();
+            change(&mut row.kind);
+            r.check()
+        };
+        let bad = |id, field| vec![RulesProblem::BadEmitter { id, field }];
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.energy = f64::NAN
+            }),
+            bad(B1, "energy")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.energy = -8.0
+            }),
+            bad(B1, "energy")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.range = 0.0
+            }),
+            bad(B1, "range")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.range = f64::INFINITY
+            }),
+            bad(B1, "range")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.power = 0
+            }),
+            bad(B1, "power")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.reveal_radius = -1.0
+            }),
+            bad(B1, "reveal_radius")
+        );
+        assert_eq!(
+            with(B1, |k| if let ComponentKind::Beam(b) = k {
+                b.cooldown = u32::MAX
+            }),
+            bad(B1, "cooldown")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.energy = f64::NAN
+            }),
+            bad(L1, "energy")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.min_range = 500.0
+            }),
+            bad(L1, "min_range")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.blast_radius = f64::NAN
+            }),
+            bad(L1, "blast_radius")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.flight = 0
+            }),
+            bad(L1, "flight")
+        );
+        assert_eq!(
+            with(L1, |k| if let ComponentKind::Lob(l) = k {
+                l.flight = u32::MAX
+            }),
+            bad(L1, "flight")
+        );
     }
 
     /// A7 (korg:5558): rules whose stun grace, or whose latest possible

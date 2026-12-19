@@ -6,7 +6,8 @@
 //!   before every tick, and reversing the field's gate and obstacle arrays
 //!   give the same final state.
 //!
-//! Sprint 002 adds the same for a segment with scripted hits (WI 5549).
+//! Sprint 002 adds the same for a segment with scripted hits (WI 5549), and
+//! for a pairing with lob units (WI 5551).
 //!
 //! "The same final state" is compared three ways: the state hash, every
 //! unit and team summary, and each team's whole controller-visible picture
@@ -33,6 +34,8 @@ fn assert_same(a: &Segment, b: &Segment, what: &str) {
     assert_eq!(a.teams(), b.teams(), "{what}: teams");
     assert_eq!(a.events(), b.events(), "{what}: life events");
     assert_eq!(a.shots(), b.shots(), "{what}: shots");
+    assert_eq!(a.lobs(), b.lobs(), "{what}: lobs");
+    assert_eq!(a.in_flight(), b.in_flight(), "{what}: lobs in flight");
     assert_eq!(a.hits(), b.hits(), "{what}: hits");
     for gate in [1, 2] {
         assert_eq!(a.picture(gate), b.picture(gate), "{what}: picture {gate}");
@@ -258,4 +261,62 @@ fn the_scripted_demonstration_refuses_other_rosters() {
     assert!(run(&["--seed", "3", "--gate1", "Beam batteries"])
         .status
         .success());
+}
+
+/// B2 (korg:5560): a controller declares all persistent private state that
+/// can affect a future command (N8). Two matches that differ only in
+/// whether the test team holds fire, with empty scripts in both, differ in
+/// controller state and hash once the first units have deployed, before
+/// any unit can legally fire (every unit is protected on tick 0).
+#[test]
+fn the_firing_mode_is_declared_controller_state() {
+    let run = |hold_fire: bool| {
+        let m = Match {
+            hold_fire,
+            ..the_match(3)
+        };
+        let mut s = krobots_run::setup(&m, Shuffle::default()).unwrap();
+        s.step();
+        assert!(s.shots().is_empty());
+        (s.controller_states(), s.state_hash())
+    };
+    let (a, b) = (run(false), run(true));
+    assert_ne!(a.0, b.0, "controller states");
+    assert_ne!(a.1, b.1, "hash");
+}
+
+/// WI 5551: "a segment with lobs in flight replays identically under every
+/// shuffle". Mortar battery against Full mixed: lobs are launched, land and
+/// hit, and every reordering gives the same segment.
+#[test]
+fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
+    use krobots_sim::segment::Weapon;
+    let m = Match {
+        teams: vec![
+            (1, 1, reference::mortar_battery()),
+            (2, 2, reference::full_mixed()),
+        ],
+        ..the_match(20261219)
+    };
+    let first = play(&m, Shuffle::default()).unwrap();
+    assert!(first.lobs().iter().any(|l| l.gate == 1));
+    assert!(first
+        .hits()
+        .iter()
+        .any(|h| h.weapon == Weapon::Lob && h.valid));
+    for shuffle in [
+        Shuffle {
+            reverse_teams: true,
+            unit_key: Some(0x10b5),
+            ..Shuffle::default()
+        },
+        Shuffle {
+            reverse_gates: true,
+            reverse_obstacles: true,
+            unit_key: Some(7),
+            ..Shuffle::default()
+        },
+    ] {
+        assert_same(&first, &play(&m, shuffle).unwrap(), &format!("{shuffle:?}"));
+    }
 }

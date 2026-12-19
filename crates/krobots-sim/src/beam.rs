@@ -11,6 +11,11 @@ use crate::geom::{Circle, ConvexPolygon, Shape, Vec2};
 /// purposes").
 pub const BEAM_ACCURACY_PURPOSE: u64 = 0x6265_616d_5f68_6974; // "beam_hit"
 
+/// The spatial tolerance of beam geometry, metres (ref-8 §4.5 [council]):
+/// "a spatial discrepancy of at most `1e-9 m` is treated as equality when
+/// testing boundary contact, maximum range and contact ties."
+pub const BEAM_EPSILON: f64 = 1e-9;
+
 /// A uniform draw in `[0, 1)` from a derived seed: its top 53 bits as a
 /// binary fraction, so every value is exact and 1 is never reached.
 pub fn unit_draw(seed: u64) -> f64 {
@@ -66,18 +71,24 @@ pub enum Contact {
 }
 
 /// The least `t ≥ 0` at which the ray `from + t·dir` (with `dir` a unit
-/// vector) meets the closed disc, a tangent included; `0` if `from` is in
-/// it; `None` if it never does.
+/// vector) meets the closed disc; `0` if `from` is in it; `None` if it never
+/// does. A ray whose clearance from the centre is within [`BEAM_EPSILON`] of
+/// the radius, on either side, is tangent: its half-chord is zero (ref-8
+/// §4.5 [council]: "A ray within this tolerance of tangency is treated as
+/// tangent").
 pub fn ray_circle(from: Vec2, dir: Vec2, c: &Circle) -> Option<f64> {
     let oc = c.centre - from;
     let along = oc.dot(dir);
-    let across = oc.cross(dir);
-    if across.abs() > c.radius {
+    let across = oc.cross(dir).abs();
+    let half = if (across - c.radius).abs() <= BEAM_EPSILON {
+        0.0
+    } else if across > c.radius {
         return None;
-    }
-    let half = (c.radius * c.radius - across * across).max(0.0).sqrt();
+    } else {
+        (c.radius * c.radius - across * across).sqrt()
+    };
     let exit = along + half;
-    if exit < 0.0 {
+    if exit < -BEAM_EPSILON {
         return None;
     }
     Some((along - half).max(0.0))
@@ -85,33 +96,42 @@ pub fn ray_circle(from: Vec2, dir: Vec2, c: &Circle) -> Option<f64> {
 
 /// The least `t ≥ 0` at which the ray meets the closed convex polygon, a
 /// touch at a vertex or along an edge included; `0` if `from` is in it.
+/// Each edge's half-plane is widened by [`BEAM_EPSILON`] measured as a
+/// distance (the edge function is normalised by the edge's length), so a
+/// ray commanded along an edge touches it; the entry distance reported is
+/// that of the binding edge itself, not of its widened line.
 pub fn ray_polygon(from: Vec2, dir: Vec2, p: &ConvexPolygon) -> Option<f64> {
     // Inside is the left of every edge (positive-area winding): for edge
-    // `a → b`, `(b − a) × (x − a) ≥ 0`. Along the ray that is
-    // `f0 + t·k ≥ 0`.
-    let mut enter = f64::NEG_INFINITY;
-    let mut exit = f64::INFINITY;
+    // `a → b` with unit direction `e`, `e × (x − a) ≥ 0`. Along the ray that
+    // is `f0 + t·k`, a signed distance; the tolerant test is `≥ −ε`.
+    let mut enter = f64::NEG_INFINITY; // tolerant
+    let mut enter_exact = 0.0;
+    let mut exit = f64::INFINITY; // tolerant
     for (a, b) in p.edges() {
         let e = b - a;
+        let e = e * (1.0 / e.len());
         let f0 = e.cross(from - a);
         let k = e.cross(dir);
         if k == 0.0 {
-            if f0 < 0.0 {
+            if f0 < -BEAM_EPSILON {
                 return None;
             }
             continue;
         }
-        let t = -f0 / k;
+        let tolerant = (-BEAM_EPSILON - f0) / k;
         if k > 0.0 {
-            enter = enter.max(t);
+            if tolerant > enter {
+                enter = tolerant;
+                enter_exact = -f0 / k;
+            }
         } else {
-            exit = exit.min(t);
+            exit = exit.min(tolerant);
         }
     }
     if enter > exit || exit < 0.0 {
         return None;
     }
-    Some(enter.max(0.0))
+    Some(enter_exact.min(exit).max(0.0))
 }
 
 /// Where a ray from inside the field leaves it.
@@ -151,56 +171,69 @@ pub fn first_contact(
     closed_pads: &[Circle],
     units: &[Footprint],
 ) -> Contact {
+    // Every candidate's contact distance, a contact within the tolerance
+    // of maximum range canonicalised to the range; beyond it, none.
+    let reach = |d: f64| {
+        if (d - range).abs() <= BEAM_EPSILON {
+            Some(range)
+        } else if d < range {
+            Some(d)
+        } else {
+            None
+        }
+    };
     let obstacle = field
         .obstacles
         .iter()
         .filter_map(|o| ray_shape(from, dir, &o.shape))
         .chain(closed_pads.iter().filter_map(|c| ray_circle(from, dir, c)))
+        .filter_map(reach)
         .fold(f64::INFINITY, f64::min);
-    let edge = ray_edge(from, dir, field.width, field.height);
-    // The nearest footprint, by contact distance and then centre distance;
-    // `tied` if another matches both exactly.
-    let mut best: Option<(f64, f64, usize)> = None;
-    let mut tied = false;
-    for u in units {
-        let Some(d) = ray_circle(
-            from,
-            dir,
-            &Circle {
+    let edge = reach(ray_edge(from, dir, field.width, field.height)).unwrap_or(f64::INFINITY);
+    let met: Vec<(f64, &Footprint)> = units
+        .iter()
+        .filter_map(|u| {
+            let c = Circle {
                 centre: u.centre,
                 radius: u.radius,
-            },
-        ) else {
-            continue;
-        };
-        if d > range {
-            continue;
-        }
-        let c = from.dist(u.centre);
-        match best {
-            None => best = Some((d, c, u.key)),
-            Some((bd, bc, _)) => {
-                if (d, c) < (bd, bc) {
-                    best = Some((d, c, u.key));
-                    tied = false;
-                } else if d == bd && c == bc {
-                    tied = true;
-                }
-            }
-        }
+            };
+            ray_circle(from, dir, &c).and_then(reach).map(|d| (d, u))
+        })
+        .collect();
+    // The nearest group: every candidate within the tolerance of the least
+    // contact distance, measured against that least distance, not pairwise,
+    // so the group does not depend on the order candidates are listed in.
+    let least = met
+        .iter()
+        .map(|(d, _)| *d)
+        .fold(obstacle.min(edge), f64::min);
+    if least == f64::INFINITY {
+        return Contact::Nothing;
     }
-    let wall = obstacle.min(edge);
-    match best {
-        Some((d, _, key)) if d < wall => {
-            if tied {
-                Contact::Tie { distance: d }
-            } else {
-                Contact::Unit { key, distance: d }
-            }
-        }
-        _ if wall > range => Contact::Nothing,
-        _ if obstacle <= edge => Contact::Obstacle { distance: obstacle },
-        _ => Contact::Edge { distance: edge },
+    let near = |d: f64| d - least <= BEAM_EPSILON;
+    // An obstacle or the edge in the nearest group takes precedence.
+    if near(obstacle) {
+        return Contact::Obstacle { distance: obstacle };
+    }
+    if near(edge) {
+        return Contact::Edge { distance: edge };
+    }
+    let group: Vec<(f64, f64, usize)> = met
+        .iter()
+        .filter(|(d, _)| near(*d))
+        .map(|(d, u)| (*d, from.dist(u.centre), u.key))
+        .collect();
+    let centre = group.iter().map(|g| g.1).fold(f64::INFINITY, f64::min);
+    let nearest: Vec<&(f64, f64, usize)> = group
+        .iter()
+        .filter(|g| g.1 - centre <= BEAM_EPSILON)
+        .collect();
+    match nearest.as_slice() {
+        [(d, _, key)] => Contact::Unit {
+            key: *key,
+            distance: *d,
+        },
+        _ => Contact::Tie { distance: least },
     }
 }
 
@@ -459,6 +492,149 @@ mod tests {
         assert_eq!(crossing_speed(Vec2::new(0.0, 3.0), d), 3.0);
         assert_eq!(crossing_speed(Vec2::new(0.0, -3.0), d), 3.0);
         assert!((crossing_speed(Vec2::new(3.0, 4.0), d) - 4.0).abs() < 1e-12);
+    }
+
+    /// B1 (korg:5560), Astra's first fixture: two M footprints touching at
+    /// (200, 300), a beam west from (300, 300) along their common tangent.
+    /// ref-8 §4.5 v9: equal contact and equal centre distances, so "the
+    /// beam ends without a hit or a foul". The same mirrored east, and
+    /// turned to run up the screen; both listing orders each time.
+    #[test]
+    fn an_exact_tangent_tie_is_a_tie_in_every_direction_and_order() {
+        let f = open(vec![]);
+        let cases = [
+            (
+                Vec2::new(300.0, 300.0),
+                PI,
+                (200.0, 292.0),
+                (200.0, 308.0),
+                100.0,
+            ),
+            (
+                Vec2::new(100.0, 300.0),
+                0.0,
+                (200.0, 292.0),
+                (200.0, 308.0),
+                100.0,
+            ),
+            (
+                Vec2::new(200.0, 500.0),
+                PI / 2.0,
+                (192.0, 300.0),
+                (208.0, 300.0),
+                200.0,
+            ),
+            (
+                Vec2::new(200.0, 100.0),
+                -PI / 2.0,
+                (192.0, 300.0),
+                (208.0, 300.0),
+                200.0,
+            ),
+        ];
+        for (from, heading, a, b, want) in cases {
+            let dir = Vec2::from_heading(heading);
+            let (a, b) = (at(1, a.0, a.1, 8.0), at(2, b.0, b.1, 8.0));
+            for units in [[a, b], [b, a]] {
+                match first_contact(from, dir, 300.0, &f, &[], &units) {
+                    Contact::Tie { distance } => {
+                        assert!((distance - want).abs() <= BEAM_EPSILON, "{distance}")
+                    }
+                    other => panic!("{heading}: {other:?}"),
+                }
+            }
+            // Either alone is met: the tangent counts.
+            for u in [a, b] {
+                match first_contact(from, dir, 300.0, &f, &[], &[u]) {
+                    Contact::Unit { key, distance } => {
+                        assert_eq!(key, u.key);
+                        assert!((distance - want).abs() <= BEAM_EPSILON, "{distance}");
+                    }
+                    other => panic!("{heading}, alone {}: {other:?}", u.key),
+                }
+            }
+        }
+    }
+
+    /// B1, Astra's second fixture: a B1 (150 m) at `atan2(3, 4)` from (100,
+    /// 300) first meets an M centred at (220, 202) at (220, 210), exactly
+    /// 150 m away: "a contact exactly at maximum range" counts, and the
+    /// distance is reported as the range.
+    #[test]
+    fn a_contact_at_exactly_maximum_range_off_axis_counts() {
+        let f = open(vec![]);
+        let dir = Vec2::from_heading(3f64.atan2(4.0));
+        let u = [at(4, 220.0, 202.0, 8.0)];
+        assert_eq!(
+            first_contact(Vec2::new(100.0, 300.0), dir, 150.0, &f, &[], &u),
+            Contact::Unit {
+                key: 4,
+                distance: 150.0
+            }
+        );
+        // Comfortably short of it: nothing.
+        assert_eq!(
+            first_contact(Vec2::new(100.0, 300.0), dir, 149.9999, &f, &[], &u),
+            Contact::Nothing
+        );
+    }
+
+    /// B1: a beam commanded along a polygon's edge touches it (ref-8 §4.5:
+    /// "including a tangent contact"), west along the top edge and east
+    /// along the bottom one; a beam 1 µm clear of the edge does not.
+    #[test]
+    fn a_beam_along_a_polygon_edge_meets_it() {
+        let wall = Obstacle {
+            number: 1,
+            shape: Shape::Polygon(
+                Rect::from_corners(Vec2::new(200.0, 290.0), Vec2::new(220.0, 310.0))
+                    .to_polygon()
+                    .unwrap(),
+            ),
+        };
+        let f = open(vec![wall]);
+        let west = Vec2::from_heading(PI);
+        match first_contact(Vec2::new(300.0, 290.0), west, 200.0, &f, &[], &[]) {
+            Contact::Obstacle { distance } => assert!((distance - 80.0).abs() <= BEAM_EPSILON),
+            other => panic!("{other:?}"),
+        }
+        match first_contact(Vec2::new(100.0, 310.0), east(), 200.0, &f, &[], &[]) {
+            Contact::Obstacle { distance } => assert!((distance - 100.0).abs() <= BEAM_EPSILON),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(
+            first_contact(Vec2::new(300.0, 289.999_999), west, 200.0, &f, &[], &[]),
+            Contact::Nothing
+        );
+    }
+
+    /// B1: outside the tolerance nothing changes. A footprint 1 µm off the
+    /// tangent is missed; of two footprints 1 µm apart in contact distance
+    /// the nearer is met, in either order.
+    #[test]
+    fn separations_outside_the_tolerance_are_kept() {
+        let f = open(vec![]);
+        let west = Vec2::from_heading(PI);
+        let from = Vec2::new(300.0, 300.0);
+        assert_eq!(
+            first_contact(
+                from,
+                west,
+                250.0,
+                &f,
+                &[],
+                &[at(1, 200.0, 308.000_001, 8.0)]
+            ),
+            Contact::Nothing
+        );
+        let a = at(3, 150.0, 300.0, 8.0);
+        let b = at(4, 150.000_001, 300.0, 8.0);
+        for units in [[a, b], [b, a]] {
+            match first_contact(from, west, 300.0, &f, &[], &units) {
+                Contact::Unit { key: 4, .. } => {}
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     #[test]

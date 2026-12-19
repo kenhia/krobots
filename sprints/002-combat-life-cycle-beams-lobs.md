@@ -456,3 +456,119 @@ reviewer can check them.
   only from its energy. I built the literal reading: nothing new in
   `View`. A team that wants to fire efficiently has to track `t + C`
   itself and guess at refusals.
+
+### Checkpoint 2 review and fixes
+
+Checkpoint 2 was commit `0a7ea92`, handoff korg:5559. The overseer's reply
+is korg:5560. Astra's review is
+[sprint-002-cp2-astra.md](planning/reference-config/reviews/sprint-002-cp2-astra.md),
+with its brief beside it. The verdict was **fix first**: B1 blocking, B2 to
+B7 not. Q3 was ruled, and the five council paragraphs went into ruleset
+§6.2 (two bullets after the v8 friendly-report bullet) and reference
+configuration §4.5 (one paragraph) and §4.9 (two paragraphs), word for
+word. Nothing else in either document changed.
+
+Each fix, with the test that failed before it:
+
+| Fix | Test | Failed before as |
+| --- | --- | --- |
+| **B1** `BEAM_EPSILON = 1e-9 m`: tangency on both sides of the radius with a zero half-chord; polygon clipping against unit-normalised edges, widened by the tolerance; an entry within it of maximum range is the range; ties grouped against the least contact distance, then the least centre distance; obstacle and edge precedence inside that group | `an_exact_tangent_tie_is_a_tie_in_every_direction_and_order` (Astra's touching pair, four directions, both orders, each alone) | `Unit` instead of `Tie` |
+| | `a_contact_at_exactly_maximum_range_off_axis_counts` (`atan2(3, 4)`, M at (220, 202)) | `Nothing` |
+| | `a_beam_along_a_polygon_edge_meets_it` (west on the top edge, east on the bottom) | `Nothing` |
+| | `a_tangent_tie_is_no_hit_and_no_foul_whoever_the_pair_belong_to` (segment, friend and foe exchanged) | not a `Tie`, run against the checkpoint 2 `beam.rs` |
+| | `separations_outside_the_tolerance_are_kept` (1 µm off a tangent; two footprints 1 µm apart) | passes on both: the guard against an over-wide tolerance |
+| **B2** `holds_fire` in `WandererUnit::replay_state` | `the_firing_mode_is_declared_controller_state` | equal controller states |
+| **B3** (code was right) | `emitters_fire_independently_in_request_order` (Astra's four rows, ready ticks, refused emitters still ready, a second emitter firing while the first cools) | planted: requests sorted by emitter; one shared cooldown |
+| | `exchanging_two_emitters_requests_leaves_each_emitters_draw` | passes: guards the draw identity |
+| **B4** | `every_piece_of_combat_state_is_in_the_hash` (a real hit; ready tick, fault count, pending result, shot draw, shot outcome, hit validity, launch position, starting life, lob in flight, lob log, each changed and restored) | planted: hit log not hashed; pending results not hashed |
+| **B5** | `the_crossing_speed_is_the_targets_after_movement_and_excludes_the_shooters` | planted: shooter velocity subtracted |
+| | `firing_follows_this_ticks_movement` (fires on the tick it leaves the gate; stopping inside stays refused; affordable before movement, not after) | planted: energy test relaxed by the movement cost |
+| | `opponents_stun_each_other_on_the_same_tick_and_fire_on_return` (two valid records from `Active`, two stuns on tick 2, entries and storage reversed, both fire on reboot tick 152) | passes: guard |
+| **B6** `Rules::check` refuses malformed beam and lob rows (`BadEmitter { id, field }`): power, range, energy, reveal radius, blast radius, `min ≤ max`, flight > 0, and a ready or landing tick past `u32::MAX` | `malformed_emitter_rows_are_refused` (NaN and negative energy, among others) | `[]` instead of `[BadEmitter { B1, "energy" }]` |
+| **B7** fault counts are `u64` | `fault_counts_are_wide_and_count_every_bad_request` (500 bad requests in one tick) | did not compile |
+
+**Q3, as ruled.** Ready ticks start at the deployment tick.
+`FriendStatus::Active` gains `ready: Vec<u32>` (so `FriendStatus` and
+`FriendlyReport` are no longer `Copy`). Each request is answered with
+`FireResult::Fired` or `FireResult::Refused(Refusal)`, the first reason in
+the ruled order; the first four record a fault. Results are held on the
+unit, hashed, survive a stun, and are handed to its own controller once, in
+`View::results`, on its next call. `FireResult` carries nothing about the
+shot. Tests: `ready_ticks_start_at_deployment_and_are_in_the_friendly_report`,
+`an_accepted_shot_moves_the_ready_tick_and_the_report_shows_it`,
+`request_results_are_private_ordered_and_supplied_once`,
+`refusal_reasons_take_the_ruled_precedence`,
+`a_stun_keeps_pending_results_until_the_reboot`. Planted faults that fail
+them: ready ticks from zero; results dropped across a stun; energy tested
+before a lob's range.
+
+### Checkpoint 3: 5551, lobs
+
+`krobots-sim::lob` holds the geometry: the two scatter draws, each with its
+own purpose (`LOB_RADIUS_PURPOSE`, `LOB_DIRECTION_PURPOSE`), the impact
+formula with the catalogue's `lob_scatter_fraction`, and the blast test (to
+unit centres, `≤` the radius). In the segment:
+
+- A lob request is judged like any other, then against the field (its
+  boundary included) and the emitter's range from the unit's centre after
+  movement.
+- An accepted lob spends its energy, starts its cooldown and goes into
+  `in_flight` with its impact point already drawn (the draws depend only on
+  the event identity, so drawing at launch or on landing is the same).
+  `lobs()` logs every launch. Both are in the state hash.
+- On its landing tick, in step 5, a lob tags every unit in the shared
+  snapshot whose centre is within its blast: friend, foe and the shooter
+  itself, whether or not the shooter is still up, with nothing screening
+  it. Protected units and disabled markers are not in the snapshot;
+  waiting units are not deployed. The records go to step 6 with the beams,
+  where a hit in stun grace is invalid as for any other weapon.
+- `HitRecord` gains `weapon` (`Beam` or `Lob`). Records are ordered by
+  firing gate, roster, emitter, launch tick, target gate and target roster.
+- The test team fires a lob at the nearest enemy it saw this tick that is
+  at least 5 m inside the emitter's range limits. The runner reports
+  launches, lobs in flight and lob hits.
+
+Tests (in `lob.rs` and `segment/lob_tests.rs`, each quoting its rule):
+WI 5551's three regression cases, plus an impact at (−15, 100) that stays
+unclamped; the 12 m and 18 m scatter discs; the scatter is uniform over the
+disc (40 000 draws: inner quarter, quadrants and mean within five standard
+errors); distinct purposes; aim limits at 120 m and 400 m exactly, on the
+field boundary and just off it; flight, impact and cooldown; one blast
+tagging the shooter, an enemy and a stunned enemy in grace (invalid) but
+not a protected teammate; a lob landing after its shooter is stunned and
+ignoring a disabled marker; record order with two launches landing
+together; a dodged lob; lobs in flight replaying identically under entry
+and storage reversal; and in `krobots-run`, Mortar battery against Full
+mixed replaying identically under every shuffle.
+
+Planted faults, each seen to fail and then restored: blast reach that adds
+the unit's radius; the impact clamped to the field; the shooter excluded
+from its own blast; the record order without the launch tick; lobs from
+stunned shooters dropped; one purpose for both scatter draws.
+
+### Readings taken at checkpoint 3
+
+- **Lob aim tests are exact.** The field is closed (boundary legal), and the
+  range is `min ≤ d ≤ max` with no tolerance. The council's `1e-9 m` is for
+  beam geometry only.
+- **Blast membership is `distance ≤ radius`**, exact. WI 5551's "exactly
+  20 m away is hit" fixes the inclusive side.
+- **A protected unit in a blast gets no record** (it is not in the
+  snapshot, as for beams), not an invalid one.
+- **Scatter uses the formula literally**: `aim + ρ (cos φ, sin φ)` in field
+  coordinates, not through §1's heading convention. Both are uniform.
+- **A lob flight of 0 is refused by `Rules::check`.** A lob launched and
+  landing in the same step 5 has no defined order.
+- **A disabled unit's pending results are never delivered** and stay in its
+  hashed state.
+
+### Questions for the council (checkpoint 3)
+
+- **Q4. Should lob aim tests share the beam tolerance?** A controller that
+  computes an aim point exactly 120 m or 400 m away from its own reported
+  position can be refused by rounding. I built the exact test. Extending
+  `1e-9 m` to the range test (not the field test) would remove it.
+- **Q5. A protected unit in a lob blast: no record, or an invalid one?**
+  WI 5551 says protected units "take no valid hit"; ref-8 §4.5 says
+  protected units are "ignored" by beams. I built "ignored". Sprint 003's
+  scoring does not care; a log reader might.

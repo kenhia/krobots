@@ -26,8 +26,9 @@ The fuller version of this plan, with what each step has to prove, is
 - **Sprint 002, combat: unit life cycle, beams and lobs: in progress** (korg
   proposal 5554, work items 5548 to 5551;
   [record](../002-combat-life-cycle-beams-lobs.md)). Checkpoint 1 (ref-8
-  catch-up and the unit life cycle) is reviewed and fixed; checkpoint 2
-  (beams) is built and under review.
+  catch-up and the unit life cycle) and checkpoint 2 (beams) are reviewed
+  and fixed; checkpoint 3 (lobs, request results and ready ticks) is built
+  and under review.
 
 ## Next
 

@@ -20,6 +20,7 @@ pub mod field;
 pub mod geom;
 mod hash;
 pub mod life;
+pub mod lob;
 pub mod movement;
 pub mod reference;
 pub mod roster;

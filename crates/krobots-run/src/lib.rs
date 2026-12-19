@@ -25,6 +25,7 @@ use krobots_sim::movement::{wrap_heading, MoveCommand};
 use krobots_sim::roster::Roster;
 use krobots_sim::segment::{
     Aim, Controller, FireRequest, ScriptedHit, Segment, SetupError, TeamEntry, TeamProgram, View,
+    Weapon,
 };
 use krobots_sim::sensing::UnitState;
 use krobots_sim::unit::{Emitter, Rules, UnitSpec};
@@ -87,6 +88,7 @@ struct WandererUnit {
 impl Controller for WandererUnit {
     fn replay_state(&self) -> Vec<u64> {
         vec![
+            u64::from(self.holds_fire),
             self.next as u64,
             u64::from(self.stuck),
             u64::from(self.escape),
@@ -174,11 +176,27 @@ impl Controller for WandererUnit {
                         emitter: n,
                         aim: Aim::Heading((-(p.y - me.y)).atan2(p.x - me.x)),
                     }),
-                Emitter::Lob(..) => None,
+                // A lob at the nearest enemy seen this tick that is
+                // comfortably inside its range, so this tick's movement
+                // does not carry it out (ref-8 §4.6).
+                Emitter::Lob(_, l) => seen
+                    .iter()
+                    .filter(|p| {
+                        let d = me.dist(**p);
+                        d >= l.min_range + LOB_MARGIN && d <= l.max_range - LOB_MARGIN
+                    })
+                    .min_by(|a, c| me.dist(**a).total_cmp(&me.dist(**c)))
+                    .map(|p| FireRequest {
+                        emitter: n,
+                        aim: Aim::Point(*p),
+                    }),
             })
             .collect()
     }
 }
+
+/// How far inside a lob's range limits the test team keeps its aim, m.
+const LOB_MARGIN: f64 = 5.0;
 
 /// One headless segment's setup.
 #[derive(Clone, Debug)]
@@ -345,13 +363,21 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         .iter()
         .filter(|x| matches!(x.outcome, krobots_sim::segment::BeamOutcome::Foul { .. }))
         .count();
-    let valid = s.hits().iter().filter(|h| h.valid).count();
+    let hits = |w: Weapon| s.hits().iter().filter(move |h| h.weapon == w);
     line(format!(
-        "beams: {} fired, {} hits ({valid} valid), {fouls} fouls",
+        "beams: {} fired, {} hits ({} valid), {fouls} fouls",
         s.shots().len(),
-        s.hits().len()
+        hits(Weapon::Beam).count(),
+        hits(Weapon::Beam).filter(|h| h.valid).count()
     ));
-    let faults: u32 = units.iter().map(|u| u.command_faults).sum();
+    line(format!(
+        "lobs: {} launched, {} in flight, {} hits ({} valid)",
+        s.lobs().len(),
+        s.in_flight().len(),
+        hits(Weapon::Lob).count(),
+        hits(Weapon::Lob).filter(|h| h.valid).count()
+    ));
+    let faults: u64 = units.iter().map(|u| u.command_faults).sum();
     line(format!("ticks: {}, controller faults: {faults}", s.tick()));
     line(format!("final state hash: {:#018x}", s.state_hash()));
     out
