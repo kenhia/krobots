@@ -1,0 +1,167 @@
+//! Match parameters and movement constants (ref-6 §2 and §5).
+//!
+//! Every number here comes from the reference configuration. None is
+//! balanced; they are what a first build runs on.
+
+/// The reference configuration this build carries. Every recorded result
+/// names it alongside [`crate::RULES_VERSION`].
+pub const CONFIG_VERSION: &str = "ref-7";
+
+/// Match parameters (ref-6 §2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatchParams {
+    /// Team budget in credits.
+    pub team_budget: u32,
+    /// Cap on the total price of standard units (scout and Trooper), in
+    /// credits. Inclusive: a roster may spend exactly this much.
+    pub standard_unit_cap: u32,
+    /// Most units a roster may hold.
+    pub max_roster_units: u32,
+    /// Ticks in a segment.
+    pub segment_ticks: u32,
+    /// Ticks between coach runs; the first is on tick 0.
+    pub coach_period: u32,
+    /// Ticks between deployments: unit `k` (from 0) deploys on tick
+    /// `k × deployment_interval`.
+    pub deployment_interval: u32,
+    /// Deployment protection length in ticks.
+    pub protection_ticks: u32,
+    /// Radius of a launch pad's disc (ref-6 §2.1). One number shared by
+    /// field validation and deployment; it must be at least the largest
+    /// legal unit's radius.
+    pub launch_pad_radius: f64,
+    /// Reboot time in ticks without a fast boot.
+    pub reboot_ticks: u32,
+    /// Reboot time in ticks with an R2 fast boot fitted (ref-6 §4.7).
+    pub fast_reboot_ticks: u32,
+    /// Stun grace as a percentage of the reboot time, rounded up (ref-6 §2:
+    /// `ceil(0.4 × reboot time)`).
+    pub stun_grace_percent: u32,
+    /// Reboots every unit has from the standard package.
+    pub base_reboots: u32,
+}
+
+impl MatchParams {
+    /// The ref-6 values.
+    pub fn ref6() -> Self {
+        Self {
+            team_budget: 1000,
+            standard_unit_cap: 300,
+            max_roster_units: 24,
+            segment_ticks: 6000,
+            coach_period: 20,
+            deployment_interval: 2,
+            protection_ticks: 60,
+            launch_pad_radius: 12.0,
+            reboot_ticks: 150,
+            fast_reboot_ticks: 90,
+            stun_grace_percent: 40,
+            base_reboots: 1,
+        }
+    }
+
+    /// The tick on which roster position `k` (counting from 0) deploys.
+    pub fn deployment_tick(&self, k: u32) -> u32 {
+        k * self.deployment_interval
+    }
+
+    /// The last tick on which a full roster can still be deploying: the
+    /// deployment tick of position `max_roster_units − 1`. Tick 46 in ref-6.
+    pub fn last_deployment_tick(&self) -> u32 {
+        self.deployment_tick(self.max_roster_units - 1)
+    }
+
+    /// Stun grace for a reboot of `reboot_ticks`: `ceil(0.4 × reboot time)`,
+    /// in integer arithmetic so no binary fraction can push it up a tick.
+    pub fn stun_grace(&self, reboot_ticks: u32) -> u32 {
+        (reboot_ticks * self.stun_grace_percent).div_ceil(100)
+    }
+
+    /// IP a unit comes back with after a reboot: `max(1, ceil(full ÷ 2))`.
+    pub fn ip_on_reboot(full_ip: u32) -> u32 {
+        full_ip.div_ceil(2).max(1)
+    }
+}
+
+/// The movement model's constants (ref-6 §5).
+#[derive(Clone, Debug, PartialEq)]
+pub struct MovementParams {
+    /// Absolute top speed for any unit, m/tick.
+    pub speed_cap: f64,
+    /// `vmax = min(speed_cap, speed_factor × T ÷ M)`.
+    pub speed_factor: f64,
+    /// Acceleration and braking are `vmax ÷ accel_divisor` per tick.
+    pub accel_divisor: f64,
+    /// Reverse goes down to `−vmax × reverse_fraction`.
+    pub reverse_fraction: f64,
+    /// Absolute turn-rate cap, rad/tick.
+    pub turn_cap: f64,
+    /// `turn = min(turn_cap, turn_factor × T ÷ M)`.
+    pub turn_factor: f64,
+    /// Energy per metre travelled per unit of mass.
+    pub energy_per_metre_per_mass: f64,
+}
+
+impl MovementParams {
+    /// The ref-6 values.
+    pub fn ref6() -> Self {
+        Self {
+            speed_cap: 4.0,
+            speed_factor: 2.0,
+            accel_divisor: 15.0,
+            reverse_fraction: 0.5,
+            turn_cap: 0.30,
+            turn_factor: 0.25,
+            energy_per_metre_per_mass: 0.004,
+        }
+    }
+
+    /// Top speed for thrust `t` and mass `m`.
+    pub fn top_speed(&self, t: f64, m: f64) -> f64 {
+        self.speed_cap.min(self.speed_factor * t / m)
+    }
+
+    /// Turn rate for thrust `t` and mass `m`.
+    pub fn turn_rate(&self, t: f64, m: f64) -> f64 {
+        self.turn_cap.min(self.turn_factor * t / m)
+    }
+
+    /// The fastest acceleration any unit can have: `speed_cap ÷ accel_divisor`
+    /// (4/15 m/tick per tick in ref-6, used by field validity check 3).
+    pub fn max_acceleration(&self) -> f64 {
+        self.speed_cap / self.accel_divisor
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deployment_ends_on_tick_46() {
+        let p = MatchParams::ref6();
+        assert_eq!(p.deployment_tick(0), 0);
+        assert_eq!(p.last_deployment_tick(), 46);
+    }
+
+    #[test]
+    fn stun_grace_is_60_and_36() {
+        let p = MatchParams::ref6();
+        assert_eq!(p.stun_grace(p.reboot_ticks), 60);
+        assert_eq!(p.stun_grace(p.fast_reboot_ticks), 36);
+    }
+
+    #[test]
+    fn stun_grace_rounds_up_when_it_does_not_divide() {
+        // K9: 0.4 × 151 = 60.4, which must become 61, not 60.
+        assert_eq!(MatchParams::ref6().stun_grace(151), 61);
+    }
+
+    #[test]
+    fn reboot_ip_rounds_up_and_is_at_least_one() {
+        assert_eq!(MatchParams::ip_on_reboot(1), 1);
+        assert_eq!(MatchParams::ip_on_reboot(2), 1);
+        assert_eq!(MatchParams::ip_on_reboot(6), 3);
+        assert_eq!(MatchParams::ip_on_reboot(9), 5);
+    }
+}

@@ -1,6 +1,19 @@
-# krobots reference configuration — ref-4
+# krobots reference configuration — ref-7
 
-Status: **ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
+Status: ref-7 is ref-6 plus the [council] rulings from sprint 001
+checkpoint 3: S1 tangential sight (§4.4), S2 when a pad is recorded open
+(§2.1), T4 controller isolation and M6 invalid commands (§6), and one
+well-formedness sentence on overlapping obstacles (§9.1). Each is marked
+"ref-7 [council]"; none changes a number. The ruleset side of the same
+checkpoint (S3, T1, T2, T3, §10.2) is ruleset draft v8. ref-6 was ref-5 plus
+one [council] ruling from sprint 001 checkpoint 2 (O1): which units a
+collision stops (§5). ref-5 was ref-4 plus
+five [council] rulings from checkpoint 1 (A1 to A5): §9.1 field
+well-formedness, validity checks 1 and 2, and V0 gate headings; the roster
+minimum is in ruleset v7 §3.1. All six are agreed by Claude and Astra and not
+yet ruled on by Ken (§14), and so are the checkpoint 3 rulings.
+
+**ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
 ("Accept all as recommended"), together with the three points that went past
 ruleset v5. He gave notes with it
 ([notes/ken-on-ref-2.md](notes/ken-on-ref-2.md), verbatim). Ref-3 took them in, Astra corrected it
@@ -21,8 +34,8 @@ Earlier drafts are in [drafts/](drafts/).
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-6.
-Configuration version: ref-4.
+how the game works; this says how big everything is. Rules version: draft-8.
+Configuration version: ref-7.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -81,9 +94,12 @@ from a wrong idea.
     obstacle-placement validity checks.
   - A unit that senses any point of a closed pad learns its centre, radius
     and that it is a closed launch pad. This is a temporary observation. The
-    team picture retains the last observation and its tick. Seeing the pad
-    open or its location subsequently clear establishes that the obstacle is
-    gone.
+    team picture retains the last observation and its tick. ref-7
+    [council]: A previously observed launch pad is recorded as open on the
+    first observation step in which it is no longer closed and a sensing
+    unit can see any point of its former disc within a single sensor's range
+    and arc. Until then, its last closed observation remains in the team
+    picture.
   - A pad observation supplies no information about the waiting unit or its
     scheduled deployment tick. Its own team already knows both.
   - A waiting unit cannot act, observe, block independently of its pad or be
@@ -207,6 +223,10 @@ Units start a segment full. Energy never exceeds capacity.
   observing a unit, the observed unit's footprint. Other vision-blocking
   footprints and obstacles occlude the sight line. Static obstacle discovery
   uses the exterior-boundary rule above.
+- ref-7 [council]: A sight line is blocked when its open segment passes
+  through the interior of a vision-blocking footprint or obstacle. Touching
+  a boundary at a point, or running along it without entering the interior,
+  does not block sight.
 
 ### 4.5 Beam emitters
 
@@ -350,9 +370,15 @@ turn. The movement step applies them in this order, for every unit:
 Turning costs nothing, moving or not. Reverse costs the same as forward.
 
 **Units colliding with each other.** All units move together. The engine
-advances to the earliest contact in the tick, stops every unit taking part in
-that contact where it is with speed zero, and continues with the rest until
-the tick's movement is used up. No team or array order is involved.
+advances to the earliest contact in the tick at which continued relative
+motion would cause overlap. For every such simultaneous contact, using the
+velocities immediately before resolving any of them, a unit stops where it is
+with speed zero if its own velocity has a positive component along the line
+from its centre toward the other unit's centre. A unit moving away or
+tangentially keeps its velocity unless another simultaneous contact stops it.
+All required stops take effect together. No unit imparts motion to another.
+The engine recomputes contacts at that instant and continues until the
+tick's movement is used up. No team or array order is involved. [council]
 
 A contact stops movement only when the proposed motion would carry the
 participants into overlap. Units already touching may move apart or move
@@ -410,6 +436,20 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   from other teams and from simulator internals. Within a team they
   communicate only through the permitted team picture and coach orders. Results from this build are labelled
   unmetered. [Ken, 2026-12-18]
+- **Isolation.** ref-7 [council]: In the pre-league build, team authors are
+  responsible for deterministic controllers and coaches and for respecting
+  the permitted communication channels. Each controller and coach may retain
+  its own private state within a segment. They must not share mutable state,
+  communicate through side effects, inspect simulator internals, use external
+  randomness or time, or retain information across segments. The simulator
+  supplies a restricted observation interface. Enforcement of arbitrary team
+  code is deferred to the sandboxed league build.
+- **Invalid commands.** ref-7 [council]: If either number in a movement
+  command is non-finite, the engine replaces the entire movement command
+  with target speed zero and turn zero and records one controller fault
+  against that unit. The ordinary movement rules, including braking, still
+  apply. In the pre-league build a controller fault carries no scoring
+  penalty.
 
 ## 7. Prices and rounding
 
@@ -499,6 +539,10 @@ and five scouts.
 The rule behind the table: pads furthest along the inward heading first, then
 by the other coordinate ascending.
 
+In V0, gate areas are axis-aligned rectangles and their inward headings are
+one of `+x`, `−x`, `+y` or `−y`. Deployment pads are ordered furthest along
+that heading first, then by the other coordinate ascending. [council]
+
 A two-team segment uses gates 1 and 2.
 
 **Obstacles:**
@@ -520,11 +564,31 @@ A two-team segment uses gates 1 and 2.
 The field is deliberately not symmetric. Gate 3 is closer to the middle and
 has a wall in front of it.
 
+**Well-formedness.** The field has finite, positive dimensions. Every gate
+rectangle and static obstacle lies wholly inside the field, including its
+boundary. Contact with the field edge is allowed. Every gate has a unique
+number and 24 distinct deployment pads in deployment order. Each pad's full
+12 m radius disc lies inside its gate, and pad interiors do not overlap.
+Static obstacle numbers are unique. All coordinates are finite, circles have
+positive radius, and polygons are simple, convex and of positive area.
+[council] ref-7 [council]: No two static obstacles overlap in positive area.
+
 **Validity checks** for any field:
 
-1. Every gate has a route to every other gate wide enough for an L chassis
-   (24 m).
-2. No static obstacle overlaps a gate area, and gate areas do not overlap.
+1. With units and temporary launch pads absent, a disc of the largest legal
+   chassis radius must be able to travel from every deployment pad of every
+   gate to every deployment pad of every other gate without penetrating a
+   static obstacle or crossing the field boundary. Tangential contact is
+   allowed. A gate centre may represent all its pads when each pad has a
+   clear swept path to that centre. [council]
+
+   For V0, a field must demonstrate this connectivity using the validator's
+   1 m grid and swept-segment checks. A geometrically possible route too
+   narrow or poorly aligned for that search may require the field author to
+   widen or reposition it. [council]
+2. No static obstacle overlaps a gate area, and no two gate areas overlap.
+   Overlap means a shared region of positive area. A shared boundary point
+   or edge is allowed. [council]
 3. **No hostile shot can land in a gate area before deployment is over.**
    For every ordered pair of gates, the earliest possible hostile impact
    against a unit whose centre is anywhere in the destination gate rectangle
@@ -740,6 +804,58 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-6 (sprint 001 checkpoint 3)
+
+From sprint 001 checkpoint 3, agreed by Claude and Astra and not yet ruled
+on by Ken. The text is Astra's, word for word
+([reviews/sprint-001-cp3-astra.md](reviews/sprint-001-cp3-astra.md), brief
+[reviews/sprint-001-cp3-brief.md](reviews/sprint-001-cp3-brief.md)), except
+the §9.1 sentence, which is the overseer's. No number changed. ref-6 is
+frozen as `drafts/reference-config-v6.md`; ruleset v7 as
+`../ruleset/drafts/ruleset-v7.md`.
+
+| Ruling | Where | Change |
+| --- | --- | --- |
+| S1 | ref §4.4 | Tangential sight is clear: only passing through an interior blocks a sight line. |
+| S2 | ref §2.1 | A pad is recorded open only when it is seen open (any point of its former disc in one sensor's range and arc); the last closed observation stands until then. Replaces "Seeing the pad open or its location subsequently clear establishes that the obstacle is gone." |
+| S3 | ruleset §6.1 | Observed launch pads include the team's own. |
+| T1 | ruleset §10.1 | One ordinary sensing pass per tick, in step 2; step 7 records events for the next observation step and senses nothing. |
+| T2 | ruleset §6.2 | The friendly report: an active unit reports position, heading, velocity, IP, energy and protection. The stunned-unit restriction (§7, [Ken]) is unchanged. |
+| T3 | ruleset §2 | A team knows the number of participating teams, its gate's inward heading and its pads and schedule, and nothing that identifies the field. |
+| T4 | ref §6 | Isolation is an author obligation in pre-league. |
+| M6 | ref §6 | A non-finite movement command becomes target speed zero, turn zero, one fault, ordinary braking; no scoring penalty in pre-league. |
+| §10.2 | ruleset §10.2 | Aligned with O1 (ref §5). |
+| Overlap | ref §9.1 | No two static obstacles overlap in positive area; the validator checks it. |
+| Team labels | ruleset §6.1 | Checkpoint 4 ([reviews/sprint-001-cp4-astra.md](reviews/sprint-001-cp4-astra.md), brief [reviews/sprint-001-cp4-brief.md](reviews/sprint-001-cp4-brief.md)): a team is label 0 to itself; enemies are numbered in order of first discovery, same-tick ties by least observed `(x, y, kind)`, a unit centre before a gate corner. Still ruleset draft v8. Astra's controller replay-state contract went into the `Controller` trait's documentation, not the rules. |
+
+### From ref-5 (sprint 001 checkpoint 2)
+
+From sprint 001 checkpoint 2, ruling O1, agreed by Claude and Astra and not
+yet ruled on by Ken. The text is Astra's
+([reviews/sprint-001-cp2-astra.md](reviews/sprint-001-cp2-astra.md), brief
+[reviews/sprint-001-cp2-brief.md](reviews/sprint-001-cp2-brief.md)). No
+number changed. ref-5 is frozen as `drafts/reference-config-v5.md`.
+
+| Ruling | Change |
+| --- | --- |
+| O1 | In a collision, only a unit whose own velocity points toward the other unit stops; a unit moving away or tangentially keeps its velocity, and no unit imparts motion to another. A rear-end contact stops the rear unit only; head-on stops both (§5). |
+
+### From ref-4 (sprint 001 checkpoint 1)
+
+From sprint 001 checkpoint 1, rulings A1 to A5, agreed by Claude and Astra
+and not yet ruled on by Ken. The text is Astra's
+([reviews/sprint-001-cp1-astra.md](reviews/sprint-001-cp1-astra.md), brief
+[reviews/sprint-001-cp1-brief.md](reviews/sprint-001-cp1-brief.md)). No
+number changed.
+
+| Ruling | Change |
+| --- | --- |
+| A1 | A roster holds at least one unit (ruleset v7 §3.1). |
+| A2 | Check 1 is every pad to every pad for the largest chassis disc, tangential contact allowed, a gate centre standing for its pads; V0 demonstrates it on the validator's 1 m grid (§9.1). |
+| A3 | Check 2: overlap means positive shared area (§9.1). |
+| A4 | V0 gate areas are axis-aligned with one of four inward headings (§9.1). |
+| A5 | Well-formedness paragraph before the four checks (§9.1). |
 
 ### From ref-3 (Astra round 4)
 

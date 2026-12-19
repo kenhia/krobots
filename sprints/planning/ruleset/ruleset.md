@@ -1,6 +1,21 @@
-# krobots ruleset — draft v6
+# krobots ruleset — draft v8
 
-Status: draft v6, 2026-12-18. This is v5 (Ken's notes on v3, then Astra's
+Status: draft v8, 2026-12-19. This is v7 plus the [council] rulings from
+sprint 001 checkpoint 3 (S3, T1, T2, T3 and the §10.2 alignment with the
+reference configuration's collision rule) and checkpoint 4 (enemy team
+labels, §6.1), agreed by Claude and Astra and not
+yet ruled on by Ken, each marked "v8 [council]". The text is Astra's
+([../reference-config/reviews/sprint-001-cp3-astra.md](../reference-config/reviews/sprint-001-cp3-astra.md)).
+The checkpoint 3 rulings S1, S2, T4 and M6 are in ref-7. v7 is frozen as
+`drafts/ruleset-v7.md`.
+
+Draft v7, 2026-12-19. This is v6 plus one [council] change from
+sprint 001 checkpoint 1 (ruling A1, agreed by Claude and Astra, not yet
+ruled on by Ken): a roster holds at least one unit (§3.1), marked "v7". The
+other checkpoint 1 rulings (A2 to A5) are in the reference configuration,
+ref-5 §9.1. v6 is frozen as `drafts/ruleset-v6.md`.
+
+Draft v6, 2026-12-18. This is v5 (Ken's notes on v3, then Astra's
 round 4 and round 5 corrections) plus the rulings Ken gave when he accepted
 the reference configuration
 ([../reference-config/notes/ken-on-ref-2.md](../reference-config/notes/ken-on-ref-2.md)).
@@ -87,8 +102,12 @@ playable build (the POC). "v1+" means later.
   Rectangular in v0. [council]
 - **Obstacles** block movement and line of sight. [Ken] v0 shapes: circles and
   convex polygons. [council]
-- **Unknown at the start**: teams know the field boundary and their own gate.
-  Obstacles and other teams' gates must be scouted. [council]
+- **Unknown at the start**: v8 [council]: At the start of a segment each team
+  knows the field boundary, its own gate area and inward heading, its own
+  deployment pads and schedule, and the number of participating teams. It
+  receives no field identifier, other gate locations or assignments, obstacle
+  list or opposing roster information. Obstacles and other teams' gates must
+  be scouted. [council]
   - v6: a gate area is a marking on the ground. Sensing any part of it
     reveals its outline and whose it is, and nothing else. [Ken]
   - v6: an obstacle is discovered a piece at a time, so sensing one end of a
@@ -145,7 +164,8 @@ free-form. [Ken]
     shots then resolve together with every other team's.
 - A custom unit must have a drive and a power component. It need not have an
   emitter. Custom units are chassis S or larger. [Ken]
-- A roster has at most 24 units. [council]
+- v7: A roster contains at least one unit and at most 24 units. It need not
+  contain an armed unit. [council]
 
 ### 3.2 Standard units
 
@@ -306,6 +326,15 @@ impact, from misses, and from shots aimed at someone else.
   blocks and gates, observed launch pads, and enemy contacts. Contacts and
   pad observations can go stale; they are not removed. [council; v6 for
   blocks, gates and pads]
+- v8 [council]: Observed launch pads include a team's own launch pads.
+  Knowledge of its own deployment schedule is separate from its observations
+  of the field.
+- v8 [council]: Each team uses label 0 for itself and assigns enemy labels
+  1, 2, and so on in order of first discovery. For enemies first discovered
+  on the same tick, order each by its least observed key `(x, y, kind)`,
+  comparing coordinates in that order and placing a unit centre before a
+  gate's minimum corner at equal coordinates. A team's label applies to all
+  its observed units and gates and remains fixed for the segment.
 
 ### 6.2 What controllers and coaches may know
 
@@ -316,9 +345,14 @@ impact, from misses, and from shots aimed at someone else.
   state, and the tick observed. v6: Observing a static obstacle reveals the geometry of the discovered
   piece (§2). Observing a closed launch pad reveals the temporary pad as
   specified in the reference configuration.
-- A team always knows its own roster, deployment state and each unit's last
-  reported status. Stunned units report only their condition and scheduled
-  return. A disabled unit's final change of state is known to its team.
+- v8 [council]: A team always knows its own roster, each unit's deployment
+  state and its last reported status. A waiting unit's pad and deployment
+  tick are known. An active unit, including a protected one, reports its
+  position, heading, velocity, current IP, energy and protection flag at the
+  observation step. A stunned unit reports only its condition and scheduled
+  return. A disabled unit reports its final change of state. Earlier reports
+  may be retained with their observation ticks. Hit reports remain subject to
+  §5.3.
 - A team never learns an enemy's component list. It can infer from size,
   speed and what the unit fires.
 - Controllers and coaches get **no** live score, no global object
@@ -547,8 +581,9 @@ Each tick resolves in this order: [council]
 
 1. Deploy scheduled units, complete due reboots, update cooldowns, recharge
    energy.
-2. Build observations from the resulting state and deliver pending firing
-   reveals.
+2. v8 [council]: Build ordinary observations once, from the shared state
+   after every team's step 1. Deliver reports and firing reveals due this
+   tick and update each team's picture before any coach or controller runs.
 3. Run coaches that are due, then active unit controllers. Collect all
    commands.
 4. Resolve movement and collisions for all units together. A unit that
@@ -556,7 +591,10 @@ Each tick resolves in this order: [council]
 5. Launch legal shots from the resulting positions. Resolve beams and all
    lobs landing this tick against one shared snapshot.
 6. Add up hits, award credit, apply state changes.
-7. Record observations for the next tick and test for segment end.
+7. v8 [council]: Record this tick's events for delivery at the next
+   observation step as required by the rules, including hit reports, firing
+   reveals and reportable state changes. Test for segment end. Do not
+   perform another ordinary sensing pass.
 
 A unit entitled to shoot in step 5 gets its shot even if it is stunned in step
 6. A lob landing this tick can be dodged in step 4. No team acts first.
@@ -567,8 +605,12 @@ A unit entitled to shoot in step 5 gets its shot even if it is stunned in step
 
 - Units have circular footprints. Movement uses swept collision tests against
   the boundary, obstacles and blocking units.
-- In v0, movements that conflict stop at contact. No pushing, no collision
-  effects. Simultaneous contacts resolve with no team-order priority.
+- v8 [council]: In V0, a contact stops movement only when continued relative
+  motion would cause overlap. Of the units involved, only those whose own
+  velocity points into the contact stop, as specified in the reference
+  configuration §5. Simultaneous contacts are resolved together using the
+  velocities before any stop is applied. There is no pushing, transfer of
+  motion or other collision effect, and no team-order priority.
 - The component table gives maximum speed, turn rate and movement energy as
   functions of thrust, mass and the commanded motion.
 

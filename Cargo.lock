@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "krobots-run"
+version = "0.1.0"
+dependencies = [
+ "krobots-sim",
+]
+
+[[package]]
 name = "krobots-sim"
 version = "0.1.0"

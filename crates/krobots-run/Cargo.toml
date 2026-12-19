@@ -1,0 +1,10 @@
+[package]
+name = "krobots-run"
+description = "Headless krobots segments: play a segment to the end and report the result."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+krobots-sim = { path = "../krobots-sim" }
