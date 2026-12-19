@@ -8,10 +8,13 @@ The fuller version of this plan, with what each step has to prove, is
 
 ## Now
 
-- **Reference configuration.** The council's next document (ruleset §10.4), draft v0 in
+- **Reference configuration.** The council's next document (ruleset §10.4),
   [reference-config/reference-config.md](reference-config/reference-config.md):
-  one complete set of prices, component stats, one field and two example
-  rosters. The first build sprint waits for it.
+  one complete set of prices, component stats, one field, example rosters and
+  the reference opponents the first tournament must include. Claude and Astra
+  agreed on ref-2 after three review rounds (2026-12-18). It waits for Ken's
+  notes and his ruling on the three points listed at its top. The first build
+  sprint waits for that.
 
 ## Next
 
