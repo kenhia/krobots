@@ -237,3 +237,49 @@ None had to be guessed. One literal reading is flagged for the council:
   whose own motion closes the gap.
 
 Checkpoint 2 handoff: korg:5532.
+
+### Checkpoint 2 review and fixes
+
+Reviewed by the overseer (handoff korg:5533) and Astra
+([reviews/sprint-001-cp2-astra.md](planning/reference-config/reviews/sprint-001-cp2-astra.md)).
+Deployment passed. Three blocking movement defects, five non-blocking, and
+the council ruled on O1.
+
+The six new tests for M1 to M3 and O1 were run against e28176d before the
+fix and all six failed for the stated reason: the scout stopped at the
+pads (`[Pad(0)]`), the body graze and polygon-corner graze stopped
+(`[Body(1)]`, `[Obstacle(0)]`), A kept speed 1 with no edge stop after the
+B-C collision, only `Body(1)` was reported for the B/C tie, and the front
+unit in the rear-end case stopped (`[Body(0)]`).
+
+| | What was wrong | Fix | Commit |
+| --- | --- | --- | --- |
+| M1 | A perfect graze stopped a unit | A contact needs the relative path to go deeper than `CONTACT_EPSILON` inside the touching distance and to close faster than `TANGENT_EPSILON` | 6f03ab3 |
+| M2 | An end-of-tick contact was dropped after an unrelated collision | Contacts kept to `1 + TIME_EPSILON`, stop times clamped, positions from the tick start | 6f03ab3 |
+| M3 | `stopped_by` picked the lowest index in a tie | `stopped_by` is the full canonical set | 6f03ab3 |
+| O1 | Rear-end contact stopped the front unit (literal ref-5) | Ruled [council]: only a unit moving toward the other stops; ref-6 §5 | 6f03ab3, 2ed956d |
+| M4 | Finite inputs could still make the validator spin | Closed-form step count, saturating ticks, derived-figure checks, bounded cell grids | dfafa27 |
+| M5 | Orientation rounding depended on endpoint order | Canonical endpoint order | bd0a624 |
+| M6 | NaN commands could corrupt state | Non-finite commands become zero speed and turn, `command_fault` set | 6f03ab3 |
+| M7 | No genuine collision chains | Four chains in every body order, each with a bystander | 6f03ab3 |
+| M8 | Weak positive tests | Strengthened as Astra listed | 6f03ab3 |
+
+The depth criterion in M1 was found by a failing test: a closing-speed
+test alone cannot tell rounding from a real crossing, because a
+discriminant that is zero in exact arithmetic can come out about 1e-14
+positive, and the closing speed at entry is `sqrt(disc) / r`, about 1e-8.
+`CONTACT_EPSILON` is now the single tolerance for "touching", both for
+discs that already touch and for paths that would cross.
+
+The M6 response (zero speed, zero turn, a recorded controller fault) is an
+engine safety convention, not a rule, and is for the council to confirm.
+
+A closed pad behind a deployed unit cannot be reached before it opens: on
+Crossroads the column behind opens 8 ticks later and no legal unit
+reverses 6 m from rest that fast. So the "intentional collision with a
+closed pad" test places a Trooper outside the gate beside the last pad.
+
+The checkpoint 1 residue from Astra's Part 1 table is done (bd0a624): K1
+non-adjacent overlap, K2 entry pairing under duplicate numbers, K7 blocked
+floor node, K8 reach 628, K9 sensor count and full emitter records, K10
+separate reversals.
