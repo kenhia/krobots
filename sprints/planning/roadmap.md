@@ -15,13 +15,19 @@ The fuller version of this plan, with what each step has to prove, is
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
   reachability margin, a starting survey and one contact identity per enemy
-  unit. The simulator implements v8 and ref-7; sprint 002 brings it up.
+  unit. On `main` the simulator implements v8 and ref-7; sprint 002 brings
+  it up.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
   and replays bit for bit, whatever the team order, unit order, or the
   order of the field's gate and obstacle arrays. Shipped 2026-12-19 after
   four review rounds by Claude and Astra.
+- **Sprint 002, combat: unit life cycle, beams and lobs: in progress** (korg
+  proposal 5554, work items 5548 to 5551;
+  [record](../002-combat-life-cycle-beams-lobs.md)). Checkpoint 1 (ref-8
+  catch-up and the unit life cycle) is built and under review.
+
 ## Next
 
 V0, the pre-league build. Roughly one sprint each, in this order:

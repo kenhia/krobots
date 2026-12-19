@@ -10,14 +10,20 @@
 //! teams belong in `krobots-teams`.
 //!
 //! [`report`] is the result record ruleset §10.3 asks for. Every result says
-//! `compute: unmetered` (ref-7 §6, the pre-league exception).
+//! `compute: unmetered` (ref-8 §6, the pre-league exception).
+//!
+//! [`demo_hits`] is a fixed script of hits that exercises the unit life
+//! cycle (stun, grace, reboot, disable) in a whole segment until the test
+//! team can fight; `krobots-run --scripted-hits` plays it.
 
 use krobots_sim::config::CONFIG_VERSION;
 use krobots_sim::field::Field;
 use krobots_sim::geom::Vec2;
 use krobots_sim::movement::{wrap_heading, MoveCommand};
 use krobots_sim::roster::Roster;
-use krobots_sim::segment::{Controller, Segment, SetupError, TeamEntry, TeamProgram, View};
+use krobots_sim::segment::{
+    Controller, ScriptedHit, Segment, SetupError, TeamEntry, TeamProgram, View,
+};
 use krobots_sim::unit::{Rules, UnitSpec};
 use krobots_sim::RULES_VERSION;
 
@@ -141,6 +147,40 @@ pub struct Match {
     pub seed: u64,
     /// `(entrant identity, gate number, roster)` per team.
     pub teams: Vec<(u64, u32, Roster)>,
+    /// Scripted hits (see [`ScriptedHit`]); empty for an ordinary segment.
+    pub hits: Vec<ScriptedHit>,
+}
+
+/// The scripted life-cycle demonstration for Balanced at gate 1 against
+/// Scout net at gate 2 (every unit is out of protection by tick 106):
+///
+/// - gate 1's Heavy (roster 10, 9 IP) is stunned on tick 200, hit in grace
+///   on 230 (nothing happens) and finished on 260, the first tick after
+///   grace;
+/// - gate 2's unit 12 (a minimum armed unit) is stunned on 300, reboots on
+///   450 and, with no reboot left, is disabled straight from active on 500;
+/// - gate 1's Trooper (roster 4) loses one IP on 300;
+/// - on tick 1000 both teams lose a unit at once (gate 1's skirmisher 5,
+///   gate 2's scout 0); both reboot on 1150; the skirmisher is disabled from
+///   active on 1200.
+pub fn demo_hits() -> Vec<ScriptedHit> {
+    let hit = |tick, gate, roster_index, power| ScriptedHit {
+        tick,
+        gate,
+        roster_index,
+        power,
+    };
+    vec![
+        hit(200, 1, 10, 99),
+        hit(230, 1, 10, 1),
+        hit(260, 1, 10, 1),
+        hit(300, 2, 12, 99),
+        hit(500, 2, 12, 99),
+        hit(300, 1, 4, 1),
+        hit(1000, 1, 5, 99),
+        hit(1000, 2, 0, 99),
+        hit(1200, 1, 5, 99),
+    ]
 }
 
 /// How a run is played.
@@ -178,7 +218,9 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     if shuffle.reverse_obstacles {
         field.obstacles.reverse();
     }
-    Segment::new(Rules::ref6(), field, entries, m.seed)
+    let mut s = Segment::new(Rules::ref8(), field, entries, m.seed)?;
+    s.script_hits(m.hits.iter().copied());
+    Ok(s)
 }
 
 /// Plays a segment to the end.
@@ -211,6 +253,7 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     line(format!("competition seed: {}", m.seed));
     line(format!("segment seed: {:#018x}", s.seed()));
     line(format!("shuffle: {shuffle:?}"));
+    line(format!("scripted hits: {}", m.hits.len()));
     for t in s.teams() {
         line(format!(
             "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads",
@@ -218,7 +261,17 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
             t.contacts, t.blocks, t.gates, t.pads
         ));
     }
-    let faults: u32 = s.units().iter().map(|u| u.command_faults).sum();
+    let units = s.units();
+    let count =
+        |f: fn(&krobots_sim::life::Life) -> bool| units.iter().filter(|u| f(&u.life)).count();
+    line(format!(
+        "life: {} active, {} stunned, {} disabled; {} life events",
+        count(|l| matches!(l, krobots_sim::life::Life::Active)),
+        count(|l| matches!(l, krobots_sim::life::Life::Stunned { .. })),
+        count(|l| matches!(l, krobots_sim::life::Life::Disabled { .. })),
+        s.events().len()
+    ));
+    let faults: u32 = units.iter().map(|u| u.command_faults).sum();
     line(format!("ticks: {}, controller faults: {faults}", s.tick()));
     line(format!("final state hash: {:#018x}", s.state_hash()));
     out

@@ -304,8 +304,8 @@ fn deg(d: f64) -> f64 {
 }
 
 impl Catalogue {
-    /// The ref-6 catalogue.
-    pub fn ref6() -> Self {
+    /// The ref-8 catalogue (its rows are unchanged since ref-6).
+    pub fn ref8() -> Self {
         use ComponentId::*;
         use ComponentKind as K;
         let c = |id, price, mass, slots, max_per_unit, kind| ComponentSpec {
@@ -559,7 +559,7 @@ mod tests {
     #[test]
     fn trooper_price_follows_the_rounding_rule() {
         // 95% of 144 is 136.8, which rounds to 137 (ref-6 §7).
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         assert_eq!(discounted_price(144, cat.standard_discount_percent), 137);
         assert_eq!(cat.trooper.price, 137);
         // Halves round up: 95% of 10 is 9.5.
@@ -568,7 +568,7 @@ mod tests {
 
     #[test]
     fn every_component_and_chassis_has_one_row() {
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         let chassis: Vec<Chassis> = cat.chassis.iter().map(|c| c.chassis).collect();
         assert_eq!(chassis, [Chassis::S, Chassis::M, Chassis::L]);
         assert_eq!(cat.components.len(), 17);
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn k10_duplicate_rows_are_reported() {
-        let mut cat = Catalogue::ref6();
+        let mut cat = Catalogue::ref8();
         cat.chassis.push(cat.chassis[0].clone());
         cat.components.push(cat.components[3].clone());
         assert_eq!(
@@ -597,7 +597,7 @@ mod tests {
     /// slots.
     #[test]
     fn chassis_rows_match_ref6_3() {
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         let rows = [
             (Chassis::S, 20, 5.0, 40.0, 2, 4),
             (Chassis::M, 45, 8.0, 90.0, 4, 7),
@@ -618,7 +618,7 @@ mod tests {
     fn component_rows_match_ref6_4() {
         use ComponentId::*;
         use ComponentKind as K;
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         let a120 = 120f64.to_radians();
         let rows: [(ComponentId, u32, f64, u32, Option<u32>, ComponentKind); 17] = [
             (D1, 10, 10.0, 1, None, K::Drive { thrust: 60.0 }),
@@ -811,7 +811,7 @@ mod tests {
 
     #[test]
     fn extremes_used_by_the_validity_checks() {
-        let cat = Catalogue::ref6();
+        let cat = Catalogue::ref8();
         assert_eq!(cat.largest_radius(), 12.0);
         assert_eq!(cat.longest_lob_range(), 600.0);
     }

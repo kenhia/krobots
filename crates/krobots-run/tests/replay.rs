@@ -6,6 +6,8 @@
 //!   before every tick, and reversing the field's gate and obstacle arrays
 //!   give the same final state.
 //!
+//! Sprint 002 adds the same for a segment with scripted hits (WI 5549).
+//!
 //! "The same final state" is compared three ways: the state hash, every
 //! unit and team summary, and each team's whole controller-visible picture
 //! and every controller's state (N8).
@@ -21,6 +23,7 @@ fn the_match(seed: u64) -> Match {
             (1, 1, reference::balanced()),
             (2, 2, reference::scout_net()),
         ],
+        hits: Vec::new(),
     }
 }
 
@@ -78,6 +81,93 @@ fn a_whole_segment_replays_identically_and_ignores_every_order() {
     );
 }
 
+/// WI 5549: "a segment in which units are stunned, reboot and are disabled
+/// by scripted hits replays identically under every shuffle." The demo
+/// script on a whole Crossroads segment, compared as above under every
+/// shuffle the runner has, and the script given in reverse order.
+#[test]
+fn a_segment_with_the_life_cycle_replays_identically_and_ignores_every_order() {
+    use krobots_sim::life::{Change, Life};
+    let m = Match {
+        hits: krobots_run::demo_hits(),
+        ..the_match(20261219)
+    };
+    let first = play(&m, Shuffle::default()).unwrap();
+    let changes: Vec<(u32, u32, usize, Change)> = first
+        .events()
+        .iter()
+        .map(|e| (e.tick, e.gate, e.roster_index, e.change))
+        .collect();
+    assert_eq!(
+        changes,
+        vec![
+            (200, 1, 10, Change::Stunned),
+            (260, 1, 10, Change::Disabled { from_active: false }),
+            (300, 2, 12, Change::Stunned),
+            (450, 2, 12, Change::Rebooted),
+            (500, 2, 12, Change::Disabled { from_active: true }),
+            (1000, 1, 5, Change::Stunned),
+            (1000, 2, 0, Change::Stunned),
+            (1150, 1, 5, Change::Rebooted),
+            (1150, 2, 0, Change::Rebooted),
+            (1200, 1, 5, Change::Disabled { from_active: true }),
+        ]
+    );
+    let units = first.units();
+    let at = |g: u32, k: usize| {
+        units
+            .iter()
+            .find(|u| u.gate == g && u.roster_index == k)
+            .unwrap()
+    };
+    assert_eq!(at(1, 4).ip, 5);
+    assert_eq!(at(2, 0).life, Life::Active);
+    assert_eq!(at(1, 10).life, Life::Disabled { since: 260 });
+    // The disabled Heavy never moved after it was stunned.
+    assert_eq!(at(1, 10).speed, 0.0);
+    assert_ne!(
+        first.state_hash(),
+        play(&the_match(20261219), Shuffle::default())
+            .unwrap()
+            .state_hash()
+    );
+
+    assert_same(&first, &play(&m, Shuffle::default()).unwrap(), "again");
+    for (what, shuffle) in [
+        (
+            "shuffled",
+            Shuffle {
+                reverse_teams: true,
+                unit_key: Some(0x5eed),
+                ..Shuffle::default()
+            },
+        ),
+        (
+            "gate array reversed",
+            Shuffle {
+                reverse_gates: true,
+                ..Shuffle::default()
+            },
+        ),
+        (
+            "obstacle array reversed",
+            Shuffle {
+                reverse_obstacles: true,
+                ..Shuffle::default()
+            },
+        ),
+    ] {
+        assert_same(&first, &play(&m, shuffle).unwrap(), what);
+    }
+    let mut reversed = m.clone();
+    reversed.hits.reverse();
+    assert_same(
+        &first,
+        &play(&reversed, Shuffle::default()).unwrap(),
+        "script reversed",
+    );
+}
+
 #[test]
 fn a_different_seed_or_gate_exchange_changes_the_segment_seed() {
     let a = krobots_run::setup(&the_match(1), Shuffle::default()).unwrap();
@@ -91,6 +181,7 @@ fn a_different_seed_or_gate_exchange_changes_the_segment_seed() {
             (10, g1, reference::balanced()),
             (20, g2, reference::balanced()),
         ],
+        hits: Vec::new(),
     };
     let c = krobots_run::setup(&twins(1, 2), Shuffle::default()).unwrap();
     let d = krobots_run::setup(&twins(2, 1), Shuffle::default()).unwrap();

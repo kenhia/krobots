@@ -1,11 +1,11 @@
-//! Match parameters and movement constants (ref-6 §2 and §5).
+//! Match parameters and movement constants (ref-8 §2 and §5).
 //!
 //! Every number here comes from the reference configuration. None is
 //! balanced; they are what a first build runs on.
 
 /// The reference configuration this build carries. Every recorded result
 /// names it alongside [`crate::RULES_VERSION`].
-pub const CONFIG_VERSION: &str = "ref-7";
+pub const CONFIG_VERSION: &str = "ref-8";
 
 /// Match parameters (ref-6 §2).
 #[derive(Clone, Debug, PartialEq)]
@@ -39,11 +39,20 @@ pub struct MatchParams {
     pub stun_grace_percent: u32,
     /// Reboots every unit has from the standard package.
     pub base_reboots: u32,
+    /// Field validity check 1's reachability margin, as a percentage added
+    /// to the largest legal chassis radius (ref-8 §9.1 check 1 [Ken]: "The
+    /// test disc's radius is `1.10 × the largest legal chassis radius`").
+    /// Held as an integer percentage so the test disc is computed as
+    /// `radius × 110 ÷ 100`, which is 13.2 exactly to the nearest double,
+    /// where `radius × 1.10` would come out an ulp above it.
+    pub reachability_margin_percent: u32,
+    /// The starting survey's range, metres (ref-8 §2 and §2.2).
+    pub survey_radius: f64,
 }
 
 impl MatchParams {
-    /// The ref-6 values.
-    pub fn ref6() -> Self {
+    /// The ref-8 values (unchanged from ref-6 except where noted).
+    pub fn ref8() -> Self {
         Self {
             team_budget: 1000,
             standard_unit_cap: 300,
@@ -57,6 +66,8 @@ impl MatchParams {
             fast_reboot_ticks: 90,
             stun_grace_percent: 40,
             base_reboots: 1,
+            reachability_margin_percent: 10,
+            survey_radius: 200.0,
         }
     }
 
@@ -103,8 +114,8 @@ pub struct MovementParams {
 }
 
 impl MovementParams {
-    /// The ref-6 values.
-    pub fn ref6() -> Self {
+    /// The ref-8 values (unchanged from ref-6 except where noted).
+    pub fn ref8() -> Self {
         Self {
             speed_cap: 4.0,
             speed_factor: 2.0,
@@ -139,14 +150,14 @@ mod tests {
 
     #[test]
     fn deployment_ends_on_tick_46() {
-        let p = MatchParams::ref6();
+        let p = MatchParams::ref8();
         assert_eq!(p.deployment_tick(0), 0);
         assert_eq!(p.last_deployment_tick(), 46);
     }
 
     #[test]
     fn stun_grace_is_60_and_36() {
-        let p = MatchParams::ref6();
+        let p = MatchParams::ref8();
         assert_eq!(p.stun_grace(p.reboot_ticks), 60);
         assert_eq!(p.stun_grace(p.fast_reboot_ticks), 36);
     }
@@ -154,7 +165,7 @@ mod tests {
     #[test]
     fn stun_grace_rounds_up_when_it_does_not_divide() {
         // K9: 0.4 × 151 = 60.4, which must become 61, not 60.
-        assert_eq!(MatchParams::ref6().stun_grace(151), 61);
+        assert_eq!(MatchParams::ref8().stun_grace(151), 61);
     }
 
     #[test]

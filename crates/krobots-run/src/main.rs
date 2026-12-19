@@ -5,20 +5,22 @@
 //!
 //! ```text
 //! krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY]
-//!             [--reverse-gates] [--reverse-obstacles]
+//!             [--reverse-gates] [--reverse-obstacles] [--scripted-hits]
 //! ```
 //!
 //! Rosters are the reference rosters, by name; the team at gate 1 is
 //! entrant 1 and the team at gate 2 entrant 2. `--shuffle` lists the teams
 //! in reverse and reorders the engine's units before every tick;
 //! `--reverse-gates` and `--reverse-obstacles` reverse the field's arrays.
-//! None of them may change the hash.
+//! None of them may change the hash. `--scripted-hits` plays
+//! [`krobots_run::demo_hits`], the life-cycle demonstration (it names roster
+//! positions of Balanced and Scout net).
 
 use krobots_run::{play, report, Match, Shuffle};
 use krobots_sim::reference;
 use std::process::ExitCode;
 
-const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles]";
+const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits]";
 
 fn main() -> ExitCode {
     match run() {
@@ -35,6 +37,7 @@ fn run() -> Result<(), String> {
     let mut gate1 = "Balanced".to_string();
     let mut gate2 = "Scout net".to_string();
     let mut shuffle = Shuffle::default();
+    let mut hits = Vec::new();
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -49,6 +52,7 @@ fn run() -> Result<(), String> {
             }
             "--reverse-gates" => shuffle.reverse_gates = true,
             "--reverse-obstacles" => shuffle.reverse_obstacles = true,
+            "--scripted-hits" => hits = krobots_run::demo_hits(),
             "--help" | "-h" => {
                 println!("{USAGE}");
                 let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
@@ -67,6 +71,7 @@ fn run() -> Result<(), String> {
     let m = Match {
         seed,
         teams: vec![(1, 1, roster(&gate1)?), (2, 2, roster(&gate2)?)],
+        hits,
     };
     let start = std::time::Instant::now();
     let s = play(&m, shuffle).map_err(|e| format!("setup refused: {e:?}"))?;

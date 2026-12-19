@@ -1,19 +1,28 @@
 //! One segment: the tick, the controller interface, seeds and the replay
-//! hash (ruleset v8 §10.1, §10.3; ref-7 §6).
+//! hash (ruleset v9 §10.1, §10.3; ref-8 §6).
 //!
-//! **The tick** (ruleset §10.1 [council], T1). Step 1 deploys the units
-//! due this tick, lapses protection due at its start and recharges energy.
-//! Step 2 builds one snapshot of the whole field *after every team's step
-//! 1* and makes every team's observations from it, once, so no team's
-//! deployment can be seen or missed because of the order teams are held
-//! in. Step 3 runs each active unit's controller on that snapshot and
-//! collects every command. Step 4 resolves all movement together and lapses
-//! protection for units whose centre left their gate. Steps 5 and 6 are the
-//! weapons steps, empty until sprint 002. Step 7 tests for the segment's
-//! end; it makes no second sensing pass.
+//! **Before tick 0** each team's picture receives its starting survey
+//! (ruleset v9 §2, ref-8 §2.2): the static obstacle blocks visible from its
+//! gate area's centre within the survey radius.
+//!
+//! **The tick** (ruleset §10.1 [agreed], T1). Step 1 deploys the units
+//! due this tick, completes due reboots, lapses protection due at its start
+//! and recharges energy. Step 2 builds one snapshot of the whole field
+//! *after every team's step 1* and makes every team's observations from it,
+//! once, so no team's deployment can be seen or missed because of the order
+//! teams are held in. Step 3 runs each active unit's controller on that
+//! snapshot and collects every command; a stunned or disabled unit's
+//! controller does not run (ruleset §4 v9 [council]). Step 4 resolves all
+//! movement together (stunned units stand still and block, disabled
+//! markers block nothing) and lapses protection for units whose centre left
+//! their gate. Step 5 launches shots: empty until beams and lobs land.
+//! Step 6 adds up each unit's hits and applies the state changes
+//! ([`crate::life`]); until weapons exist the only hits are scripted ones
+//! ([`Segment::script_hits`]). Step 7 tests for the segment's end; it makes
+//! no second sensing pass.
 //!
 //! **Entry.** [`Segment::new`] checks the rules data, then the field
-//! (ref-7 §9.1), before it builds anything.
+//! (ref-8 §9.1), before it builds anything.
 //!
 //! **Identities.** Inside the engine a team is the number of the gate it
 //! holds and a unit is its team and roster position, so nothing depends on
@@ -55,10 +64,11 @@ use crate::deployment::{spawn, Protection, Schedule, ScheduleError};
 use crate::field::Field;
 use crate::geom::{Circle, Rect, Vec2};
 use crate::hash::Fnv;
-use crate::movement::{recharge, resolve_movement, Body, MoveCommand, Surroundings};
+use crate::life::{Change, Life, Vitals};
+use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::sensing::{
-    sense, FieldBlocks, PadState, Picture, SeenUnit, TeamId, TeamPicture, UnitState, UnitUid, World,
+    sense, survey, FieldBlocks, PadState, Picture, SeenUnit, TeamId, TeamPicture, UnitUid, World,
 };
 use crate::unit::{Rules, RulesProblem, UnitSpec};
 use crate::validity::{check_field, FieldViolation};
@@ -119,12 +129,18 @@ pub struct OwnUnit {
     pub energy: f64,
     /// Under deployment protection.
     pub protected: bool,
+    /// Current integrity points (a unit knows its own status, ruleset
+    /// §3.3).
+    pub ip: u32,
     /// Its launch pad's centre.
     pub pad: Vec2,
 }
 
-/// A friendly unit's last report (ruleset v8 §6.2 [council], T2). Current
-/// IP and the stunned and disabled forms arrive with sprint 002.
+/// A friendly unit's last report (ruleset v9 §6.2 [agreed]): "An active
+/// unit, including a protected one, reports its position, heading,
+/// velocity, current IP, energy and protection flag at the observation
+/// step. A stunned unit reports only its condition and scheduled return. A
+/// disabled unit reports its final change of state."
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum FriendStatus {
     /// Not yet deployed.
@@ -140,10 +156,22 @@ pub enum FriendStatus {
         heading: f64,
         /// Velocity.
         velocity: Vec2,
+        /// Current integrity points.
+        ip: u32,
         /// Energy in store.
         energy: f64,
         /// Under deployment protection.
         protected: bool,
+    },
+    /// Stunned: its condition and its scheduled return, nothing else.
+    Stunned {
+        /// The tick it reboots on.
+        returns_on: u32,
+    },
+    /// Disabled: its final change of state.
+    Disabled {
+        /// The tick it was disabled on.
+        since: u32,
     },
 }
 
@@ -257,9 +285,62 @@ struct Unit {
     roster_index: usize,
     body: Body,
     protection: Protection,
+    vitals: Vitals,
     controller: Box<dyn Controller>,
     command_faults: u32,
 }
+
+/// A hit applied in step 6 of its tick as though a weapon had landed it:
+/// how tests and demonstrations exercise the unit life cycle (WI 5549)
+/// before weapons exist, and a fixed input like a roster. A hit on a unit
+/// that is not deployed has no effect (a waiting unit cannot be tagged,
+/// ref-8 §2.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ScriptedHit {
+    /// The tick it lands on.
+    pub tick: u32,
+    /// The target's gate number.
+    pub gate: u32,
+    /// The target's roster index.
+    pub roster_index: usize,
+    /// The weapon power: IP it removes.
+    pub power: u32,
+}
+
+/// A change in a unit's life state, recorded for results, scoring (sprint
+/// 003) and tests. Not shown to controllers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LifeEvent {
+    /// The tick it happened on.
+    pub tick: u32,
+    /// The unit's gate number.
+    pub gate: u32,
+    /// The unit's roster index.
+    pub roster_index: usize,
+    /// What happened.
+    pub change: Change,
+    /// Valid hits that caused it (zero for a reboot).
+    pub valid_hits: u32,
+}
+
+impl LifeEvent {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.tick));
+        h.word(u64::from(self.gate));
+        h.len(self.roster_index);
+        h.word(match self.change {
+            Change::Stunned => 0,
+            Change::Disabled { from_active: false } => 1,
+            Change::Disabled { from_active: true } => 2,
+            Change::Rebooted => 3,
+        });
+        h.word(u64::from(self.valid_hits));
+    }
+}
+
+/// The purpose word that derives each team's tie-break salt from the
+/// segment seed (ruleset v9 §6.1 [council]).
+const TIE_BREAK_PURPOSE: u64 = 0x7469_6562_7265_616b; // "tiebreak"
 
 /// A unit's state at the end of a tick, for results and tests.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -280,6 +361,12 @@ pub struct UnitSummary {
     pub energy: f64,
     /// Under deployment protection.
     pub protected: bool,
+    /// Active, stunned or disabled.
+    pub life: Life,
+    /// Current integrity points.
+    pub ip: u32,
+    /// Reboots not yet used.
+    pub reboots_left: u32,
     /// Commands replaced because they were not finite (ref-7 §6, M6).
     pub command_faults: u32,
 }
@@ -321,6 +408,10 @@ pub struct Segment {
     tick: u32,
     teams: Vec<TeamRun>,
     units: Vec<Unit>,
+    /// Scripted hits not yet landed, in canonical order.
+    scripted: Vec<ScriptedHit>,
+    /// Every life event so far, in tick order and then by gate and roster.
+    events: Vec<LifeEvent>,
 }
 
 impl Segment {
@@ -422,6 +513,22 @@ impl Segment {
         let assignment: Vec<(u32, u64)> = teams.iter().map(|t| (t.id.0, t.entrant)).collect();
         let seed = segment_seed(competition_seed, &field.name, &assignment);
         let blocks = FieldBlocks::new(&field);
+        // Each team's picture: its own tie-break salt, then the starting
+        // survey before step 1 of tick 0 (ref-8 §2.2), so the first coach
+        // and controller calls already have it.
+        for team in &mut teams {
+            let salt = derive_seed(seed, &[TIE_BREAK_PURPOSE, u64::from(team.id.0)]);
+            team.picture = TeamPicture::salted(team.id, salt);
+            let origin = field.gates[team.gate_index].centre();
+            survey(
+                &field,
+                &blocks,
+                origin,
+                rules.params.survey_radius,
+                &mut team.picture,
+            );
+            team.view = team.picture.view();
+        }
         Ok(Self {
             rules,
             field,
@@ -431,6 +538,8 @@ impl Segment {
             tick: 0,
             teams,
             units: Vec::new(),
+            scripted: Vec::new(),
+            events: Vec::new(),
         })
     }
 
@@ -459,7 +568,7 @@ impl Segment {
         let t = self.tick;
         let params = &self.rules.params;
 
-        // Step 1: deploy, lapse protection, recharge.
+        // Step 1: deploy, complete due reboots, lapse protection, recharge.
         for team in &self.teams {
             for slot in team.schedule.deploying_on(t) {
                 let spec = &team.roster.units[slot.index];
@@ -469,6 +578,7 @@ impl Segment {
                     roster_index: slot.index,
                     body: spawn(spec, slot),
                     protection: Protection::new(t, params),
+                    vitals: Vitals::new(spec),
                     controller: team.program.controller(slot.index, spec),
                     command_faults: 0,
                 });
@@ -479,15 +589,31 @@ impl Segment {
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
             &team.roster.units[u.roster_index]
         };
+        let mut events: Vec<LifeEvent> = Vec::new();
         for u in &mut self.units {
-            u.protection.start_of_tick(t);
             let spec = spec_of(u);
+            if let Some(change) = u.vitals.start_of_tick(t, spec) {
+                // "It returns with the specified reboot IP and zero speed."
+                // Heading, position, energy and controller state are kept.
+                halt(&mut u.body);
+                events.push(LifeEvent {
+                    tick: t,
+                    gate: u.team.0,
+                    roster_index: u.roster_index,
+                    change,
+                    valid_hits: 0,
+                });
+            }
+            u.protection.start_of_tick(t);
+            // Every deployed unit recharges: "A stunned unit keeps
+            // recharging" (ruleset §4 [council]); a disabled one's energy is
+            // never reported or used.
             u.body.energy = recharge(u.body.energy, spec.energy_capacity, spec.recharge);
         }
 
         // Step 2: one snapshot of every team's post-deployment state, then
-        // every team's observations from it. (Sprint 002: the state below
-        // comes from each unit's lifecycle, not always Active.)
+        // every team's observations from it. Each unit is seen in its life
+        // state: active (with the protected flag), stunned or disabled.
         let mut seen: Vec<SeenUnit> = self
             .units
             .iter()
@@ -501,9 +627,7 @@ impl Segment {
                     velocity: u.body.velocity,
                     radius: u.body.radius,
                     size: spec.size,
-                    state: UnitState::Active {
-                        protected: u.protection.is_on(),
-                    },
+                    state: u.vitals.observed(u.protection.is_on()),
                     sensors: spec.sensors.clone(),
                 }
             })
@@ -541,20 +665,30 @@ impl Segment {
                     .slots
                     .iter()
                     .map(|slot| {
-                        let status = match self
+                        let unit = self
                             .units
                             .iter()
-                            .find(|u| u.team == team.id && u.roster_index == slot.index)
-                        {
-                            Some(u) => FriendStatus::Active {
-                                pos: u.body.pos,
-                                heading: u.body.heading,
-                                velocity: u.body.velocity,
-                                energy: u.body.energy,
-                                protected: u.protection.is_on(),
-                            },
+                            .find(|u| u.team == team.id && u.roster_index == slot.index);
+                        let status = match unit {
                             None => FriendStatus::Waiting {
                                 deploys_on: slot.tick,
+                            },
+                            Some(u) => match u.vitals.life() {
+                                Life::Active => FriendStatus::Active {
+                                    pos: u.body.pos,
+                                    heading: u.body.heading,
+                                    velocity: u.body.velocity,
+                                    ip: u.vitals.ip(),
+                                    energy: u.body.energy,
+                                    protected: u.protection.is_on(),
+                                },
+                                Life::Stunned { .. } => FriendStatus::Stunned {
+                                    returns_on: u
+                                        .vitals
+                                        .returns_on(&team.roster.units[u.roster_index])
+                                        .expect("stunned"),
+                                },
+                                Life::Disabled { since } => FriendStatus::Disabled { since },
                             },
                         };
                         FriendlyReport {
@@ -568,9 +702,13 @@ impl Segment {
             })
             .collect();
         let teams = &self.teams;
-        let mut commands = Vec::with_capacity(self.units.len());
-        // (Sprint 002: only active units' controllers run.)
+        let mut commands: Vec<Option<MoveCommand>> = Vec::with_capacity(self.units.len());
         for u in &mut self.units {
+            // "A stunned or disabled unit's controller does not run."
+            if !u.vitals.is_active() {
+                commands.push(None);
+                continue;
+            }
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
             let report = &reports
                 .iter()
@@ -587,6 +725,7 @@ impl Segment {
                     velocity: u.body.velocity,
                     energy: u.body.energy,
                     protected: u.protection.is_on(),
+                    ip: u.vitals.ip(),
                     pad: team.schedule.slots[u.roster_index].pad.centre,
                 },
                 spec: &team.roster.units[u.roster_index],
@@ -598,26 +737,98 @@ impl Segment {
         }
 
         // Step 4: all movement together, then protection for units that
-        // left their gate.
+        // left their gate. Active and stunned units are bodies (a stunned
+        // one has no command, so it stands still and blocks); disabled
+        // markers "block nothing" (ruleset §4 [council]) and do not move.
         let closed: Vec<Circle> = pads.iter().filter(|p| p.closed).map(|p| p.disc).collect();
         let env = Surroundings::of(&self.field, closed);
-        let mut bodies: Vec<Body> = self.units.iter().map(|u| u.body.clone()).collect();
-        let outcomes = resolve_movement(&env, &mut bodies, &commands);
-        let teams = &self.teams;
-        for ((u, body), outcome) in self.units.iter_mut().zip(bodies).zip(outcomes) {
+        let movers: Vec<usize> = (0..self.units.len())
+            .filter(|&i| !self.units[i].vitals.is_disabled())
+            .collect();
+        let mut bodies: Vec<Body> = movers.iter().map(|&i| self.units[i].body.clone()).collect();
+        let mover_commands: Vec<Option<MoveCommand>> =
+            movers.iter().map(|&i| commands[i]).collect();
+        let outcomes = resolve_movement(&env, &mut bodies, &mover_commands);
+        for ((&i, body), outcome) in movers.iter().zip(bodies).zip(outcomes) {
+            let u = &mut self.units[i];
             u.body = body;
             if outcome.command_fault {
                 u.command_faults += 1;
             }
-            let team = teams.iter().find(|x| x.id == u.team).expect("known team");
+            let team = self
+                .teams
+                .iter()
+                .find(|x| x.id == u.team)
+                .expect("known team");
             u.protection
                 .after_movement(u.body.pos, &self.field.gates[team.gate_index]);
         }
 
-        // Steps 5 and 6: weapons, from sprint 002.
+        // Step 5: launch shots. Beams and lobs arrive with WI 5550 and 5551.
+
+        // Step 6: add up each unit's hits and apply the state changes, all
+        // against the state at the start of the combat phase. Entering stun
+        // or becoming disabled sets speed to zero (ref-8 §5).
+        let landing: Vec<ScriptedHit> = self
+            .scripted
+            .iter()
+            .filter(|h| h.tick == t)
+            .copied()
+            .collect();
+        self.scripted.retain(|h| h.tick > t);
+        let teams = &self.teams;
+        for u in &mut self.units {
+            let powers: Vec<u32> = landing
+                .iter()
+                .filter(|h| h.gate == u.team.0 && h.roster_index == u.roster_index)
+                .map(|h| h.power)
+                .collect();
+            if powers.is_empty() {
+                continue;
+            }
+            let team = teams.iter().find(|x| x.id == u.team).expect("known team");
+            let spec = &team.roster.units[u.roster_index];
+            let result = u.vitals.apply_hits(t, &powers, u.protection.is_on(), spec);
+            if let Some(change) = result.change {
+                halt(&mut u.body);
+                events.push(LifeEvent {
+                    tick: t,
+                    gate: u.team.0,
+                    roster_index: u.roster_index,
+                    change,
+                    valid_hits: result.valid.iter().filter(|&&v| v).count() as u32,
+                });
+            }
+        }
+        // Reboots (step 1) before state changes (step 6), each by gate and
+        // roster position, so the log does not follow the engine's order.
+        events.sort_by_key(|e| {
+            (
+                !matches!(e.change, Change::Rebooted),
+                e.gate,
+                e.roster_index,
+            )
+        });
+        self.events.extend(events);
+
         // Step 7: the segment ends after its last tick. No second sensing
         // pass (T1).
         self.tick += 1;
+    }
+
+    /// Adds scripted hits (see [`ScriptedHit`]). They may be given in any
+    /// order; a hit for a tick already played is ignored.
+    pub fn script_hits(&mut self, hits: impl IntoIterator<Item = ScriptedHit>) {
+        let t = self.tick;
+        self.scripted
+            .extend(hits.into_iter().filter(|h| h.tick >= t));
+        self.scripted.sort();
+    }
+
+    /// Every life event so far: by tick; within a tick, reboots first, then
+    /// by gate number and roster position.
+    pub fn events(&self) -> &[LifeEvent] {
+        &self.events
     }
 
     /// Plays every remaining tick.
@@ -652,6 +863,9 @@ impl Segment {
                 velocity: u.body.velocity,
                 energy: u.body.energy,
                 protected: u.protection.is_on(),
+                life: u.vitals.life(),
+                ip: u.vitals.ip(),
+                reboots_left: u.vitals.reboots_left(),
                 command_faults: u.command_faults,
             })
             .collect()
@@ -696,9 +910,11 @@ impl Segment {
     }
 
     /// A hash of the complete canonical state (N8): the tick and seed;
-    /// every team with its entrant, roster size and whole picture,
-    /// identity maps and counters included; every unit's body, protection,
-    /// faults and controller state. Variable-length parts carry their
+    /// every team with its entrant, roster size and whole picture (the
+    /// starting survey's discoveries included), identity maps, salt and
+    /// counters included; every unit's body, protection, life state, IP,
+    /// reboots, faults and controller state; the scripted hits still to
+    /// land and the life events so far. Variable-length parts carry their
     /// lengths. Storage order (of teams, units, gates, obstacles) is not
     /// state and is not hashed.
     pub fn state_hash(&self) -> u64 {
@@ -730,10 +946,22 @@ impl Segment {
             let (expires, on) = u.protection.parts();
             h.word(u64::from(expires));
             h.word(u64::from(on));
+            u.vitals.hash_into(&mut h);
             h.word(u64::from(u.command_faults));
             let state = u.controller.replay_state();
             h.len(state.len());
             state.iter().for_each(|&w| h.word(w));
+        }
+        h.len(self.scripted.len());
+        for hit in &self.scripted {
+            h.word(u64::from(hit.tick));
+            h.word(u64::from(hit.gate));
+            h.len(hit.roster_index);
+            h.word(u64::from(hit.power));
+        }
+        h.len(self.events.len());
+        for e in &self.events {
+            e.hash_into(&mut h);
         }
         h.finish()
     }
@@ -782,7 +1010,7 @@ pub fn derive_seed(seed: u64, event: &[u64]) -> u64 {
 mod tests {
     use super::*;
     use crate::field::{Gate, Inward};
-    use crate::sensing::{ContactId, TeamLabel};
+    use crate::sensing::{ContactId, TeamLabel, UnitState};
     use crate::unit::UnitChoice;
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -851,14 +1079,14 @@ mod tests {
     }
 
     fn no_protection() -> Rules {
-        let mut rules = Rules::ref6();
+        let mut rules = Rules::ref8();
         rules.params.protection_ticks = 0;
         rules
     }
 
     #[test]
     fn broken_rules_are_refused_before_anything_is_built() {
-        let mut rules = Rules::ref6();
+        let mut rules = Rules::ref8();
         rules.movement.speed_cap = f64::NAN;
         // The roster would also be refused; the rules are reported, alone.
         let r = Segment::new(
@@ -879,17 +1107,17 @@ mod tests {
     fn setup_refuses_bad_gate_assignments() {
         let still = || -> Box<dyn Controller> { Box::new(Still) };
         let f = Field::crossroads;
-        let r = Segment::new(Rules::ref6(), f(), vec![entry(1, 1, still)], 0);
+        let r = Segment::new(Rules::ref8(), f(), vec![entry(1, 1, still)], 0);
         assert!(matches!(r, Err(SetupError::TeamCount(1))));
         let r = Segment::new(
-            Rules::ref6(),
+            Rules::ref8(),
             f(),
             vec![entry(1, 1, still), entry(9, 1, still)],
             0,
         );
         assert!(matches!(r, Err(SetupError::UnknownGate(9))));
         let r = Segment::new(
-            Rules::ref6(),
+            Rules::ref8(),
             f(),
             vec![entry(1, 1, still), entry(1, 1, still)],
             0,
@@ -897,10 +1125,10 @@ mod tests {
         assert!(matches!(r, Err(SetupError::DuplicateGate(1))));
         let mut twin = entry(2, 1, still);
         twin.entrant = 101;
-        let r = Segment::new(Rules::ref6(), f(), vec![entry(1, 1, still), twin], 0);
+        let r = Segment::new(Rules::ref8(), f(), vec![entry(1, 1, still), twin], 0);
         assert!(matches!(r, Err(SetupError::DuplicateEntrant(101))));
         let r = Segment::new_unvalidated(
-            Rules::ref6(),
+            Rules::ref8(),
             close_quarters(),
             vec![entry(1, 2, still), entry(2, 1, still)],
             0,
@@ -993,7 +1221,7 @@ mod tests {
         // Everyone deploys on tick 0; protection lapses at the start of
         // tick 2, so the observer first looks after the engine's units have
         // been reordered.
-        let mut rules = Rules::ref6();
+        let mut rules = Rules::ref8();
         rules.params.deployment_interval = 0;
         rules.params.protection_ticks = 2;
         let field = Field {
@@ -1045,7 +1273,7 @@ mod tests {
     #[test]
     fn protected_units_do_not_look_until_protection_lapses() {
         let mut s = Segment::new_unvalidated(
-            Rules::ref6(),
+            Rules::ref8(),
             close_quarters(),
             vec![
                 entry(1, 1, || Box::new(Still)),
@@ -1077,7 +1305,7 @@ mod tests {
             }
         }
         let mut s = Segment::new(
-            Rules::ref6(),
+            Rules::ref8(),
             Field::crossroads(),
             vec![
                 entry(1, 1, || Box::new(Forward(2.0))),
@@ -1137,7 +1365,7 @@ mod tests {
         }
         let seen: Seen = Rc::default();
         let mut s = Segment::new(
-            Rules::ref6(),
+            Rules::ref8(),
             Field::crossroads(),
             vec![
                 entry_with(1, 2, Box::new(Looking(seen.clone()))),
@@ -1164,7 +1392,7 @@ mod tests {
         let mut f = Field::crossroads();
         f.obstacles[1].number = f.obstacles[0].number;
         let r = Segment::new(
-            Rules::ref6(),
+            Rules::ref8(),
             f,
             vec![
                 entry(1, 1, || Box::new(Still)),
@@ -1192,7 +1420,7 @@ mod tests {
         }
         let run = |make: fn() -> Box<dyn Controller>| {
             let mut s = Segment::new(
-                Rules::ref6(),
+                Rules::ref8(),
                 Field::crossroads(),
                 vec![entry(1, 1, make), entry(2, 1, make)],
                 7,
@@ -1241,7 +1469,7 @@ mod tests {
                 f.gates.reverse();
             }
             let mut s = Segment::new(
-                Rules::ref6(),
+                Rules::ref8(),
                 f,
                 vec![
                     entry(65536, 2, || Box::new(Forward(1.0))),
@@ -1257,5 +1485,493 @@ mod tests {
             results.push((s.units(), s.teams(), s.state_hash()));
         }
         assert_eq!(results[0], results[1]);
+    }
+
+    // ------------------------------------------------- sprint 002, WI 5548
+
+    /// What a unit's controller saw of its picture's obstacles on tick 0.
+    type Blocks = Rc<RefCell<Vec<(u32, usize)>>>;
+    struct BlockCounter(Blocks);
+    impl Controller for BlockCounter {
+        fn command(&mut self, view: &View) -> MoveCommand {
+            let n = view.picture.obstacles.iter().map(|o| o.blocks.len()).sum();
+            self.0.borrow_mut().push((view.tick, n));
+            MoveCommand::default()
+        }
+    }
+    struct Counting(Blocks);
+    impl TeamProgram for Counting {
+        fn name(&self) -> &str {
+            "counting"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            Box::new(BlockCounter(self.0.clone()))
+        }
+    }
+
+    /// ref-8 §2.2 [council]: "The survey initializes the team's permanent
+    /// obstacle discoveries before step 1 of tick 0." The first controller
+    /// call, on tick 0, already has the three blocks of circle 8 (gate 1)
+    /// and the five of the wall (gate 3), although every unit is protected
+    /// and cannot sense.
+    #[test]
+    fn the_survey_is_in_the_picture_before_the_first_controller_call() {
+        for (gate, other, want) in [(1u32, 2u32, 3usize), (3, 1, 5)] {
+            let log = Blocks::default();
+            let s = {
+                let mut s = Segment::new(
+                    Rules::ref8(),
+                    Field::crossroads(),
+                    vec![
+                        entry_with(gate, 1, Box::new(Counting(log.clone()))),
+                        entry(other, 1, || Box::new(Still)),
+                    ],
+                    3,
+                )
+                .unwrap();
+                s.step();
+                s
+            };
+            assert_eq!(log.borrow()[0], (0, want), "gate {gate}");
+            assert!(s.units().iter().all(|u| u.protected));
+            let p = s.picture(gate).unwrap();
+            assert_eq!(p.obstacles.len(), 1);
+            assert!(p.contacts.is_empty() && p.gates.is_empty());
+        }
+    }
+
+    /// ref-8 §2.2: "The result does not depend on the roster, on the other
+    /// teams' gate assignments or on the order of the field's arrays." Gate
+    /// 1's opening picture is the same with one unit or two, against gate 2
+    /// or gate 3, and with the gate and obstacle arrays reversed.
+    #[test]
+    fn the_survey_ignores_roster_opponents_and_array_order() {
+        let opening = |units: usize, other: u32, reverse: bool| {
+            let mut f = Field::crossroads();
+            if reverse {
+                f.gates.reverse();
+                f.obstacles.reverse();
+            }
+            let s = Segment::new(
+                Rules::ref8(),
+                f,
+                vec![
+                    entry(1, units, || Box::new(Still)),
+                    entry(other, 1, || Box::new(Still)),
+                ],
+                3,
+            )
+            .unwrap();
+            s.picture(1).unwrap().clone()
+        };
+        let first = opening(1, 2, false);
+        assert_eq!(first.obstacles[0].blocks.len(), 3);
+        for (units, other, reverse) in [(2, 2, false), (1, 3, false), (2, 3, true)] {
+            assert_eq!(opening(units, other, reverse), first);
+        }
+    }
+
+    /// WI 5548: "the survey is in the state hash". Two segments that
+    /// differ only in the survey radius differ in their hash before a tick
+    /// is played.
+    #[test]
+    fn the_survey_is_in_the_state_hash() {
+        let hash = |radius: f64| {
+            let mut rules = Rules::ref8();
+            rules.params.survey_radius = radius;
+            Segment::new(
+                rules,
+                Field::crossroads(),
+                vec![
+                    entry(1, 1, || Box::new(Still)),
+                    entry(2, 1, || Box::new(Still)),
+                ],
+                3,
+            )
+            .unwrap()
+            .state_hash()
+        };
+        assert_ne!(hash(200.0), hash(0.0));
+        assert_eq!(hash(200.0), hash(200.0));
+    }
+
+    // ------------------------------------------------- sprint 002, WI 5549
+
+    /// Two two-pad gates facing each other 35 m apart: each gate's pads are
+    /// (x, 95) and (x, 125). Not a valid field: a synthetic scene.
+    fn duel() -> Field {
+        Field {
+            name: "duel".into(),
+            width: 300.0,
+            height: 220.0,
+            gates: vec![
+                Gate::with_cell_pads(1, rect(100.0, 80.0, 130.0, 140.0), Inward::PlusX, 30.0),
+                Gate::with_cell_pads(2, rect(135.0, 80.0, 165.0, 140.0), Inward::MinusX, 30.0),
+            ],
+            obstacles: vec![],
+        }
+    }
+
+    /// Every unit deploys on tick 0 with no protection.
+    fn duel_rules() -> Rules {
+        let mut rules = no_protection();
+        rules.params.deployment_interval = 0;
+        rules
+    }
+
+    /// One line of a controller's log: the tick, its own IP, its call
+    /// count, and its team's reports.
+    type Calls = Rc<RefCell<Vec<(u32, u32, u64, Vec<FriendStatus>)>>>;
+
+    /// Drives at `speed`, remembers how often it ran, logs what it saw.
+    struct Driver {
+        log: Calls,
+        speed: f64,
+        calls: u64,
+    }
+    impl Controller for Driver {
+        fn command(&mut self, view: &View) -> MoveCommand {
+            self.calls += 1;
+            let team = view.team.iter().map(|r| r.status).collect();
+            self.log
+                .borrow_mut()
+                .push((view.tick, view.me.ip, self.calls, team));
+            MoveCommand {
+                target_speed: self.speed,
+                turn: 0.0,
+            }
+        }
+        fn replay_state(&self) -> Vec<u64> {
+            vec![self.calls]
+        }
+    }
+    /// Unit `k` logs into `logs[k]` and drives at `speeds[k]`.
+    struct Drivers(Vec<Calls>, Vec<f64>);
+    impl TeamProgram for Drivers {
+        fn name(&self) -> &str {
+            "drivers"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            Box::new(Driver {
+                log: self.0[k].clone(),
+                speed: self.1[k],
+                calls: 0,
+            })
+        }
+    }
+
+    fn hit(tick: u32, gate: u32, roster_index: usize, power: u32) -> ScriptedHit {
+        ScriptedHit {
+            tick,
+            gate,
+            roster_index,
+            power,
+        }
+    }
+
+    /// The life cycle in a segment (WI 5549), quoting ruleset §4: the
+    /// Trooper at gate 2, pad 0 (6 IP), is stunned on tick 5 by a scripted
+    /// hit of its full IP; a hit on tick 30 lands in grace; it reboots on
+    /// tick 155; a hit of 3 on tick 156 meets a unit with no reboot left.
+    #[test]
+    fn a_unit_is_stunned_reboots_and_is_disabled_in_a_segment() {
+        let logs: Vec<Calls> = vec![Calls::default(), Calls::default()];
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            duel(),
+            vec![
+                entry(1, 2, || Box::new(Still)),
+                entry_with(2, 2, Box::new(Drivers(logs.clone(), vec![0.3, 0.0]))),
+            ],
+            3,
+        )
+        .unwrap();
+        s.script_hits([hit(156, 2, 0, 3), hit(5, 2, 0, 6), hit(30, 2, 0, 6)]);
+        let unit = |s: &Segment| s.units()[2];
+        for _ in 0..6 {
+            s.step();
+        }
+        // Stunned on tick 5: speed zero (ref-8 §5), IP 0, reboot kept.
+        let at_stun = unit(&s);
+        assert_eq!(at_stun.life, Life::Stunned { since: 5 });
+        assert_eq!((at_stun.speed, at_stun.velocity), (0.0, Vec2::default()));
+        assert_eq!((at_stun.ip, at_stun.reboots_left), (0, 1));
+        for _ in 6..155 {
+            s.step();
+        }
+        // The grace hit on tick 30 changed nothing (§4 v9 [council]).
+        assert_eq!(unit(&s).life, Life::Stunned { since: 5 });
+        // The stunned unit stood still throughout and kept recharging.
+        assert_eq!(unit(&s).pos, at_stun.pos);
+        assert_eq!(unit(&s).heading, at_stun.heading);
+        s.step(); // tick 155: the reboot
+        let back = unit(&s);
+        assert_eq!(
+            (back.life, back.ip, back.reboots_left),
+            (Life::Active, 3, 0)
+        );
+        assert!(
+            !back.protected,
+            "a reboot receives no deployment protection"
+        );
+        assert!(back.energy >= at_stun.energy);
+        s.step(); // tick 156: 3 IP, no reboot left
+        assert_eq!(unit(&s).life, Life::Disabled { since: 156 });
+        for _ in 157..170 {
+            s.step();
+        }
+
+        // "A stunned or disabled unit's controller does not run." It ran
+        // on ticks 0 to 5, again on the reboot tick 155 and on 156 (its
+        // shot, had it one, would land in step 5 before the step-6 disable),
+        // and never after; its private count carried over the reboot.
+        let ran: Vec<(u32, u64)> = logs[0].borrow().iter().map(|l| (l.0, l.2)).collect();
+        let want: Vec<(u32, u64)> = (0..6).chain([155, 156]).zip(1..).collect();
+        assert_eq!(ran, want);
+        // Its own view on the reboot tick shows the reboot IP.
+        assert_eq!(logs[0].borrow()[6].1, 3);
+
+        // The teammate's reports (ruleset v9 §6.2 [agreed]).
+        let reports: Vec<(u32, FriendStatus)> =
+            logs[1].borrow().iter().map(|l| (l.0, l.3[0])).collect();
+        assert!(matches!(reports[5].1, FriendStatus::Active { ip: 6, .. }));
+        for &(t, r) in &reports[6..155] {
+            assert_eq!(r, FriendStatus::Stunned { returns_on: 155 }, "tick {t}");
+        }
+        assert!(matches!(
+            reports[155].1,
+            FriendStatus::Active {
+                ip: 3,
+                protected: false,
+                ..
+            }
+        ));
+        for &(t, r) in &reports[157..] {
+            assert_eq!(r, FriendStatus::Disabled { since: 156 }, "tick {t}");
+        }
+
+        // The enemy saw each state, and never more than the state.
+        let enemy = |s: &Segment| s.picture(1).unwrap().contacts.clone();
+        let c = enemy(&s);
+        let it = c.iter().find(|o| o.state == UnitState::Disabled).unwrap();
+        assert_eq!(it.tick, 169);
+
+        assert_eq!(
+            s.events(),
+            &[
+                LifeEvent {
+                    tick: 5,
+                    gate: 2,
+                    roster_index: 0,
+                    change: Change::Stunned,
+                    valid_hits: 1
+                },
+                LifeEvent {
+                    tick: 155,
+                    gate: 2,
+                    roster_index: 0,
+                    change: Change::Rebooted,
+                    valid_hits: 0
+                },
+                LifeEvent {
+                    tick: 156,
+                    gate: 2,
+                    roster_index: 0,
+                    change: Change::Disabled { from_active: true },
+                    valid_hits: 1
+                },
+            ]
+        );
+    }
+
+    /// Ruleset §4 [council]: "Active and stunned units block movement,
+    /// vision and beams. [...] Disabled units stay visible as inactive
+    /// markers but block nothing". Gate 1's front unit drives east at the
+    /// enemy on pad (150, 95). Stunned on tick 5, that unit stops it; it
+    /// is finished on tick 65, the first tick after grace (`5 + 60`), and
+    /// from then on the marker is driven through. The enemy sees it
+    /// stunned, then disabled.
+    #[test]
+    fn a_stunned_unit_blocks_and_a_disabled_marker_does_not() {
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            duel(),
+            vec![
+                entry(1, 2, || Box::new(Forward(1.0))),
+                entry(2, 2, || Box::new(Still)),
+            ],
+            3,
+        )
+        .unwrap();
+        s.script_hits([hit(5, 2, 0, 6), hit(64, 2, 0, 1), hit(65, 2, 0, 1)]);
+        for _ in 0..65 {
+            s.step();
+        }
+        let me = s.units()[0];
+        // Stopped by the stunned unit: centres 16 m apart (two M chassis).
+        assert!((150.0 - me.pos.x - 16.0).abs() < 1e-6, "{me:?}");
+        assert_eq!(s.units()[2].life, Life::Stunned { since: 5 });
+        let seen = s.picture(1).unwrap().contacts.clone();
+        assert!(seen.iter().any(|o| o.state == UnitState::Stunned));
+        s.step(); // tick 65: finished
+        assert_eq!(s.units()[2].life, Life::Disabled { since: 65 });
+        assert_eq!(
+            s.events()[1],
+            LifeEvent {
+                tick: 65,
+                gate: 2,
+                roster_index: 0,
+                change: Change::Disabled { from_active: false },
+                valid_hits: 1
+            }
+        );
+        for _ in 66..120 {
+            s.step();
+        }
+        let me = s.units()[0];
+        assert!(me.pos.x > 170.0, "drove through the marker: {me:?}");
+        let marker = s.units()[2];
+        assert_eq!(marker.pos, Vec2::new(150.0, 95.0));
+        let seen = s.picture(1).unwrap().contacts.clone();
+        assert!(seen.iter().any(|o| o.state == UnitState::Disabled));
+    }
+
+    /// Ruleset §2: a protected unit "cannot be tagged". With ordinary
+    /// protection a hit on tick 3 does nothing and records nothing.
+    #[test]
+    fn a_protected_unit_cannot_be_tagged_in_a_segment() {
+        let mut rules = duel_rules();
+        rules.params.protection_ticks = 60;
+        let mut s = Segment::new_unvalidated(
+            rules,
+            duel(),
+            vec![
+                entry(1, 1, || Box::new(Still)),
+                entry(2, 1, || Box::new(Still)),
+            ],
+            3,
+        )
+        .unwrap();
+        s.script_hits([hit(3, 2, 0, 6)]);
+        for _ in 0..5 {
+            s.step();
+        }
+        let u = s.units()[1];
+        assert!(u.protected);
+        assert_eq!((u.life, u.ip), (Life::Active, 6));
+        assert!(s.events().is_empty());
+    }
+
+    /// WI 5549: "a segment in which units are stunned, reboot and are
+    /// disabled by scripted hits replays identically under every shuffle."
+    /// Both teams lose units: stuns on the same tick on both sides, a grace
+    /// hit, finishing hits, a reboot and a disable from active.
+    #[test]
+    fn the_life_cycle_replays_identically_under_every_shuffle() {
+        let script = vec![
+            hit(5, 1, 0, 6),
+            hit(5, 2, 0, 6),
+            hit(30, 1, 0, 2),
+            hit(65, 2, 0, 1),
+            hit(70, 2, 1, 6),
+            hit(156, 1, 0, 3),
+            hit(160, 2, 1, 2),
+        ];
+        let mut first = None;
+        for order in [[1u32, 2], [2, 1]] {
+            for key in [None, Some(7u64), Some(8)] {
+                for reverse_script in [false, true] {
+                    let entries = order
+                        .iter()
+                        .map(|&g| entry(g, 2, || Box::new(Forward(0.4))))
+                        .collect();
+                    let mut s = Segment::new_unvalidated(duel_rules(), duel(), entries, 9).unwrap();
+                    let mut hits = script.clone();
+                    if reverse_script {
+                        hits.reverse();
+                    }
+                    s.script_hits(hits);
+                    while s.tick() < 200 {
+                        if let Some(k) = key {
+                            s.permute_units(k ^ u64::from(s.tick()));
+                        }
+                        s.step();
+                    }
+                    let got = (
+                        s.units(),
+                        s.events().to_vec(),
+                        s.picture(1).cloned(),
+                        s.picture(2).cloned(),
+                        s.state_hash(),
+                    );
+                    match &first {
+                        None => first = Some(got),
+                        Some(f) => assert_eq!(&got, f, "{order:?} {key:?} {reverse_script}"),
+                    }
+                }
+            }
+        }
+        let (units, events, ..) = first.unwrap();
+        let changes: Vec<(u32, u32, Change)> =
+            events.iter().map(|e| (e.tick, e.gate, e.change)).collect();
+        assert_eq!(
+            changes,
+            vec![
+                (5, 1, Change::Stunned),
+                (5, 2, Change::Stunned),
+                (65, 2, Change::Disabled { from_active: false }),
+                (70, 2, Change::Stunned),
+                (155, 1, Change::Rebooted),
+                (156, 1, Change::Disabled { from_active: true }),
+                (160, 2, Change::Disabled { from_active: false }),
+            ]
+        );
+        assert!(units.iter().all(|u| u.energy.is_finite()));
+    }
+
+    /// The hash sees the life state: two segments identical but for one
+    /// scripted hit that changes nothing visible to movement differ.
+    #[test]
+    fn the_life_state_is_in_the_state_hash() {
+        let run = |power: u32| {
+            let mut s = Segment::new_unvalidated(
+                duel_rules(),
+                duel(),
+                vec![
+                    entry(1, 1, || Box::new(Still)),
+                    entry(2, 1, || Box::new(Still)),
+                ],
+                3,
+            )
+            .unwrap();
+            s.script_hits([hit(2, 2, 0, power)]);
+            for _ in 0..4 {
+                s.step();
+            }
+            s.state_hash()
+        };
+        assert_ne!(run(1), run(2), "IP");
+        // Scripted hits still to come are state too.
+        let pending = |tick: u32| {
+            let mut s = Segment::new_unvalidated(
+                duel_rules(),
+                duel(),
+                vec![
+                    entry(1, 1, || Box::new(Still)),
+                    entry(2, 1, || Box::new(Still)),
+                ],
+                3,
+            )
+            .unwrap();
+            s.script_hits([hit(tick, 2, 0, 1)]);
+            s.state_hash()
+        };
+        assert_ne!(pending(10), pending(11));
     }
 }

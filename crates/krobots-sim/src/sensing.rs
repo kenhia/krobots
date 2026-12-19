@@ -893,6 +893,9 @@ type ObstacleKnowledge = (ObstacleId, BTreeMap<Cell, BlockShape>);
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct TeamPicture {
     team: TeamId,
+    /// The team-local tie-break key (ruleset v9 §6.1 [council]): derived
+    /// from the segment seed and the observing team, never shown.
+    salt: u64,
     contacts: BTreeMap<UnitUid, Observation>,
     next_contact: u32,
     /// Obstacle number to what the team knows of it.
@@ -904,12 +907,19 @@ pub(crate) struct TeamPicture {
 }
 
 impl TeamPicture {
-    /// An empty picture for `team`.
+    /// An empty picture for `team`, with a zero tie-break salt.
     pub(crate) fn new(team: TeamId) -> Self {
+        Self::salted(team, 0)
+    }
+
+    /// An empty picture for `team` whose otherwise-indistinguishable
+    /// observations are ordered by `salt` (see [`tiebreak`]).
+    pub(crate) fn salted(team: TeamId, salt: u64) -> Self {
         let mut labels = BTreeMap::new();
         labels.insert(team, TeamLabel(0));
         Self {
             team,
+            salt,
             contacts: BTreeMap::new(),
             next_contact: 0,
             obstacles: BTreeMap::new(),
@@ -970,6 +980,7 @@ impl TeamPicture {
     /// and counter, with collection lengths (N8).
     pub(crate) fn hash_into(&self, h: &mut Fnv) {
         h.word(u64::from(self.team.0));
+        h.word(self.salt);
         h.len(self.contacts.len());
         for (uid, o) in &self.contacts {
             h.word(uid.0);
@@ -1026,8 +1037,59 @@ enum SeenKind {
     GateCorner,
 }
 
-fn label_key_order(a: (Vec2, SeenKind), b: (Vec2, SeenKind)) -> std::cmp::Ordering {
-    pos_order(a.0, b.0).then(a.1.cmp(&b.1))
+/// An observed key for ordering new identities (ruleset v8 §6.1 [agreed],
+/// v9 §6.1 [council]): position first, then a unit centre before a gate
+/// corner, then the observable state and chassis size. Two units disabled
+/// at the same point on different ticks can share a centre (R8), and then
+/// state and size are what an observer can tell them apart by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SeenKey {
+    pos: Vec2,
+    kind: SeenKind,
+    state: u64,
+    size: u64,
+}
+
+impl SeenKey {
+    fn unit(u: &SeenUnit) -> Self {
+        Self {
+            pos: u.pos,
+            kind: SeenKind::UnitCentre,
+            state: u.state.code(),
+            size: u.size as u64,
+        }
+    }
+
+    fn gate(corner: Vec2) -> Self {
+        Self {
+            pos: corner,
+            kind: SeenKind::GateCorner,
+            state: 0,
+            size: 0,
+        }
+    }
+
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        pos_order(self.pos, other.pos)
+            .then(self.kind.cmp(&other.kind))
+            .then(self.state.cmp(&other.state))
+            .then(self.size.cmp(&other.size))
+    }
+}
+
+/// The last resort when everything observable ties (ruleset v9 §6.1
+/// [council]): "use a reproducible, observing-team-local tie-break
+/// independent of collection order. No underlying engine identity is
+/// disclosed." A hash of the observing team's salt and the hidden
+/// identity: reproducible for the same segment, different for each
+/// observing team, independent of the order anything is held in, and it
+/// orders the hidden identities pseudo-randomly, so the order reveals
+/// nothing about roster position or gate number.
+fn tiebreak(salt: u64, hidden: u64) -> u64 {
+    let mut h = Fnv::new();
+    h.word(salt);
+    h.word(hidden);
+    h.finish()
 }
 
 /// Builds `team`'s observations for `tick` from `world` and adds them to
@@ -1146,32 +1208,38 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
     // centre comes before a gate's minimum corner at equal coordinates. The
     // key is total over what the team observed, so no tie falls back to the
     // hidden team identity (P2).
-    let mut first_seen: BTreeMap<TeamId, (Vec2, SeenKind)> = BTreeMap::new();
-    let mut note = |t: TeamId, key: (Vec2, SeenKind)| {
+    let mut first_seen: BTreeMap<TeamId, SeenKey> = BTreeMap::new();
+    let mut note = |t: TeamId, key: SeenKey| {
         first_seen
             .entry(t)
             .and_modify(|q| {
-                if label_key_order(key, *q).is_lt() {
+                if key.cmp(q).is_lt() {
                     *q = key;
                 }
             })
             .or_insert(key);
     };
     for u in world.units.iter().filter(|u| seen_units.contains(&u.uid)) {
-        note(u.team, (u.pos, SeenKind::UnitCentre));
+        note(u.team, SeenKey::unit(u));
     }
     for (gi, g) in world.field.gates.iter().enumerate() {
         if let Some(owner) = world.gate_teams.get(gi).copied().flatten() {
             if new_gates.contains(&owner) {
-                note(owner, (g.area.min, SeenKind::GateCorner));
+                note(owner, SeenKey::gate(g.area.min));
             }
         }
     }
-    let mut fresh_teams: Vec<(TeamId, (Vec2, SeenKind))> = first_seen
+    let mut fresh_teams: Vec<(TeamId, SeenKey)> = first_seen
         .into_iter()
         .filter(|(t, _)| !picture.labels.contains_key(t))
         .collect();
-    fresh_teams.sort_by(|a, b| label_key_order(a.1, b.1));
+    // v9 §6.1 [council]: "The same applies to identical first-discovery
+    // keys for enemy teams."
+    let salt = picture.salt;
+    fresh_teams.sort_by(|a, b| {
+        a.1.cmp(&b.1)
+            .then(tiebreak(salt, u64::from(a.0 .0)).cmp(&tiebreak(salt, u64::from(b.0 .0))))
+    });
     for (t, _) in fresh_teams {
         let label = TeamLabel(u8::try_from(picture.labels.len()).expect("at most five teams"));
         picture.labels.insert(t, label);
@@ -1179,14 +1247,25 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
     let labels = picture.labels.clone();
     let label_of = |t: TeamId| labels[&t];
 
-    // Contacts: new identities in order of observed position, so nothing
-    // depends on unit order or engine identity.
+    // Contacts: new identities in order of what the team observed, so
+    // nothing depends on unit order or engine identity. Ruleset v9 §6.1
+    // [council]: "When newly observed units have identical centre
+    // coordinates, distinguish them first by their observable state, chassis
+    // size and any already established team label. Where otherwise
+    // indistinguishable observations still require separate identities, use
+    // a reproducible, observing-team-local tie-break independent of
+    // collection order."
     let mut fresh: Vec<&SeenUnit> = world
         .units
         .iter()
         .filter(|u| seen_units.contains(&u.uid) && !picture.contacts.contains_key(&u.uid))
         .collect();
-    fresh.sort_by(|a, b| pos_order(a.pos, b.pos));
+    fresh.sort_by(|a, b| {
+        SeenKey::unit(a)
+            .cmp(&SeenKey::unit(b))
+            .then(label_of(a.team).cmp(&label_of(b.team)))
+            .then(tiebreak(salt, a.uid.0).cmp(&tiebreak(salt, b.uid.0)))
+    });
     let mut ids: BTreeMap<UnitUid, ContactId> = BTreeMap::new();
     for u in fresh {
         ids.insert(u.uid, ContactId(picture.next_contact));
@@ -1213,41 +1292,7 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
         );
     }
 
-    // Obstacles: new identities ordered by everything the team now sees of
-    // each: its newly discovered blocks in cell order, geometry included
-    // (N10).
-    let key_of = |number: u32, cells: &BTreeSet<Cell>| -> Vec<f64> {
-        let mut k = Vec::new();
-        for &cell in cells {
-            k.extend([f64::from(cell.0), f64::from(cell.1)]);
-            k.extend(world.blocks.block(number, cell).shape.numbers());
-        }
-        k
-    };
-    let mut fresh_obstacles: Vec<(u32, Vec<f64>)> = new_blocks
-        .iter()
-        .filter(|(n, _)| !picture.obstacles.contains_key(n))
-        .map(|(&n, cells)| (n, key_of(n, cells)))
-        .collect();
-    fresh_obstacles.sort_by(|a, b| {
-        a.1.iter()
-            .zip(&b.1)
-            .map(|(x, y)| x.total_cmp(y))
-            .find(|o| o.is_ne())
-            .unwrap_or(a.1.len().cmp(&b.1.len()))
-    });
-    for (n, _) in fresh_obstacles {
-        picture
-            .obstacles
-            .insert(n, (ObstacleId(picture.next_obstacle), BTreeMap::new()));
-        picture.next_obstacle += 1;
-    }
-    for (number, cells) in new_blocks {
-        let entry = &mut picture.obstacles.get_mut(&number).expect("registered").1;
-        for cell in cells {
-            entry.insert(cell, world.blocks.block(number, cell).shape.clone());
-        }
-    }
+    record_blocks(picture, world.blocks, new_blocks);
 
     for (gi, g) in world.field.gates.iter().enumerate() {
         if let Some(owner) = world.gate_teams.get(gi).copied().flatten() {
@@ -1285,6 +1330,94 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
     }
 }
 
+/// Adds newly discovered blocks to `picture` (ruleset §6.1), giving each
+/// newly discovered obstacle a team-local identity ordered by everything the
+/// team now sees of it: its newly discovered blocks in cell order, geometry
+/// included (N10). Ordinary sensing and the starting survey share this, so
+/// both allocate identities from the same store in the same order (ref-8
+/// §2.2 [council]).
+fn record_blocks(
+    picture: &mut TeamPicture,
+    blocks: &FieldBlocks,
+    new_blocks: BTreeMap<u32, BTreeSet<Cell>>,
+) {
+    let key_of = |number: u32, cells: &BTreeSet<Cell>| -> Vec<f64> {
+        let mut k = Vec::new();
+        for &cell in cells {
+            k.extend([f64::from(cell.0), f64::from(cell.1)]);
+            k.extend(blocks.block(number, cell).shape.numbers());
+        }
+        k
+    };
+    let mut fresh_obstacles: Vec<(u32, Vec<f64>)> = new_blocks
+        .iter()
+        .filter(|(n, _)| !picture.obstacles.contains_key(n))
+        .map(|(&n, cells)| (n, key_of(n, cells)))
+        .collect();
+    fresh_obstacles.sort_by(|a, b| {
+        a.1.iter()
+            .zip(&b.1)
+            .map(|(x, y)| x.total_cmp(y))
+            .find(|o| o.is_ne())
+            .unwrap_or(a.1.len().cmp(&b.1.len()))
+    });
+    for (n, _) in fresh_obstacles {
+        picture
+            .obstacles
+            .insert(n, (ObstacleId(picture.next_obstacle), BTreeMap::new()));
+        picture.next_obstacle += 1;
+    }
+    for (number, cells) in new_blocks {
+        let entry = &mut picture.obstacles.get_mut(&number).expect("registered").1;
+        for cell in cells {
+            entry.insert(cell, blocks.block(number, cell).shape.clone());
+        }
+    }
+}
+
+/// The starting survey (ruleset v9 §2, ref-8 §2.2): one observation by a
+/// notional sensor at `origin` (the gate area's centre) with a 360° arc and
+/// range `range`, made once, before step 1 of tick 0.
+///
+/// ref-8 §2.2: "The survey discovers static obstacle blocks only, using the
+/// ordinary discovery and visibility rules in §4.4. Static obstacles occlude
+/// its sight lines. It ignores all units, launch pads and gate markings,
+/// both as observations and as occluders." So only the field's obstacles go
+/// in, and nothing that depends on the roster or on which gates are held.
+/// Its blocks enter the permanent picture through the same identity store
+/// as ordinary discovery. Discovered blocks carry no tick in this build, so
+/// "observation tick 0" has nothing further to record.
+pub(crate) fn survey(
+    field: &Field,
+    blocks: &FieldBlocks,
+    origin: Vec2,
+    range: f64,
+    picture: &mut TeamPicture,
+) {
+    let occ: Vec<Occ> = field
+        .obstacles
+        .iter()
+        .map(|o| Occ::Shape(&o.shape))
+        .collect();
+    let eye = Eye {
+        origin,
+        direction: 0.0,
+        range,
+        arc: TAU,
+    };
+    let mut new_blocks: BTreeMap<u32, BTreeSet<Cell>> = BTreeMap::new();
+    for (&number, list) in &blocks.by_obstacle {
+        for b in list {
+            if !picture.knows_block(number, b.cell)
+                && b.pieces.iter().any(|p| eye.sees_piece(p, &occ))
+            {
+                new_blocks.entry(number).or_default().insert(b.cell);
+            }
+        }
+    }
+    record_blocks(picture, blocks, new_blocks);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1293,7 +1426,7 @@ mod tests {
     use crate::unit::Rules;
 
     fn sensor(id: ComponentId, mount: Mount) -> FittedSensor {
-        let rules = Rules::ref6();
+        let rules = Rules::ref8();
         match rules.catalogue.component(id).kind {
             ComponentKind::Sensor(spec) => FittedSensor {
                 spec,
@@ -1305,7 +1438,7 @@ mod tests {
 
     fn proximity() -> FittedSensor {
         FittedSensor {
-            spec: Rules::ref6().catalogue.proximity,
+            spec: Rules::ref8().catalogue.proximity,
             bearing: 0.0,
         }
     }
@@ -2011,5 +2144,296 @@ mod tests {
             assert!(a.from.dist(a.to) > 19.999, "{a:?}");
             assert!(a.from.dist(a.mid) > 1.0 && a.to.dist(a.mid) > 1.0, "{a:?}");
         }
+    }
+
+    // ------------------------------------------------- sprint 002, WI 5548
+
+    fn survey_cells(field: &Field, origin: Vec2, range: f64) -> TeamPicture {
+        let blocks = FieldBlocks::new(field);
+        let mut p = TeamPicture::new(TeamId(0));
+        survey(field, &blocks, origin, range, &mut p);
+        p
+    }
+
+    fn cells_by_number(p: &TeamPicture) -> BTreeMap<u32, BTreeSet<Cell>> {
+        p.obstacles
+            .iter()
+            .map(|(&n, (_, b))| (n, b.keys().copied().collect()))
+            .collect()
+    }
+
+    /// ref-8 §2.2: "On Crossroads at 200 m: gates 1 and 2 each learn three
+    /// blocks of the nearer round obstacle (its nearest surface is 163.49 m
+    /// away), and gate 3 learns five blocks of the wall 100 m in front of
+    /// it, the fifth by tangential sight along the wall's east edge. These
+    /// are test values." The cells are Astra's
+    /// (`reviews/ken-rulings-astra.md`, "Crossroads survey calculation").
+    #[test]
+    fn the_crossroads_starting_survey_is_exactly_the_documented_blocks() {
+        let f = Field::crossroads();
+        let want: [(Vec2, u32, &[Cell]); 3] = [
+            (Vec2::new(120.0, 450.0), 8, &[(5, 7), (5, 8), (6, 8)]),
+            (Vec2::new(1280.0, 450.0), 9, &[(28, 14), (29, 14), (29, 15)]),
+            (
+                Vec2::new(700.0, 80.0),
+                4,
+                &[(14, 4), (15, 4), (16, 4), (17, 4), (17, 5)],
+            ),
+        ];
+        for (gi, (centre, number, cells)) in want.into_iter().enumerate() {
+            assert_eq!(f.gates[gi].centre(), centre);
+            let p = survey_cells(&f, centre, 200.0);
+            let mut expect = BTreeMap::new();
+            expect.insert(number, cells.iter().copied().collect::<BTreeSet<Cell>>());
+            assert_eq!(cells_by_number(&p), expect, "gate {}", gi + 1);
+            // One obstacle, one team-local identity; no contacts, gates,
+            // pads or team labels.
+            let v = p.view();
+            assert_eq!(v.obstacles.len(), 1);
+            assert_eq!(v.obstacles[0].id, ObstacleId(0));
+            assert!(v.contacts.is_empty() && v.gates.is_empty() && v.pads.is_empty());
+            assert_eq!(v.teams_seen, 0);
+        }
+    }
+
+    /// ref-8 §2.2: the survey "ignores all units, launch pads and gate
+    /// markings, both as observations and as occluders" ([agreed] for the
+    /// team's own pads and waiting units). On Crossroads gate 1's own closed
+    /// pads stand between its centre and circle 8: the same sensor with the
+    /// 24 closed pads as occluders would see less. The survey sees all
+    /// three blocks.
+    #[test]
+    fn a_closed_friendly_pad_does_not_hide_anything_from_the_survey() {
+        let f = Field::crossroads();
+        let blocks = FieldBlocks::new(&f);
+        let centre = f.gates[0].centre();
+        let eye = Eye {
+            origin: centre,
+            direction: 0.0,
+            range: 200.0,
+            arc: TAU,
+        };
+        let mut occ: Vec<Occ> = f.obstacles.iter().map(|o| Occ::Shape(&o.shape)).collect();
+        occ.extend(f.gates[0].pads.iter().map(|&c| {
+            Occ::Disc(Circle {
+                centre: c,
+                radius: 12.0,
+            })
+        }));
+        let with_pads: BTreeSet<Cell> = blocks.by_obstacle[&8]
+            .iter()
+            .filter(|b| b.pieces.iter().any(|p| eye.sees_piece(p, &occ)))
+            .map(|b| b.cell)
+            .collect();
+        let surveyed = &cells_by_number(&survey_cells(&f, centre, 200.0))[&8];
+        assert!(
+            with_pads.len() < surveyed.len(),
+            "pads would hide {with_pads:?} of {surveyed:?}"
+        );
+        assert_eq!(surveyed.len(), 3);
+    }
+
+    /// ref-8 §2.2: "The result does not depend on the roster, on the other
+    /// teams' gate assignments or on the order of the field's arrays." The
+    /// survey takes no roster and no assignment; here the obstacle array is
+    /// reversed and the picture, identities included, is unchanged.
+    #[test]
+    fn the_survey_does_not_depend_on_the_obstacle_array_order() {
+        let f = Field::crossroads();
+        let mut g = Field::crossroads();
+        g.obstacles.reverse();
+        g.gates.reverse();
+        for gi in 0..3 {
+            let c = f.gates[gi].centre();
+            let a = survey_cells(&f, c, 200.0);
+            let b = survey_cells(&g, c, 200.0);
+            assert_eq!(picture_hash(&a), picture_hash(&b));
+            assert_eq!(a.view(), b.view());
+        }
+        // A wider survey from the field's middle discovers several
+        // obstacles; their identities do not follow the array either.
+        let mid = Vec2::new(700.0, 640.0);
+        let a = survey_cells(&f, mid, 400.0);
+        let b = survey_cells(&g, mid, 400.0);
+        assert!(a.view().obstacles.len() > 3);
+        assert_eq!(a.view(), b.view());
+    }
+
+    /// ref-8 §2.2 [council]: "The survey may discover no obstacle blocks."
+    /// and "The simulator never manufactures a discovery or enlarges the
+    /// radius to fill a picture." Inclusive range: a boundary point exactly
+    /// at the radius is discovered, one just beyond is not.
+    #[test]
+    fn a_survey_can_discover_nothing_and_its_range_is_inclusive() {
+        let f = Field::crossroads();
+        // Circle 8 is 163.49 m from gate 1's centre at its nearest.
+        let centre = f.gates[0].centre();
+        let near = Vec2::new(250.0, 300.0).dist(centre) - 35.0;
+        assert!(survey_cells(&f, centre, near - 1e-6).obstacles.is_empty());
+        assert_eq!(
+            cells_by_number(&survey_cells(&f, centre, near))[&8].len(),
+            1,
+            "the nearest point alone, at exactly the range"
+        );
+        assert!(survey_cells(&f, centre, 100.0).view().obstacles.is_empty());
+    }
+
+    /// ref-8 §2.2 [council]: "Later observations of the same obstacle
+    /// retain its identity and add newly discovered blocks without
+    /// duplicating existing ones." Gate 3's wall, then a unit north-west of
+    /// it sees its west end.
+    #[test]
+    fn later_sensing_extends_a_surveyed_obstacle_under_the_same_identity() {
+        let s = Scene::crossroads();
+        let mut p = TeamPicture::new(TeamId(0));
+        survey(&s.field, &s.blocks, Vec2::new(700.0, 80.0), 200.0, &mut p);
+        let before = cells_by_number(&p)[&4].clone();
+        assert_eq!(before.len(), 5);
+        let me = unit(1, 0, 540.0, 195.0, 0.0, vec![proximity()]);
+        s.sense(&[me], &mut p, 70);
+        let after = cells_by_number(&p)[&4].clone();
+        assert!(after.is_superset(&before) && after.len() > before.len());
+        assert_eq!(p.obstacles.len(), 1);
+        assert_eq!(p.obstacles[&4].0, ObstacleId(0));
+        assert_eq!(p.next_obstacle, 1);
+        let v = p.view();
+        assert_eq!(v.obstacles[0].blocks.len(), after.len());
+    }
+
+    /// Ruleset v9 §6.1 [Ken]: "An enemy unit keeps one contact identity in
+    /// a team's picture for the whole segment. Any unit of the team that
+    /// observes it, at any time, updates that same contact, whether or not
+    /// contact was lost in between." Unit A sees the enemy; it goes out of
+    /// every sensor's reach for some ticks; unit B, elsewhere, sees it and
+    /// updates A's contact; then A and B both see it at once.
+    #[test]
+    fn a_contact_keeps_its_identity_across_lost_contact_and_observers() {
+        let s = Scene::crossroads();
+        let a = unit(1, 0, 300.0, 860.0, 0.0, vec![proximity()]);
+        let b = unit(2, 0, 500.0, 860.0, 0.0, vec![proximity()]);
+        let decoy = unit(9, 1, 290.0, 880.0, 0.0, vec![]);
+        let mut enemy = unit(3, 1, 320.0, 860.0, 0.0, vec![]);
+        let mut p = TeamPicture::new(TeamId(0));
+        s.sense(
+            &[a.clone(), b.clone(), enemy.clone(), decoy.clone()],
+            &mut p,
+            1,
+        );
+        let id = p.contacts[&enemy.uid].contact;
+        // Lost: between the two, out of both proximity ranges.
+        enemy.pos = Vec2::new(400.0, 860.0);
+        for t in 2..5 {
+            s.sense(
+                &[a.clone(), b.clone(), enemy.clone(), decoy.clone()],
+                &mut p,
+                t,
+            );
+        }
+        assert_eq!(p.contacts[&enemy.uid].tick, 1);
+        // Seen again, by the other unit only.
+        enemy.pos = Vec2::new(480.0, 860.0);
+        s.sense(
+            &[a.clone(), b.clone(), enemy.clone(), decoy.clone()],
+            &mut p,
+            5,
+        );
+        let o = p.contacts[&enemy.uid];
+        assert_eq!((o.contact, o.tick, o.pos), (id, 5, enemy.pos));
+        // Seen by both at once: still one contact.
+        let b2 = unit(2, 0, 340.0, 880.0, 0.0, vec![proximity()]);
+        enemy.pos = Vec2::new(320.0, 870.0);
+        s.sense(&[a, b2, enemy.clone(), decoy], &mut p, 6);
+        assert_eq!(p.contacts[&enemy.uid].contact, id);
+        assert_eq!(p.contacts.len(), 2);
+        assert_eq!(p.next_contact, 2);
+    }
+
+    /// R8 and ruleset v9 §6.1 [council]: two units disabled at the same
+    /// point on different ticks are discovered together by a third team.
+    /// Their identities are distinguished by observable state, then size,
+    /// then team label, then the observer's own salted tie-break, never by
+    /// the order the engine holds them in.
+    #[test]
+    fn coincident_markers_are_numbered_without_engine_order() {
+        let s = Scene::crossroads();
+        let me = unit(1, 0, 300.0, 860.0, 0.0, vec![proximity()]);
+        let at = |uid: u32, team: u8, size: SizeClass| {
+            let mut u = unit(uid, team, 320.0, 860.0, 0.0, vec![]);
+            u.state = UnitState::Disabled;
+            u.size = size;
+            u
+        };
+        let ids = |units: Vec<SeenUnit>, salt: u64| -> BTreeMap<UnitUid, ContactId> {
+            let mut p = TeamPicture::salted(TeamId(0), salt);
+            let mut all = vec![me.clone()];
+            all.extend(units);
+            s.sense(&all, &mut p, 1);
+            p.contacts.iter().map(|(u, o)| (*u, o.contact)).collect()
+        };
+        // Different sizes: the smaller size class first, either order.
+        let x = at(11, 1, SizeClass::L);
+        let y = at(12, 1, SizeClass::S);
+        for units in [vec![x.clone(), y.clone()], vec![y.clone(), x.clone()]] {
+            let got = ids(units, 5);
+            assert!(got[&y.uid] < got[&x.uid], "{got:?}");
+        }
+        // Same size, different known teams: the lower team label first.
+        let mut p = TeamPicture::new(TeamId(0));
+        p.labels.insert(TeamId(2), TeamLabel(1));
+        p.labels.insert(TeamId(1), TeamLabel(2));
+        let u = at(21, 1, SizeClass::M);
+        let w = at(22, 2, SizeClass::M);
+        s.sense(&[me.clone(), u.clone(), w.clone()], &mut p, 1);
+        assert!(p.contacts[&w.uid].contact < p.contacts[&u.uid].contact);
+        // Indistinguishable: the salted tie-break decides, the same for
+        // every listing order, and it is not engine order for every salt.
+        let a = at(31, 1, SizeClass::M);
+        let b = at(32, 1, SizeClass::M);
+        let mut orders = BTreeSet::new();
+        for salt in 0..16u64 {
+            let one = ids(vec![a.clone(), b.clone()], salt);
+            let two = ids(vec![b.clone(), a.clone()], salt);
+            assert_eq!(one, two, "salt {salt}");
+            orders.insert(one[&a.uid] < one[&b.uid]);
+        }
+        assert_eq!(orders.len(), 2, "the order follows the salt, not the uid");
+    }
+
+    /// R8, for team labels: two enemy teams whose markers coincide are
+    /// first seen on the same tick. Labels are given by observable state
+    /// and size, then the salted tie-break, never by hidden team number.
+    #[test]
+    fn coincident_markers_of_new_teams_get_labels_without_hidden_order() {
+        let s = Scene::crossroads();
+        let me = unit(1, 0, 300.0, 860.0, 0.0, vec![proximity()]);
+        let marker = |uid: u32, team: u8, state: UnitState| {
+            let mut u = unit(uid, team, 320.0, 860.0, 0.0, vec![]);
+            u.state = state;
+            u
+        };
+        // A protected unit (state code 1) before a disabled one (3). (A
+        // stunned unit would hide a marker under it: its footprint blocks
+        // the sight line to the marker's centre.)
+        let st = marker(41, 2, UnitState::Active { protected: true });
+        let di = marker(42, 1, UnitState::Disabled);
+        let mut p = TeamPicture::new(TeamId(0));
+        s.sense(&[me.clone(), di.clone(), st.clone()], &mut p, 1);
+        assert_eq!(p.contacts[&st.uid].team, TeamLabel(1));
+        assert_eq!(p.contacts[&di.uid].team, TeamLabel(2));
+        // Both disabled: the salt decides, independent of listing order.
+        let mut outcomes = BTreeSet::new();
+        for salt in 0..16u64 {
+            let one_of = |units: Vec<SeenUnit>| {
+                let mut p = TeamPicture::salted(TeamId(0), salt);
+                s.sense(&units, &mut p, 1);
+                p.labels[&TeamId(1)]
+            };
+            let x = marker(51, 1, UnitState::Disabled);
+            let y = marker(52, 2, UnitState::Disabled);
+            let first = one_of(vec![me.clone(), x.clone(), y.clone()]);
+            assert_eq!(first, one_of(vec![me.clone(), y, x]), "salt {salt}");
+            outcomes.insert(first);
+        }
+        assert_eq!(outcomes.len(), 2);
     }
 }
