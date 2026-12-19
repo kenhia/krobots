@@ -10,11 +10,12 @@ The fuller version of this plan, with what each step has to prove, is
 
 - **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-7, with the ruleset at draft v8. Ken accepted ref-2 as the V0
-  configuration on 2026-12-18 with notes; ref-5 to ref-7 and drafts v7 and
-  v8 carry the council rulings made while building sprint 001 (A1 to A5, O1,
-  and the checkpoint 3 rulings S1 to S3, T1 to T4, M6, §10.2 and obstacle
-  overlap), which await his ratification.
+  ref-8, with the ruleset at draft v9. Ken accepted ref-2 as the V0
+  configuration on 2026-12-18, and on 2026-12-19 reviewed and accepted every
+  rule change sprint 001 made
+  ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
+  reachability margin, a starting survey and one contact identity per enemy
+  unit. The simulator implements v8 and ref-7; sprint 002 brings it up.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
@@ -26,8 +27,12 @@ The fuller version of this plan, with what each step has to prove, is
 V0, the pre-league build. Roughly one sprint each, in this order:
 
 1. ~~Sim core without weapons~~: done in sprint 001.
-2. Combat and scoring: beams, lobs, stun, grace, reboot, disable, credit,
-   fouls, last team standing. Every worked example in the ruleset is a test.
+2. Combat and scoring, in two sprints. Every worked example in the ruleset is
+   a test.
+   - Sprint 002 (korg proposal 5554): catch up to ref-8, then integrity, stun,
+     grace, reboot, disable, beams and lobs.
+   - Sprint 003 (korg proposal 5555): firing reveals, hit reports, credit,
+     fouls, last team standing, arena broadcasts, segment end.
 3. Coach and the controller interface; the spec scout's fixed controller.
 4. Viewer: watch a segment through a pan-and-zoom viewport, with per-team fog of war and a whole-field inset
    map. Units have character (see `docs/look.md`).

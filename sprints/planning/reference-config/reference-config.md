@@ -1,6 +1,22 @@
-# krobots reference configuration — ref-7
+# krobots reference configuration — ref-8
 
-Status: ref-7 is ref-6 plus the [council] rulings from sprint 001
+Status: ref-8 is ref-7 after Ken reviewed every rule change sprint 001 made
+([../ruleset/notes/ken-on-sprint-001-rulings.md](../ruleset/notes/ken-on-sprint-001-rulings.md),
+verbatim). He accepted all of them, so the passages that were marked
+[council] from ref-5, ref-6 and ref-7 are now [agreed], along with C7 and C8
+(§11). He added two things, each marked "ref-8": reachability is checked for
+a disc 10% larger than the largest chassis (§9.1), and a starting survey
+(§2.2, one new match parameter). ref-7 is frozen as
+`drafts/reference-config-v7.md`. The simulator on `main` implements ref-7;
+the two ref-8 additions are not built yet. Astra reviewed this text; its
+corrections are in ([reviews/ken-rulings-astra.md](reviews/ken-rulings-astra.md)).
+
+Before the combat build Astra also settled three things a builder would have
+had to guess: how a beam meets what it meets (§4.5), and firing requests and
+random draws (§4.9). Each is marked "ref-8 [council]"; Ken has not ruled on
+them ([reviews/ken-rulings-confirm-astra.md](reviews/ken-rulings-confirm-astra.md)).
+
+ref-7 was ref-6 plus the [council] rulings from sprint 001
 checkpoint 3: S1 tangential sight (§4.4), S2 when a pad is recorded open
 (§2.1), T4 controller isolation and M6 invalid commands (§6), and one
 well-formedness sentence on overlapping obstacles (§9.1). Each is marked
@@ -10,8 +26,8 @@ one [council] ruling from sprint 001 checkpoint 2 (O1): which units a
 collision stops (§5). ref-5 was ref-4 plus
 five [council] rulings from checkpoint 1 (A1 to A5): §9.1 field
 well-formedness, validity checks 1 and 2, and V0 gate headings; the roster
-minimum is in ruleset v7 §3.1. All six are agreed by Claude and Astra and not
-yet ruled on by Ken (§14), and so are the checkpoint 3 rulings.
+minimum is in ruleset v7 §3.1. All six were agreed by Claude and Astra (§14),
+and so were the checkpoint 3 rulings.
 
 **ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
 ("Accept all as recommended"), together with the three points that went past
@@ -34,8 +50,8 @@ Earlier drafts are in [drafts/](drafts/).
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-8.
-Configuration version: ref-7.
+how the game works; this says how big everything is. Rules version: draft-9.
+Configuration version: ref-8.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -78,6 +94,7 @@ from a wrong idea.
 | Beam foul multiplier | 1.5 |
 | Last-team-standing bonus | `min(1000, 2 × H)` |
 | Arena broadcast | 4 × 4 grid; ticks 600, 1200 … 4200; then every 100 from tick 4500 |
+| Starting survey radius | 200 m (§2.2) ref-8 |
 
 ### 2.1 Deployment
 
@@ -95,7 +112,7 @@ from a wrong idea.
   - A unit that senses any point of a closed pad learns its centre, radius
     and that it is a closed launch pad. This is a temporary observation. The
     team picture retains the last observation and its tick. ref-7
-    [council]: A previously observed launch pad is recorded as open on the
+    [agreed]: A previously observed launch pad is recorded as open on the
     first observation step in which it is no longer closed and a sensing
     unit can see any point of its former disc within a single sensor's range
     and arc. Until then, its last closed observation remains in the team
@@ -135,6 +152,47 @@ from a wrong idea.
 - An ordinary observation reports active, stunned or disabled, and also
   reports whether an active unit is protected. Protected units block movement
   only, as in ruleset §2. The protected flag in an observation was accepted by Ken, 2026-12-18.
+
+### 2.2 Starting survey
+
+ref-8. [Ken] Every team receives a starting survey before tick 0, looking all
+round from the centre of its starting positions out to a short distance. The
+distance is a starting value to tune in testing.
+
+[council] The survey may discover no obstacle blocks.
+
+- The survey is one observation by a notional sensor at the gate area's
+  centre with a 360° arc and a range of 200 m (the XS scout's sensor range,
+  §8.1), so it reads as what a scout standing there would see. [agreed for
+  200 m; council for the gate area's centre as the origin]
+- The survey discovers static obstacle blocks only, using the ordinary
+  discovery and visibility rules in §4.4. Static obstacles occlude its
+  sight lines. It ignores all units, launch pads and gate markings, both as
+  observations and as occluders. [agreed for static obstacles only and for
+  ignoring the team's own pads and waiting units; council for the rest]
+- A discovered block supplies exactly the geometry an ordinary observation
+  would reveal. No other block is supplied merely because it belongs to the
+  same obstacle. [council]
+- The survey is not a unit: it cannot be seen, tagged or blocked, and it
+  happens once. Nothing is surveyed after tick 0. [council]
+- The survey initializes the team's permanent obstacle discoveries before
+  step 1 of tick 0. Its discoveries have observation tick 0. Allocate
+  team-local obstacle identities using the same ordering and identity store
+  as ordinary discovery. Later observations of the same obstacle retain its
+  identity and add newly discovered blocks without duplicating existing
+  ones. The survey does not repeat or count as an ordinary sensing pass
+  under ruleset §10.1. [council]
+- The simulator never manufactures a discovery or enlarges the radius to
+  fill a picture. The result does not depend on the roster, on the other
+  teams' gate assignments or on the order of the field's arrays. [council]
+- Every team gets the same kind of survey whatever its roster, so a team
+  with no long sensors still starts knowing its own doorstep. A protected
+  unit cannot sense (§2.1), so without the survey a team's picture would be
+  empty until its first unit left protection.
+- On Crossroads at 200 m: gates 1 and 2 each learn three blocks of the
+  nearer round obstacle (its nearest surface is 163.49 m away), and gate 3
+  learns five blocks of the wall 100 m in front of it, the fifth by
+  tangential sight along the wall's east edge. These are test values.
 
 ## 3. Chassis
 
@@ -223,7 +281,7 @@ Units start a segment full. Energy never exceeds capacity.
   observing a unit, the observed unit's footprint. Other vision-blocking
   footprints and obstacles occlude the sight line. Static obstacle discovery
   uses the exterior-boundary rule above.
-- ref-7 [council]: A sight line is blocked when its open segment passes
+- ref-7 [agreed]: A sight line is blocked when its open segment passes
   through the interior of a vision-blocking footprint or obstacle. Touching
   a boundary at a point, or running along it without entering the interior,
   does not block sight.
@@ -271,6 +329,13 @@ p is then held between 0.05 and 0.95
 | S chassis, crossing at 3 m/tick | 15.8% |
 | XS scout, crossing at 3.5 m/tick | 8.6% |
 
+ref-8 [council]: A beam meets a footprint or obstacle at its first boundary
+contact, including a tangent contact or a contact exactly at maximum range. A
+closed launch pad counts as an obstacle. A protected unit or disabled marker
+is ignored. The firing unit's own footprint is ignored. An enemy selected by
+the first-contact rule is hit when a uniform draw `u` in `[0,1)` satisfies
+`u < p`.
+
 ### 4.6 Lob emitters
 
 | Lob | Price | Mass | Slots | Power | Min range | Max range | Flight | Blast radius | Cooldown | Energy | Reveal radius |
@@ -313,7 +378,9 @@ Two different parts, not two grades of one part. A unit may fit both.
   shortens with it (36 ticks, not 60), so a fast-boot unit is back sooner and
   can also be finished sooner.
 - Whether the two are worth the same 15 cr is a tuning question (§11, C8).
-  §9.6 records how each performs.
+  ref-8: Ken accepted 15 cr each as a starting value on 2026-12-19. Review
+  uptake alongside the recovery-group results in §9.6. Near-universal or
+  negligible uptake is a reason to investigate the price and effect.
 
 ### 4.8 Stacking
 
@@ -338,6 +405,28 @@ Two different parts, not two grades of one part. A unit may fit both.
 - A shot on tick `t` from an emitter with cooldown `C` makes that emitter
   ready again on tick `t + C`.
 - Cooldowns keep running while a unit is stunned.
+
+
+ref-8 [council]: Emitters are numbered from zero in the order they occur in
+the unit's declared component list, counting emitters only. A beam request
+supplies an absolute field heading using §1. A lob request supplies an
+absolute field point. Both are interpreted from the firing unit's position
+after movement. The field boundary is a legal aim point. Obstacles and units
+do not restrict the choice of lob aim point.
+
+ref-8 [council]: A request for a nonexistent emitter, a request of the wrong
+kind, a non-finite aim or a second request for the same emitter in one tick
+is refused and records one controller fault. Only the first request naming an
+existing emitter is considered for that emitter, even if refused. Other
+requests remain in their original order. A request refused for range,
+readiness, protection or insufficient energy is an ordinary refusal and incurs
+no fault. No refusal spends energy or starts a cooldown.
+
+ref-8 [council]: A shot's random draws are derived from the segment seed,
+launch tick, stable firing-unit identity, emitter number and draw purpose.
+Beam accuracy, lob scatter radius and lob scatter direction have distinct draw
+purposes. The order of firing requests, the number of other accepted shots and
+the order of impact resolution do not affect those draws.
 
 ## 5. Movement and energy
 
@@ -378,7 +467,7 @@ from its centre toward the other unit's centre. A unit moving away or
 tangentially keeps its velocity unless another simultaneous contact stops it.
 All required stops take effect together. No unit imparts motion to another.
 The engine recomputes contacts at that instant and continues until the
-tick's movement is used up. No team or array order is involved. [council]
+tick's movement is used up. No team or array order is involved. [agreed]
 
 A contact stops movement only when the proposed motion would carry the
 participants into overlap. Units already touching may move apart or move
@@ -436,7 +525,7 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   from other teams and from simulator internals. Within a team they
   communicate only through the permitted team picture and coach orders. Results from this build are labelled
   unmetered. [Ken, 2026-12-18]
-- **Isolation.** ref-7 [council]: In the pre-league build, team authors are
+- **Isolation.** ref-7 [agreed]: In the pre-league build, team authors are
   responsible for deterministic controllers and coaches and for respecting
   the permitted communication channels. Each controller and coach may retain
   its own private state within a segment. They must not share mutable state,
@@ -444,7 +533,7 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   randomness or time, or retain information across segments. The simulator
   supplies a restricted observation interface. Enforcement of arbitrary team
   code is deferred to the sandboxed league build.
-- **Invalid commands.** ref-7 [council]: If either number in a movement
+- **Invalid commands.** ref-7 [agreed]: If either number in a movement
   command is non-finite, the engine replaces the entire movement command
   with target speed zero and turn zero and records one controller fault
   against that unit. The ordinary movement rules, including braking, still
@@ -541,7 +630,7 @@ by the other coordinate ascending.
 
 In V0, gate areas are axis-aligned rectangles and their inward headings are
 one of `+x`, `−x`, `+y` or `−y`. Deployment pads are ordered furthest along
-that heading first, then by the other coordinate ascending. [council]
+that heading first, then by the other coordinate ascending. [agreed]
 
 A two-team segment uses gates 1 and 2.
 
@@ -571,24 +660,34 @@ number and 24 distinct deployment pads in deployment order. Each pad's full
 12 m radius disc lies inside its gate, and pad interiors do not overlap.
 Static obstacle numbers are unique. All coordinates are finite, circles have
 positive radius, and polygons are simple, convex and of positive area.
-[council] ref-7 [council]: No two static obstacles overlap in positive area.
+[agreed] ref-7 [agreed]: No two static obstacles overlap in positive area.
 
 **Validity checks** for any field:
 
-1. With units and temporary launch pads absent, a disc of the largest legal
-   chassis radius must be able to travel from every deployment pad of every
-   gate to every deployment pad of every other gate without penetrating a
-   static obstacle or crossing the field boundary. Tangential contact is
-   allowed. A gate centre may represent all its pads when each pad has a
-   clear swept path to that centre. [council]
+1. With units and temporary launch pads absent, a test disc must be able to
+   travel from every deployment pad of every gate to every deployment pad of
+   every other gate without penetrating a static obstacle or crossing the
+   field boundary. Tangential contact is allowed. A gate centre may
+   represent all its pads when each pad has a clear swept path to that
+   centre. [agreed]
+
+   ref-8 [Ken]: The test disc's radius is `1.10 × the largest legal chassis
+   radius`, currently 13.2 m. Every reachability check uses this radius,
+   including each swept path from a pad to its gate centre. The margin
+   excludes routes that only barely accommodate the largest chassis and
+   follows any change to that chassis radius.
+
+   [council] The launch-pad reservation radius remains 12 m (§2.1). The
+   reachability margin does not apply to movement, weapon geometry or the
+   hostile-impact bound in check 3.
 
    For V0, a field must demonstrate this connectivity using the validator's
    1 m grid and swept-segment checks. A geometrically possible route too
    narrow or poorly aligned for that search may require the field author to
-   widen or reposition it. [council]
+   widen or reposition it. [agreed]
 2. No static obstacle overlaps a gate area, and no two gate areas overlap.
    Overlap means a shared region of positive area. A shared boundary point
-   or edge is allowed. [council]
+   or edge is allowed. [agreed]
 3. **No hostile shot can land in a gate area before deployment is over.**
    For every ordered pair of gates, the earliest possible hostile impact
    against a unit whose centre is anywhere in the destination gate rectangle
@@ -758,7 +857,9 @@ the game is still bad, the idea is wrong.
 | C6 | 20 ticks a second, 6000-tick segments | keep | keep, with pause, step, half, double and faster playback |
 
 Ken accepted C1 to C6 as recommended, 2026-12-18. His notes raised two more,
-on which Claude and Astra agree and he has not ruled:
+on which Claude and Astra agreed. ref-8: Ken accepted both on 2026-12-19, C7
+for V0 with carry-through kept on the held list (§13), and C8 as a starting
+value to be tuned (§4.7):
 
 | | Question | Claude | Astra |
 | --- | --- | --- | --- |
@@ -804,6 +905,20 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-7 (Ken's review, 2026-12-19)
+
+Ken reviewed every rule change sprint 001 made, one at a time
+([../ruleset/notes/ken-on-sprint-001-rulings.md](../ruleset/notes/ken-on-sprint-001-rulings.md)).
+
+| Where | What |
+| --- | --- |
+| §2.1, §4.4, §5, §6, §9.1 | Every passage marked [council] from ref-5, ref-6 and ref-7 is now [agreed]: accepted as written. |
+| §9.1 check 1 | [Ken] Reachability is checked for a disc 10% larger than the largest chassis (13.2 m). Not built yet. |
+| §2, §2.2 | [Ken] Starting survey: a team's picture starts with what is visible from its gate centre. Radius 200 m; static obstacles only; own pads and waiting units ignored [agreed: "Yes, as proposed"]. Timing, identity and the rest of §2.2 [council]. Not built yet. |
+| §11 | C7 and C8 accepted. C8 is a starting value to tune (§4.7). |
+| ruleset v9 | The field boundary is known "if the match provides it" [Ken]; in V0 it always is [council]. One contact identity per enemy unit for the whole team [Ken]. |
+| held, in korg | Three brainstorms Ken asked for, all for later: physics in collisions (5545), see-through obstacles (5546), unknown boundaries and non-rectangular fields (5547). |
 
 ### From ref-6 (sprint 001 checkpoint 3)
 

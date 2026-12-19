@@ -65,8 +65,8 @@ under fog of war, two to five teams to a field. Teams are meant to be
 optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
-**Status: sim core, no weapons yet** (sprint 001). The ruleset is draft v8 and
-the numbers are ref-7. `krobots-sim` simulates the field, rosters,
+**Status: sim core, no weapons yet** (sprint 001). The ruleset is draft v9 and
+the numbers are ref-8; the simulator implements v8 and ref-7 until sprint 002. `krobots-sim` simulates the field, rosters,
 deployment, movement and collision, energy, sensing, the team picture and
 the tick, with the weapon steps still empty. `krobots-run` plays a headless
 Crossroads segment with a drive-and-look test team and prints the result

@@ -1,17 +1,36 @@
-# krobots ruleset — draft v8
+# krobots ruleset — draft v9
 
-Status: draft v8, 2026-12-19. This is v7 plus the [council] rulings from
+Status: draft v9, 2026-12-19. This is v8 after Ken reviewed every rule change
+sprint 001 made ([notes/ken-on-sprint-001-rulings.md](notes/ken-on-sprint-001-rulings.md),
+verbatim). He accepted all of them, so the passages marked "v7" and "v8" are
+now [agreed]. He amended one (§2: the field boundary is known "if the match
+provides it") and added two rules, each marked "v9": a starting survey (§2,
+detail in reference configuration ref-8 §2.2) and one contact identity per
+enemy unit for the whole team (§6.1). He also accepted C7, so a missed beam
+ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. The
+simulator on `main` implements draft v8. It already supplies the V0 field
+boundary and preserves team-local contact identities across observations.
+The starting survey and the revised field reachability check in ref-8 remain
+to be built. Astra reviewed this text and its corrections are in
+([../reference-config/reviews/ken-rulings-astra.md](../reference-config/reviews/ken-rulings-astra.md)).
+
+Before the combat build, Astra also named six places where a builder would
+have had to guess (reboot state, stun grace against each weapon, friendly
+beam fouls, coincident disabled markers, and firing reveals against
+contacts). Claude agrees with each. They are in §4, §5.1, §5.3 and §6.1,
+marked "v9 [council]": Ken has not ruled on them. The text is Astra's
+([../reference-config/reviews/ken-rulings-confirm-astra.md](../reference-config/reviews/ken-rulings-confirm-astra.md)).
+
+Draft v8, 2026-12-19. This was v7 plus the [council] rulings from
 sprint 001 checkpoint 3 (S3, T1, T2, T3 and the §10.2 alignment with the
 reference configuration's collision rule) and checkpoint 4 (enemy team
-labels, §6.1), agreed by Claude and Astra and not
-yet ruled on by Ken, each marked "v8 [council]". The text is Astra's
+labels, §6.1), agreed by Claude and Astra, each marked "v8". The text is Astra's
 ([../reference-config/reviews/sprint-001-cp3-astra.md](../reference-config/reviews/sprint-001-cp3-astra.md)).
 The checkpoint 3 rulings S1, S2, T4 and M6 are in ref-7. v7 is frozen as
 `drafts/ruleset-v7.md`.
 
 Draft v7, 2026-12-19. This is v6 plus one [council] change from
-sprint 001 checkpoint 1 (ruling A1, agreed by Claude and Astra, not yet
-ruled on by Ken): a roster holds at least one unit (§3.1), marked "v7". The
+sprint 001 checkpoint 1 (ruling A1, agreed by Claude and Astra): a roster holds at least one unit (§3.1), marked "v7". The
 other checkpoint 1 rulings (A2 to A5) are in the reference configuration,
 ref-5 §9.1. v6 is frozen as `drafts/ruleset-v6.md`.
 
@@ -45,7 +64,8 @@ playable build (the POC). "v1+" means later.
 3. **Budgets make teams different.** [Ken] Every team spends the same budget.
    Many light units and a few heavy ones must both be reasonable choices.
 4. **Information is a resource.** [Ken] Fog of war. A team knows only what its
-   units have sensed and shared.
+   units have sensed and shared. v9: The starting survey and the other
+   explicit exceptions in §6.2 qualify this principle. [council]
 5. **Teams are optimized, not hand-coded.** [Ken] So a round must be cheap to
    simulate thousands of times and need no human judgement to resolve. Assume
    every loophole in the rules gets found.
@@ -102,19 +122,27 @@ playable build (the POC). "v1+" means later.
   Rectangular in v0. [council]
 - **Obstacles** block movement and line of sight. [Ken] v0 shapes: circles and
   convex polygons. [council]
-- **Unknown at the start**: v8 [council]: At the start of a segment each team
-  knows the field boundary, its own gate area and inward heading, its own
-  deployment pads and schedule, and the number of participating teams. It
-  receives no field identifier, other gate locations or assignments, obstacle
-  list or opposing roster information. Obstacles and other teams' gates must
-  be scouted. [council]
+- **Unknown at the start**: v9: At the start of a segment each team knows
+  its own gate area and inward heading, its own deployment pads and
+  schedule, and the number of participating teams. [agreed] It knows the
+  field boundary if the match provides it. [Ken] In V0 every match provides
+  it. [council] It receives no field identifier, other gate locations or
+  assignments, obstacle list or opposing roster information. Apart from
+  obstacle blocks supplied by the starting survey, obstacles and other
+  teams' gates must be scouted. [agreed]
+  - v9: **Starting survey.** [Ken] Every team receives a starting survey
+    before tick 0, looking all round from the centre of its starting
+    positions out to a short distance. [council] The survey may discover no
+    obstacle blocks. The distance and what the survey can see are in the reference
+    configuration (§2.2).
   - v6: a gate area is a marking on the ground. Sensing any part of it
     reveals its outline and whose it is, and nothing else. [Ken]
   - v6: an obstacle is discovered a piece at a time, so sensing one end of a
     long wall does not reveal all of it. The reference configuration says
     how obstacles are divided. [Ken]
-- **Validity**: every gate must have a navigable route to every other gate
-  for the largest legal chassis. [council]
+- **Validity**: v9: every gate must have a navigable route to every other
+  gate, with the reachability margin specified in the reference
+  configuration §9.1. [agreed for connectivity, Ken for the margin]
 - **Gates**: each team has one gate where its units emerge. [Ken] A gate may be
   anywhere on the field. [council]
 - **Deployment** [Ken for staggered deployment at the start; mechanics
@@ -165,7 +193,7 @@ free-form. [Ken]
 - A custom unit must have a drive and a power component. It need not have an
   emitter. Custom units are chassis S or larger. [Ken]
 - v7: A roster contains at least one unit and at most 24 units. It need not
-  contain an armed unit. [council]
+  contain an armed unit. [agreed]
 
 ### 3.2 Standard units
 
@@ -256,6 +284,20 @@ not make reboots common by itself. What it buys is time for teammates to
 intervene and a cost to holding a firing position. Record the share of stuns
 that end in a reboot; if it is negligible, revisit.
 
+v9 [council]: A reboot consumes one remaining reboot and begins a new active
+life. The unit retains its identity, position, heading, stored energy, emitter
+cooldowns, current order and private controller state. It returns with the
+specified reboot IP and zero speed. It receives no deployment protection. Its
+controller runs and it may sense, move and fire on the reboot tick under the
+ordinary rules. A stunned or disabled unit's controller does not run.
+
+v9 [council]: A stunned unit's footprint continues to block beams throughout
+stun grace. An enemy beam meeting it uses the ordinary accuracy rule. A
+successful roll or a lob blast during grace produces no valid hit, IP change,
+credit or hit report and does not restart either timer. Once grace ends, any
+valid hit disables the still-stunned unit. All simultaneous valid finishing
+hits are retained for scoring and reporting.
+
 ## 5. Weapons
 
 v0 has two. [council]
@@ -268,11 +310,17 @@ v0 has two. [council]
   but the shot is spent: beams have no friendly fire [Ken], and teammates
   block each other's shots [council]. Striking a teammate with a beam is a
   scoring foul (§9.2). [Ken]
-- An enemy it meets gets one accuracy roll. A miss ends the beam. [council]
+- An enemy it meets gets one accuracy roll. [council] A miss ends the beam
+  in V0. [agreed, v9]
 - Hit probability falls with range and with the target's speed across the
   beam (not toward or away from it), and rises with target radius. A target
   in range always has some chance of being hit. Start with a simple bounded
   formula; the curves belong in the reference configuration. [council]
+
+- v9 [council]: A beam meeting a blocking teammate ends there without an
+  accuracy roll. It records a beam foul even if the teammate is stunned. If
+  stun grace would prevent the corresponding friendly lob from producing a
+  valid hit, the foul's deduction is zero.
 
 ### 5.2 Lob
 
@@ -315,6 +363,13 @@ on the detail]
 The v1+ counter-battery sensor still has a job: it finds artillery before
 impact, from misses, and from shots aimed at someone else.
 
+v9 [council]: Firing reveals and hit reports are separate event observations.
+They do not create, refresh, identify or otherwise modify ordinary unit
+contacts. A team may infer an association from information it already
+possesses. The simulator supplies no association. Ordinary observations of a
+previously identified unit continue to update its existing team-local contact
+under §6.1.
+
 ## 6. Sensing and fog of war
 
 ### 6.1 Sensors
@@ -326,15 +381,29 @@ impact, from misses, and from shots aimed at someone else.
   blocks and gates, observed launch pads, and enemy contacts. Contacts and
   pad observations can go stale; they are not removed. [council; v6 for
   blocks, gates and pads]
-- v8 [council]: Observed launch pads include a team's own launch pads.
+- v8 [agreed]: Observed launch pads include a team's own launch pads.
   Knowledge of its own deployment schedule is separate from its observations
   of the field.
-- v8 [council]: Each team uses label 0 for itself and assigns enemy labels
+- v8 [agreed]: Each team uses label 0 for itself and assigns enemy labels
   1, 2, and so on in order of first discovery. For enemies first discovered
   on the same tick, order each by its least observed key `(x, y, kind)`,
   comparing coordinates in that order and placing a unit centre before a
   gate's minimum corner at equal coordinates. A team's label applies to all
   its observed units and gates and remains fixed for the segment.
+- v9 [Ken]: An enemy unit keeps one contact identity in a team's picture
+  for the whole segment. Any unit of the team that observes it, at any
+  time, updates that same contact, whether or not contact was lost in
+  between. (Why, in the game's own terms: every unit's emissions are
+  distinctive. The first sighting records them, and every unit on the
+  team can match a later sighting against that record.)
+
+- v9 [council]: When newly observed units have identical centre coordinates,
+  distinguish them first by their observable state, chassis size and any
+  already established team label. Where otherwise indistinguishable
+  observations still require separate identities, use a reproducible,
+  observing-team-local tie-break independent of collection order. No
+  underlying engine identity is disclosed. The same applies to identical
+  first-discovery keys for enemy teams.
 
 ### 6.2 What controllers and coaches may know
 
@@ -345,7 +414,7 @@ impact, from misses, and from shots aimed at someone else.
   state, and the tick observed. v6: Observing a static obstacle reveals the geometry of the discovered
   piece (§2). Observing a closed launch pad reveals the temporary pad as
   specified in the reference configuration.
-- v8 [council]: A team always knows its own roster, each unit's deployment
+- v8 [agreed]: A team always knows its own roster, each unit's deployment
   state and its last reported status. A waiting unit's pad and deployment
   tick are known. An active unit, including a protected one, reports its
   position, heading, velocity, current IP, energy and protection flag at the
@@ -360,8 +429,8 @@ impact, from misses, and from shots aimed at someone else.
   confirmation except by observation: a unit that can see an enemy sees its
   state, so a coach that keeps eyes on the enemy can keep a fair picture of
   its condition, at the cost of the units and compute spent watching. [Ken]
-- The only exceptions to ordinary sensing are firing reveals and hit reports
-  (§5.3), and arena broadcasts (§9.3).
+- v9: The only exceptions to ordinary unit sensing are the starting survey
+  (§2), firing reveals and hit reports (§5.3), and arena broadcasts (§9.3).
 - The viewer may show everything. The controller interface is a separately
   defined data structure.
 
@@ -581,7 +650,7 @@ Each tick resolves in this order: [council]
 
 1. Deploy scheduled units, complete due reboots, update cooldowns, recharge
    energy.
-2. v8 [council]: Build ordinary observations once, from the shared state
+2. v8 [agreed]: Build ordinary observations once, from the shared state
    after every team's step 1. Deliver reports and firing reveals due this
    tick and update each team's picture before any coach or controller runs.
 3. Run coaches that are due, then active unit controllers. Collect all
@@ -591,7 +660,7 @@ Each tick resolves in this order: [council]
 5. Launch legal shots from the resulting positions. Resolve beams and all
    lobs landing this tick against one shared snapshot.
 6. Add up hits, award credit, apply state changes.
-7. v8 [council]: Record this tick's events for delivery at the next
+7. v8 [agreed]: Record this tick's events for delivery at the next
    observation step as required by the rules, including hit reports, firing
    reveals and reportable state changes. Test for segment end. Do not
    perform another ordinary sensing pass.
@@ -605,7 +674,7 @@ A unit entitled to shoot in step 5 gets its shot even if it is stunned in step
 
 - Units have circular footprints. Movement uses swept collision tests against
   the boundary, obstacles and blocking units.
-- v8 [council]: In V0, a contact stops movement only when continued relative
+- v8 [agreed]: In V0, a contact stops movement only when continued relative
   motion would cause overlap. Of the units involved, only those whose own
   velocity points into the contact stop, as specified in the reference
   configuration §5. Simultaneous contacts are resolved together using the
@@ -710,8 +779,8 @@ configurations and then optimizing fresh entries under the new one.
   To be tested, and dropped if it adds nothing.
 - v6: **Beam carry-through.** [Ken's question] A missed beam might have
   another chance against something behind or beside its first target.
-  [council] Retain the existing first-contact rule for V0 and consider this
-  experiment after observing play.
+  [agreed, v9] Retain the existing first-contact rule for V0 and consider
+  this experiment after observing play.
 
 ## 12. Questions
 
