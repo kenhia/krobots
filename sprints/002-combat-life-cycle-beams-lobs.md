@@ -572,3 +572,16 @@ stunned shooters dropped; one purpose for both scatter draws.
   WI 5551 says protected units "take no valid hit"; ref-8 §4.5 says
   protected units are "ignored" by beams. I built "ignored". Sprint 003's
   scoring does not care; a log reader might.
+
+### Checkpoint 3 results
+
+Commit `07b8e9c`. `just check` is green: 252 simulator tests, 7 replay
+tests, 4 doc tests; fmt and clippy clean.
+
+Replay hashes, build `07b8e9ceb1ba`, seed 20261219:
+
+| Run | Hash | What happened |
+| --- | --- | --- |
+| plain; `--shuffle 7`; `--reverse-gates --reverse-obstacles`; `--shuffle 31337 --reverse-gates` | `0xcb07cf9ce9145afe` | 344 beams, 82 beam hits (61 valid), 19 fouls; 23 lobs, 6 lob hits (5 valid); 46 life events; 0 faults |
+| `--gate1 "Mortar battery" --gate2 "Full mixed"`, plain and `--shuffle 99 --reverse-gates --reverse-obstacles` | `0x9770b2b2a908f5c6` | 263 beams, 68 beam hits (47 valid), 12 fouls; 50 lobs, 10 lob hits (8 valid); 37 life events; 0 faults |
+| `--scripted-hits`, plain and `--shuffle 31337 --reverse-gates` | `0xedc1d98c39b067e1` | fire held; 10 life events |
