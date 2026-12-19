@@ -8,7 +8,8 @@ The fuller version of this plan, with what each step has to prove, is
 
 ## Now
 
-- **Reference configuration.** The council's next document (ruleset §10.4):
+- **Reference configuration.** The council's next document (ruleset §10.4), draft v0 in
+  [reference-config/reference-config.md](reference-config/reference-config.md):
   one complete set of prices, component stats, one field and two example
   rosters. The first build sprint waits for it.
 
