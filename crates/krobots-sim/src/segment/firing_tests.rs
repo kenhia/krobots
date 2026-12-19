@@ -593,6 +593,7 @@ fn every_piece_of_combat_state_is_in_the_hash() {
         .expect("a seed with a hit");
     // A lob in flight and a pending result too.
     s.in_flight.push(LobShot {
+        launch_distance: 300.0,
         tick: 1,
         lands_on: 41,
         gate: 1,
@@ -883,10 +884,12 @@ fn opponents_stun_each_other_on_the_same_tick_and_fire_on_return() {
             Vec::new()
         }
     };
-    let make = |seed: u64, reverse: bool| {
+    // C3 (korg:5562): entry order and unit storage are reversed
+    // independently, so the four cases really are four storage orders.
+    let make = |seed: u64, reverse_entries: bool, reverse_storage: bool| {
         let (one, _) = recorders(1, UnitChoice::Trooper, 1, face, still);
         let (two, _) = recorders(2, UnitChoice::Trooper, 1, face, still);
-        let entries = if reverse {
+        let entries = if reverse_entries {
             vec![two, one]
         } else {
             vec![one, two]
@@ -894,20 +897,28 @@ fn opponents_stun_each_other_on_the_same_tick_and_fire_on_return() {
         let mut s = Segment::new_unvalidated(duel_rules(), duel(), entries, seed).unwrap();
         s.script_hits([hit(1, 1, 0, 4), hit(1, 2, 0, 4)]);
         run_to(&mut s, 0);
-        if reverse {
+        if reverse_storage {
             s.units.reverse();
         }
+        let first = if reverse_entries != reverse_storage {
+            2
+        } else {
+            1
+        };
+        assert_eq!(s.units[0].team.0, first, "storage order actually varies");
         s
     };
     let seed = (0..400u64)
         .find(|&seed| {
-            let s = make(seed, false);
+            let s = make(seed, false, false);
             draw(&s, 2, 1, 0, 0) < p && draw(&s, 2, 2, 0, 0) < p
         })
         .expect("a seed where both roll under p");
     let mut hashes = Vec::new();
-    for reverse in [false, true] {
-        let mut s = make(seed, reverse);
+    for (reverse_entries, reverse_storage) in
+        [(false, false), (true, false), (false, true), (true, true)]
+    {
+        let mut s = make(seed, reverse_entries, reverse_storage);
         run_to(&mut s, 2);
         assert_eq!(unit(&s, 1, 0).ip, 0);
         let recs: Vec<(u32, u32, bool, Life)> = s
@@ -937,5 +948,5 @@ fn opponents_stun_each_other_on_the_same_tick_and_fire_on_return() {
         assert_eq!(back, vec![(152, 1), (152, 2)]);
         hashes.push(s.state_hash());
     }
-    assert_eq!(hashes[0], hashes[1]);
+    assert!(hashes.iter().all(|&h| h == hashes[0]), "{hashes:?}");
 }

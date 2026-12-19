@@ -8,10 +8,9 @@ provides it") and added two rules, each marked "v9": a starting survey (§2,
 detail in reference configuration ref-8 §2.2) and one contact identity per
 enemy unit for the whole team (§6.1). He also accepted C7, so a missed beam
 ends there in V0 (§11.2). v8 is frozen as `drafts/ruleset-v8.md`. The
-simulator on `main` implements draft v8. It already supplies the V0 field
-boundary and preserves team-local contact identities across observations.
-The starting survey and the revised field reachability check in ref-8 remain
-to be built. Astra reviewed this text and its corrections are in
+simulator implements draft v9 as of sprint 002, except firing reveals, hit
+reports, scoring, arena broadcasts and the segment-end rules, which are
+sprint 003. Astra reviewed this text and its corrections are in
 ([../reference-config/reviews/ken-rulings-astra.md](../reference-config/reviews/ken-rulings-astra.md)).
 
 Before the combat build, Astra also named six places where a builder would

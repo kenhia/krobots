@@ -585,3 +585,31 @@ Replay hashes, build `07b8e9ceb1ba`, seed 20261219:
 | plain; `--shuffle 7`; `--reverse-gates --reverse-obstacles`; `--shuffle 31337 --reverse-gates` | `0xcb07cf9ce9145afe` | 344 beams, 82 beam hits (61 valid), 19 fouls; 23 lobs, 6 lob hits (5 valid); 46 life events; 0 faults |
 | `--gate1 "Mortar battery" --gate2 "Full mixed"`, plain and `--shuffle 99 --reverse-gates --reverse-obstacles` | `0x9770b2b2a908f5c6` | 263 beams, 68 beam hits (47 valid), 12 fouls; 50 lobs, 10 lob hits (8 valid); 37 life events; 0 faults |
 | `--scripted-hits`, plain and `--shuffle 31337 --reverse-gates` | `0xedc1d98c39b067e1` | fire held; 10 life events |
+
+### Checkpoint 3 review and fixes
+
+The overseer's reply is korg:5562. Astra's review is
+[sprint-002-cp3-astra.md](planning/reference-config/reviews/sprint-002-cp3-astra.md),
+with its brief beside it. The verdict was **fix first**: C1 and C2
+blocking, both in numerical geometry. Q4 was ruled yes. Q5 was ruled as
+built: a protected unit gets no record, and a unit in stun grace gets an
+invalid one. Two council paragraphs went into reference configuration
+§4.6, word for word. The status lines in both rule documents, the roadmap
+and this file now describe what `main` will hold after the merge. C7 and
+C8 belong to sprint 003 (work items 5552 and 5553) and are not built.
+
+| Fix | Test | Failed before as |
+| --- | --- | --- |
+| **C1** `ray_polygon` takes the earliest of three candidates. The first is the exact clipping interval (greatest exact entry, least exact exit). The second is any vertex within `BEAM_EPSILON` of the ray, measured as a spatial distance. The third is an origin within the tolerance of the boundary. No candidate depends on which edge comes first. | `a_grazed_polygon_vertex_stops_the_beam_whatever_the_vertex_order` (Astra's fixture, four rotations × two windings, with and without the M) | 155.357 m for some rotations, not 145 |
+| | `a_polygon_vertex_missed_by_more_than_the_tolerance_is_missed` | passes on both versions; a guard |
+| **C2** `LOB_EPSILON = 1e-9 m`. Each aim coordinate is moved onto the field boundary if it is within the tolerance of it. The launch distance is then set to a range limit if within the tolerance of it, and that canonical distance is carried to the scatter (`LobShot::launch_distance`). The blast test is `≤ radius + ε`. Validity check 3 adds the tolerances to each weapon's reach, so it stays conservative; no Crossroads figure changes. | `a_lob_range_limit_reached_by_rounding_is_the_limit` (10.2 → 130.2, 112.2 → 512.2; 1 µm beyond each is refused) | `AimOutOfRange` |
+| | `a_lob_aim_within_the_tolerance_of_the_field_edge_is_on_it` (all four edges; 1 µm outside is refused) | `AimOffField` |
+| | the blast boundary case in `the_blast_reaches_unit_centres_wherever_it_lands` (12.2 → 32.2; 1 µm farther misses) | no hit |
+| **C3** The mutual-stun test reverses entries and storage independently, in four combinations. It asserts that storage order actually varies. | `opponents_stun_each_other_on_the_same_tick_and_fire_on_return` | the old `reverse` case stored gate 1 first, the same as the plain case |
+| **C4** | `a_lob_is_dodged_or_met_by_movement_on_its_landing_tick` (19.95 m driving out, 20.05 m driving in) | planted: blast tested against pre-movement positions. The older dodge test survives this fault. |
+| **C5** `beam_hits` renamed to `weapon_hits` | `a_beam_and_a_lob_land_together_on_one_unit` (3 teams; active at 2 IP gives one stun from two valid hits; just out of grace gives one disable; four orders) | planted: lob hits dropped from step 6 |
+| **C6** | `a_howitzer_shell_flies_sixty_ticks_and_hits_for_three` | planted: L1's 40-tick flight for every lob |
+| | `a_lob_tags_an_unprotected_teammate` | planted: teammates exempt, shooter kept |
+| | `a_lob_outlives_its_disabled_firer` | planted: lobs of disabled firers dropped |
+| | `a_real_lob_scattering_off_the_field_still_tags_the_field` | planted: impact clamped at launch |
+| | `a_lob_due_after_the_last_tick_never_lands` (5959 lands on 5999; 5960 stays in the air) | passes on both versions; a guard |

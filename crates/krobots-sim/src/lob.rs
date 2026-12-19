@@ -5,6 +5,12 @@ use crate::beam::unit_draw;
 use crate::geom::Vec2;
 use crate::segment::derive_seed;
 
+/// The spatial tolerance of lob geometry, metres (ref-8 §4.6 [council]):
+/// "a spatial discrepancy of at most `1e-9 m` is treated as equality when
+/// testing the field boundary, either limit of the emitter's range, and the
+/// blast radius."
+pub const LOB_EPSILON: f64 = 1e-9;
+
 /// The purpose word for a lob's scatter-radius draw `u` (ref-8 §4.9
 /// [council]: "Beam accuracy, lob scatter radius and lob scatter direction
 /// have distinct draw purposes").
@@ -45,10 +51,42 @@ pub fn impact(aim: Vec2, launch_distance: f64, fraction: f64, u: f64, v: f64) ->
 
 /// Whether a unit centred at `centre` is in the blast: "Every unit whose
 /// centre is within the blast radius of the impact point takes the full
-/// power" (ref-8 §4.6). Unit radius does not extend the reach, and nothing
-/// screens it (ruleset §5.2: "whatever cover stands between").
+/// power" (ref-8 §4.6), and "A unit whose centre is within this tolerance
+/// of the blast boundary is inside the blast" ([`LOB_EPSILON`]). Unit
+/// radius does not extend the reach, and nothing screens it (ruleset §5.2:
+/// "whatever cover stands between").
 pub fn in_blast(impact: Vec2, blast_radius: f64, centre: Vec2) -> bool {
-    impact.dist(centre) <= blast_radius
+    impact.dist(centre) <= blast_radius + LOB_EPSILON
+}
+
+/// An aim coordinate on `[0, size]`, set to the boundary if it is within
+/// [`LOB_EPSILON`] of it; `None` if it is farther outside (ref-8 §4.6
+/// [council]: "An aim coordinate within this tolerance of a field boundary
+/// is set to that boundary").
+pub fn aim_coordinate(c: f64, size: f64) -> Option<f64> {
+    if (0.0..=size).contains(&c) {
+        Some(c)
+    } else if (c - 0.0).abs() <= LOB_EPSILON {
+        Some(0.0)
+    } else if (c - size).abs() <= LOB_EPSILON {
+        Some(size)
+    } else {
+        None
+    }
+}
+
+/// A launch distance against the emitter's limits: set to a limit if
+/// within [`LOB_EPSILON`] of it, `None` if outside them ("A distance within
+/// this tolerance of a range limit is treated as that limit for acceptance
+/// and scatter").
+pub fn launch_distance(d: f64, min: f64, max: f64) -> Option<f64> {
+    if (d - min).abs() <= LOB_EPSILON {
+        Some(min)
+    } else if (d - max).abs() <= LOB_EPSILON {
+        Some(max)
+    } else {
+        (min..=max).contains(&d).then_some(d)
+    }
 }
 
 #[cfg(test)]

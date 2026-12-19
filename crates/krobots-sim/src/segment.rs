@@ -75,7 +75,7 @@ use crate::field::Field;
 use crate::geom::{Circle, Rect, Vec2};
 use crate::hash::Fnv;
 use crate::life::{Change, Life, Vitals};
-use crate::lob::{impact, in_blast, scatter_draws};
+use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draws};
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::sensing::{
@@ -480,8 +480,12 @@ pub struct LobShot {
     pub emitter: usize,
     /// The firing unit's centre after movement on the launch tick.
     pub from: Vec2,
-    /// The requested aim point.
+    /// The aim point, on the field boundary if it was within the
+    /// tolerance of it (ref-8 §4.6 [council]).
     pub aim: Vec2,
+    /// The launch distance scatter used: from the firing unit's centre to
+    /// the aim point, set to a range limit if within the tolerance of it.
+    pub launch_distance: f64,
     /// Where it lands after scatter; possibly off the field.
     pub impact: Vec2,
     /// IP a hit removes.
@@ -499,6 +503,7 @@ impl LobShot {
         h.len(self.emitter);
         h.vec(self.from);
         h.vec(self.aim);
+        h.f(self.launch_distance);
         h.vec(self.impact);
         h.word(u64::from(self.power));
         h.f(self.blast_radius);
@@ -1105,7 +1110,7 @@ impl Segment {
             .collect();
         let mut shots: Vec<BeamShot> = Vec::new();
         // (target index, record with validity still to be decided)
-        let mut beam_hits: Vec<(usize, HitRecord)> = Vec::new();
+        let mut weapon_hits: Vec<(usize, HitRecord)> = Vec::new();
         // Lobs landing this tick, against the same snapshot: every unit in
         // it whose centre is within the blast radius, the shooter and its
         // teammates included, whatever stands between (ruleset §5.2, ref-8
@@ -1122,7 +1127,7 @@ impl Segment {
                 .filter(|f| in_blast(lob.impact, lob.blast_radius, f.centre))
             {
                 let target = &self.units[f.key];
-                beam_hits.push((
+                weapon_hits.push((
                     f.key,
                     HitRecord {
                         tick: t,
@@ -1155,7 +1160,7 @@ impl Segment {
             for shot in accepted {
                 let (emitter, heading, beam) = match shot {
                     Accepted::Beam(emitter, heading, beam) => (emitter, heading, beam),
-                    Accepted::Lob(emitter, aim, lob) => {
+                    Accepted::Lob(emitter, aim, distance, lob) => {
                         let from = firer.body.pos;
                         let (u, v) = scatter_draws(self.seed, t, firer.uid.0, emitter);
                         let fraction = self.rules.catalogue.lob_scatter_fraction;
@@ -1167,7 +1172,8 @@ impl Segment {
                             emitter,
                             from,
                             aim,
-                            impact: impact(aim, from.dist(aim), fraction, u, v),
+                            launch_distance: distance,
+                            impact: impact(aim, distance, fraction, u, v),
                             power: lob.power,
                             blast_radius: lob.blast_radius,
                         });
@@ -1219,7 +1225,7 @@ impl Segment {
                             ));
                             let (gate, roster_index) = (target.team.0, target.roster_index);
                             if draw < chance {
-                                beam_hits.push((
+                                weapon_hits.push((
                                     key,
                                     HitRecord {
                                         tick: t,
@@ -1272,7 +1278,7 @@ impl Segment {
         self.lobs.extend(launched.iter().copied());
         self.in_flight.extend(launched);
         self.in_flight.sort_by_key(LobShot::key);
-        beam_hits.sort_by_key(|(_, h)| h.key());
+        weapon_hits.sort_by_key(|(_, h)| h.key());
 
         // Step 6: add up each unit's hits and apply the state changes, all
         // against the state at the start of the combat phase. Entering stun
@@ -1293,7 +1299,7 @@ impl Segment {
                 .map(|h| h.power)
                 .collect();
             let scripted = powers.len();
-            let mine: Vec<HitRecord> = beam_hits
+            let mine: Vec<HitRecord> = weapon_hits
                 .iter()
                 .filter(|(k, _)| *k == i)
                 .map(|(_, h)| *h)
@@ -1544,8 +1550,8 @@ fn spec_of_unit<'a>(teams: &'a [TeamRun], u: &Unit) -> &'a UnitSpec {
 enum Accepted {
     /// Emitter, heading, beam.
     Beam(usize, f64, BeamSpec),
-    /// Emitter, aim point, lob.
-    Lob(usize, Vec2, LobSpec),
+    /// Emitter, aim point, canonical launch distance, lob.
+    Lob(usize, Vec2, f64, LobSpec),
 }
 
 /// Takes one unit's firing requests in its order (ref-8 §4.9 [council]),
@@ -1573,7 +1579,7 @@ fn take_requests(
             Ok(shot) => {
                 let (energy, cooldown) = match &shot {
                     Accepted::Beam(_, _, b) => (b.energy, b.cooldown),
-                    Accepted::Lob(_, _, l) => (l.energy, l.cooldown),
+                    Accepted::Lob(_, _, _, l) => (l.energy, l.cooldown),
                 };
                 u.body.energy -= energy;
                 u.ready_on[r.emitter] = t.saturating_add(cooldown);
@@ -1617,7 +1623,7 @@ fn judge(
             if !(p.x.is_finite() && p.y.is_finite()) {
                 return Err(Refusal::NonFiniteAim);
             }
-            Accepted::Lob(r.emitter, p, *l)
+            Accepted::Lob(r.emitter, p, 0.0, *l)
         }
         _ => return Err(Refusal::WrongAimKind),
     };
@@ -1627,19 +1633,24 @@ fn judge(
     if t < u.ready_on[r.emitter] {
         return Err(Refusal::NotReady);
     }
-    let energy = match &shot {
-        Accepted::Beam(_, _, b) => b.energy,
-        Accepted::Lob(_, p, l) => {
-            // "The field boundary is a legal aim point."
-            let inside = (0.0..=field.width).contains(&p.x) && (0.0..=field.height).contains(&p.y);
-            if !inside {
+    let (shot, energy) = match shot {
+        Accepted::Beam(_, _, b) => (shot, b.energy),
+        Accepted::Lob(e, p, _, l) => {
+            // "The field boundary is a legal aim point." The field first,
+            // within the tolerance; then the distance to the resulting aim
+            // point, within the tolerance of a limit (ref-8 §4.6
+            // [council]).
+            let (Some(x), Some(y)) = (
+                aim_coordinate(p.x, field.width),
+                aim_coordinate(p.y, field.height),
+            ) else {
                 return Err(Refusal::AimOffField);
-            }
-            let d = u.body.pos.dist(*p);
-            if !(l.min_range..=l.max_range).contains(&d) {
+            };
+            let aim = Vec2::new(x, y);
+            let Some(d) = launch_distance(u.body.pos.dist(aim), l.min_range, l.max_range) else {
                 return Err(Refusal::AimOutOfRange);
-            }
-            l.energy
+            };
+            (Accepted::Lob(e, aim, d, l), l.energy)
         }
     };
     if u.body.energy < energy {

@@ -96,42 +96,57 @@ pub fn ray_circle(from: Vec2, dir: Vec2, c: &Circle) -> Option<f64> {
 
 /// The least `t ≥ 0` at which the ray meets the closed convex polygon, a
 /// touch at a vertex or along an edge included; `0` if `from` is in it.
-/// Each edge's half-plane is widened by [`BEAM_EPSILON`] measured as a
-/// distance (the edge function is normalised by the edge's length), so a
-/// ray commanded along an edge touches it; the entry distance reported is
-/// that of the binding edge itself, not of its widened line.
+///
+/// Two calculations, and the earlier wins (C1, korg:5562). The exact
+/// clipping interval: the greatest exact entry and the least exact exit
+/// over every edge's supporting line. And near-tangent contact, measured as
+/// a spatial distance: a vertex within [`BEAM_EPSILON`] of the ray is met
+/// where the ray passes it, and an origin within the tolerance of the
+/// boundary is a contact at `0`. Every candidate is a minimum or maximum
+/// over the whole vertex set, so the answer does not depend on which vertex
+/// is listed first.
 pub fn ray_polygon(from: Vec2, dir: Vec2, p: &ConvexPolygon) -> Option<f64> {
     // Inside is the left of every edge (positive-area winding): for edge
-    // `a → b` with unit direction `e`, `e × (x − a) ≥ 0`. Along the ray that
-    // is `f0 + t·k`, a signed distance; the tolerant test is `≥ −ε`.
-    let mut enter = f64::NEG_INFINITY; // tolerant
-    let mut enter_exact = 0.0;
-    let mut exit = f64::INFINITY; // tolerant
-    for (a, b) in p.edges() {
-        let e = b - a;
-        let e = e * (1.0 / e.len());
-        let f0 = e.cross(from - a);
-        let k = e.cross(dir);
-        if k == 0.0 {
-            if f0 < -BEAM_EPSILON {
-                return None;
+    // `a → b`, `(b − a) × (x − a) ≥ 0`. Along the ray that is `f0 + t·k`.
+    let mut exact: Option<f64> = {
+        let mut enter = f64::NEG_INFINITY;
+        let mut exit = f64::INFINITY;
+        let mut parallel_outside = false;
+        for (a, b) in p.edges() {
+            let e = b - a;
+            let f0 = e.cross(from - a);
+            let k = e.cross(dir);
+            if k == 0.0 {
+                parallel_outside |= f0 < 0.0;
+            } else if k > 0.0 {
+                enter = enter.max(-f0 / k);
+            } else {
+                exit = exit.min(-f0 / k);
             }
-            continue;
         }
-        let tolerant = (-BEAM_EPSILON - f0) / k;
-        if k > 0.0 {
-            if tolerant > enter {
-                enter = tolerant;
-                enter_exact = -f0 / k;
-            }
-        } else {
-            exit = exit.min(tolerant);
+        (!parallel_outside && enter <= exit && exit >= 0.0).then(|| enter.max(0.0))
+    };
+    let mut take = |t: f64| exact = Some(exact.map_or(t, |e| e.min(t)));
+    for &v in p.vertices() {
+        let ov = v - from;
+        let along = ov.dot(dir);
+        if ov.cross(dir).abs() <= BEAM_EPSILON && along >= -BEAM_EPSILON {
+            take(along.max(0.0));
         }
     }
-    if enter > exit || exit < 0.0 {
-        return None;
+    if p.edges()
+        .any(|(a, b)| segment_distance(from, a, b) <= BEAM_EPSILON)
+    {
+        take(0.0);
     }
-    Some(enter_exact.min(exit).max(0.0))
+    exact
+}
+
+/// The distance from `x` to the segment `a`–`b`.
+fn segment_distance(x: Vec2, a: Vec2, b: Vec2) -> f64 {
+    let e = b - a;
+    let s = ((x - a).dot(e) / e.dot(e)).clamp(0.0, 1.0);
+    x.dist(a + e * s)
 }
 
 /// Where a ray from inside the field leaves it.
@@ -634,6 +649,73 @@ mod tests {
                 Contact::Unit { key: 4, .. } => {}
                 other => panic!("{other:?}"),
             }
+        }
+    }
+
+    /// C1 (korg:5562), Astra's fixture: a B1 (150 m) from (100,
+    /// 299.999999985) grazes the upper-left corner (245, 300) of the
+    /// rectangle (245, 300)–(277, 332) within `1e-9 m`, at 145 m; an M at
+    /// (248, 292) is tangent at about 148 m. ref-8 §4.5 [council]: "A ray
+    /// within this tolerance of tangency is treated as tangent", and the
+    /// result "must not [...] depend on collection order". The rectangle
+    /// stops the beam at 145 m for every cyclic rotation of its vertex
+    /// list, in both windings, with and without the M.
+    #[test]
+    fn a_grazed_polygon_vertex_stops_the_beam_whatever_the_vertex_order() {
+        let heading = -((300.0 - 299.999_999_985) - 1e-9) / (145.0 - 1e-9);
+        let dir = Vec2::from_heading(heading);
+        let from = Vec2::new(100.0, 299.999_999_985);
+        let corners = [
+            Vec2::new(245.0, 300.0),
+            Vec2::new(277.0, 300.0),
+            Vec2::new(277.0, 332.0),
+            Vec2::new(245.0, 332.0),
+        ];
+        let m = [at(1, 248.0, 292.0, 8.0)];
+        for reverse in [false, true] {
+            for r in 0..4 {
+                let mut vs: Vec<Vec2> = (0..4).map(|i| corners[(i + r) % 4]).collect();
+                if reverse {
+                    vs.reverse();
+                }
+                let wall = Obstacle {
+                    number: 1,
+                    shape: Shape::Polygon(ConvexPolygon::new(vs.clone()).unwrap()),
+                };
+                let d = match &wall.shape {
+                    Shape::Polygon(p) => ray_polygon(from, dir, p).expect("grazed"),
+                    Shape::Circle(_) => unreachable!(),
+                };
+                assert!((d - 145.0).abs() < 1e-6, "{vs:?}: {d}");
+                let f = open(vec![wall]);
+                for units in [&m[..], &[]] {
+                    match first_contact(from, dir, 150.0, &f, &[], units) {
+                        Contact::Obstacle { distance } => {
+                            assert!((distance - 145.0).abs() < 1e-6, "{vs:?}")
+                        }
+                        other => panic!("{vs:?} with {} units: {other:?}", units.len()),
+                    }
+                }
+            }
+        }
+    }
+
+    /// C1: the vertex rule does not reach past the tolerance. The same
+    /// rectangle with the firer 1 µm higher (further from the corner) is
+    /// missed, in every rotation.
+    #[test]
+    fn a_polygon_vertex_missed_by_more_than_the_tolerance_is_missed() {
+        let from = Vec2::new(100.0, 299.999_999);
+        let corners = [
+            Vec2::new(245.0, 300.0),
+            Vec2::new(277.0, 300.0),
+            Vec2::new(277.0, 332.0),
+            Vec2::new(245.0, 332.0),
+        ];
+        for r in 0..4 {
+            let vs: Vec<Vec2> = (0..4).map(|i| corners[(i + r) % 4]).collect();
+            let p = ConvexPolygon::new(vs).unwrap();
+            assert_eq!(ray_polygon(from, east(), &p), None);
         }
     }
 

@@ -17,9 +17,11 @@
 //! not put through the four checks (K3, sprint 001 checkpoint 1). Closed
 //! launch pads take no part in any of this (ref-6 §2.1).
 
+use crate::beam::BEAM_EPSILON;
 use crate::catalogue::{Catalogue, ComponentId};
 use crate::field::{order_pads, Field, Gate};
 use crate::geom::{polygons_overlap_interior, Shape, Vec2};
+use crate::lob::LOB_EPSILON;
 use crate::unit::{Rules, RulesProblem};
 
 /// Why a field is not valid.
@@ -747,14 +749,20 @@ fn impact_bounds(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
     let last_deployment = rules.params.last_deployment_tick();
     let target_radius = cat.largest_radius();
 
-    // (weapon, reach, flight)
+    // (weapon, reach, flight). Each reach includes the play's own spatial
+    // tolerances (C2, korg:5562), so the check stays conservative: a beam
+    // contact within `BEAM_EPSILON` of range or tangency counts; a lob aim
+    // point can be `LOB_EPSILON` past its maximum range (scatter is drawn
+    // from the canonical maximum), and the blast reaches `LOB_EPSILON`
+    // past its radius.
     let mut weapons: Vec<(ComponentId, f64, u32)> = Vec::new();
     for (id, b) in cat.beams() {
-        weapons.push((id, b.range + target_radius, 0));
+        weapons.push((id, b.range + target_radius + 2.0 * BEAM_EPSILON, 0));
     }
     for (id, l) in cat.lobs() {
         let scatter = cat.lob_scatter_fraction * l.max_range;
-        weapons.push((id, l.max_range + scatter + l.blast_radius, l.flight));
+        let reach = l.max_range + scatter + l.blast_radius + 2.0 * LOB_EPSILON;
+        weapons.push((id, reach, l.flight));
     }
 
     let mut out = Vec::new();
@@ -1553,9 +1561,10 @@ mod tests {
         r.catalogue.lob_scatter_fraction = 0.0;
         assert_eq!((tick(&r, L1), tick(&r, L2)), (65, 60));
         let b = earliest_impacts(&f, &r).unwrap();
+        // Each reach carries the lob tolerances (C2, korg:5562).
         assert_eq!(
             (bound(&b, 1, 3, L2).reach, bound(&b, 1, 3, L1).reach),
-            (628.0, 420.0)
+            (628.0 + 2.0 * LOB_EPSILON, 420.0 + 2.0 * LOB_EPSILON)
         );
 
         // Deployment interval 2 → 3: the last deployment is tick 69, and

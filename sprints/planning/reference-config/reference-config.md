@@ -7,8 +7,8 @@ verbatim). He accepted all of them, so the passages that were marked
 (§11). He added two things, each marked "ref-8": reachability is checked for
 a disc 10% larger than the largest chassis (§9.1), and a starting survey
 (§2.2, one new match parameter). ref-7 is frozen as
-`drafts/reference-config-v7.md`. The simulator on `main` implements ref-7;
-the two ref-8 additions are not built yet. Astra reviewed this text; its
+`drafts/reference-config-v7.md`. The simulator implements ref-8 as of
+sprint 002. Astra reviewed this text; its
 corrections are in ([reviews/ken-rulings-astra.md](reviews/ken-rulings-astra.md)).
 
 Before the combat build Astra also settled three things a builder would have
@@ -369,6 +369,24 @@ tolerance must not make the result depend on collection order.
   the blast tags whatever units it covers.
 - Every unit whose centre is within the blast radius of the impact point
   takes the full power. There is no roll.
+
+ref-8 [council]: In V0 lob geometry, a spatial discrepancy of at most
+`1e-9 m` is treated as equality when testing the field boundary, either
+limit of the emitter's range, and the blast radius. Test the field boundary
+first. An aim coordinate within this tolerance of a field boundary is set
+to that boundary. Calculate the launch distance from the firing unit's
+centre after movement to the resulting aim point. A distance within this
+tolerance of a range limit is treated as that limit for acceptance and
+scatter. A unit whose centre is within this tolerance of the blast boundary
+is inside the blast. These conventions do not clamp or move the scattered
+impact point.
+
+ref-8 [council]: A lob blast is tested against the centres of deployed,
+unprotected active and stunned units, including the firing unit and its
+teammates. Waiting units, protected units and disabled markers are ignored
+and generate no hit record. A stunned unit inside grace generates an
+invalid hit record under ruleset §4. The blast is not screened by
+obstacles, launch pads, other units or the field boundary.
 
 ### 4.7 Recovery
 
@@ -943,8 +961,8 @@ Ken reviewed every rule change sprint 001 made, one at a time
 | Where | What |
 | --- | --- |
 | §2.1, §4.4, §5, §6, §9.1 | Every passage marked [council] from ref-5, ref-6 and ref-7 is now [agreed]: accepted as written. |
-| §9.1 check 1 | [Ken] Reachability is checked for a disc 10% larger than the largest chassis (13.2 m). Not built yet. |
-| §2, §2.2 | [Ken] Starting survey: a team's picture starts with what is visible from its gate centre. Radius 200 m; static obstacles only; own pads and waiting units ignored [agreed: "Yes, as proposed"]. Timing, identity and the rest of §2.2 [council]. Not built yet. |
+| §9.1 check 1 | [Ken] Reachability is checked for a disc 10% larger than the largest chassis (13.2 m). Built in sprint 002. |
+| §2, §2.2 | [Ken] Starting survey: a team's picture starts with what is visible from its gate centre. Radius 200 m; static obstacles only; own pads and waiting units ignored [agreed: "Yes, as proposed"]. Timing, identity and the rest of §2.2 [council]. Built in sprint 002. |
 | §11 | C7 and C8 accepted. C8 is a starting value to tune (§4.7). |
 | ruleset v9 | The field boundary is known "if the match provides it" [Ken]; in V0 it always is [council]. One contact identity per enemy unit for the whole team [Ken]. |
 | held, in korg | Three brainstorms Ken asked for, all for later: physics in collisions (5545), see-through obstacles (5546), unknown boundaries and non-rectangular fields (5547). |
