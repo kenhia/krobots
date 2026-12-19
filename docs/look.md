@@ -40,9 +40,8 @@ from it; the aim is that krobots and
   A first study exists (2026-12-18, by Codex): an XS scout and a Trooper in
   both team colours, on Crossroads at four window sizes and five zoom
   levels, with sprites. Ken likes it as a starting point and has not locked
-  it in. It lives in the git-ignored `.scratch/` of the cleo clone
-  (`.scratch/art-brainstorm-handoff.md`, `.scratch/unit-study/`), so it is
-  not in the repository. Its findings worth keeping whatever happens to the
+  it in. It is in [unit-study/](unit-study/README.md); open the images at
+  100%. Its findings worth keeping whatever happens to the
   art: choose detail by a unit's projected diameter in pixels, not by zoom
   level; keep the whole silhouette, barrel included, inside the collision
   circle; team colour says whose it is and shape says what it is; a beam

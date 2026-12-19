@@ -1,0 +1,18 @@
+KROBOTS   /   XS Scout and Trooper
+Exploratory artwork for ref-4
+
+Open comparison.png and zoom-strip.png at 100% to check readability.
+The images named crossroads-HEIGHTp-ZOOMx.png show one staged scene, with one Trooper and five XS Scouts per team. The field, gates, obstacles and footprints follow the reference config. The placements are illustrative. No simulation was run.
+
+The team colours and field palette come from docs/look.md. Only the inspection views at the top of units.png and the original concept sheet show both designs at equal size for comparison. The lower row of units.png, the resolution test and the field views use the 6 m and 16 m diameters.
+
+The full-field scale in pixels per metre is min(width / 1400, height / 900). The sprites fit within a circular footprint inscribed in their square canvas. Centre on the canvas centre. The separate sprite files face up, which is +π/2 in the reference configuration. Their barrel is aligned with the hull. In the mock scene the Trooper aims independently.
+
+The first row in comparison.png uses the original concept art scaled down with filtering. The other rows, arena frames and transparent sprites are new Canvas drawings based on that concept. For the Scout I used a solid wedge below 8.5 px, then added a small aperture, a sensor ring at 12 px and full detail at 28 px. The Trooper gets extra detail at 25 px and full detail at 44 px. These are trial settings for this artwork only.
+
+Original concept.png generated with the built-in imagegen tool, transparent background enabled. Prompt follows.
+
+Use case: stylized-concept. A single widescreen 2:1 transparent sprite sheet of two original matching little unmanned laser tag arena ground robots from a premium tactical strategy game. Perfectly orthographic TOP DOWN camera straight down on their roofs, FRONT points precisely UP for both. No perspective, NO angle or side view. Crisp hard-surface industrial design meets vibrant clean cel-shaded vector game art, minimal dark seams, black rubber and dark midnight navy undercarriage, huge expanses of luminous solid sky CYAN #4FD6FF team paint with ice-white chamfered leading edges. Precise, iconic, chunky bold graphic shapes designed to read even when very small against a black field. Tight occlusion in seams, restrained satin highlights, just a few small exquisitely resolved mechanical details up close. No busy greebles. 
+LEFT HALF at center of left square: XS scout. A compact broad triangular dart, like a pointed chevron with a deep V notch in the rear and two very short swept angular drive pods ending at its two back corners. Unarmed. One unmistakable, oversized bright circular glass lidar eye with a black concentric gasket dead center of the cyan triangle, ice-white glint. No barrel, no wings. Sleek and quick.
+RIGHT HALF at center of right square: Trooper. A much beefier almost square chamfered tank bot with two broad parallel bright cyan armored side track housings over black treads and a dark center channel. One bold central round turret bearing ONE clearly visible single straight medium-length square-tipped laser emitter barrel pointing toward top of image, extending past the front bumper. Rear grille. Weighty, blunt, purposeful.
+Equal display scale for inspection, each about 80% of its own half. Bilateral symmetry, generous clear transparent gap, no overlap, every extremity in frame. Transparent background. Absolutely no backdrop, bases, ground shadows, outer glow, beams, trails, letters, text, decals, numerals, logos, humans or UI.
