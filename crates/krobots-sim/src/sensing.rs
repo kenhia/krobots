@@ -718,8 +718,9 @@ pub struct KnownObstacle {
 
 type ObstacleKnowledge = (ObstacleId, BTreeMap<Cell, BlockShape>);
 
-/// What a team knows (ruleset §6.1).
-#[derive(Clone, Debug, PartialEq)]
+/// What a team knows (ruleset §6.1). Its `Debug` view shows only what
+/// the accessors show: no engine identities.
+#[derive(Clone, PartialEq)]
 pub struct TeamPicture {
     team: TeamId,
     contacts: BTreeMap<UnitUid, Observation>,
@@ -795,6 +796,17 @@ impl TeamPicture {
     }
 }
 
+impl std::fmt::Debug for TeamPicture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TeamPicture")
+            .field("team", &self.team)
+            .field("contacts", &self.contacts())
+            .field("obstacles", &self.obstacles())
+            .field("gates", &self.gates())
+            .field("pads", &self.pads())
+            .finish()
+    }
+}
 fn pad_key(c: Vec2) -> (u64, u64) {
     (c.x.to_bits(), c.y.to_bits())
 }
