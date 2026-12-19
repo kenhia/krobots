@@ -19,7 +19,7 @@
 
 use crate::catalogue::{Catalogue, ComponentId};
 use crate::field::{order_pads, Field, Gate};
-use crate::geom::{Shape, Vec2};
+use crate::geom::{polygons_overlap_interior, Shape, Vec2};
 use crate::unit::{Rules, RulesProblem};
 
 /// Why a field is not valid.
@@ -70,6 +70,14 @@ pub enum FieldViolation {
     ObstacleOutsideField {
         /// Obstacle number.
         obstacle: u32,
+    },
+    /// Well-formedness: two static obstacles overlap in positive area
+    /// (ref-7 §9.1 [council], sprint 001 checkpoint 3). Touching is allowed.
+    ObstaclesOverlap {
+        /// One obstacle's number.
+        a: u32,
+        /// The other's.
+        b: u32,
     },
     /// Well-formedness: a gate does not have exactly one pad per roster
     /// place.
@@ -200,6 +208,8 @@ pub fn check_field(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
 /// lies inside its gate, and pad interiors do not overlap. Static obstacle
 /// numbers are unique. All coordinates are finite, circles have positive
 /// radius, and polygons are simple, convex and of positive area."
+/// ref-7 adds [council]: "No two static obstacles overlap in positive
+/// area."
 ///
 /// The pad count and radius come from the rules (`max_roster_units`,
 /// `launch_pad_radius`), so an alternative configuration stays consistent.
@@ -293,7 +303,30 @@ pub fn well_formed(field: &Field, rules: &Rules) -> Vec<FieldViolation> {
             v.push(FieldViolation::ObstacleOutsideField { obstacle: o.number });
         }
     }
+    let obs = &field.obstacles;
+    for i in 0..obs.len() {
+        for j in i + 1..obs.len() {
+            if shapes_overlap_interior(&obs[i].shape, &obs[j].shape) {
+                v.push(FieldViolation::ObstaclesOverlap {
+                    a: obs[i].number,
+                    b: obs[j].number,
+                });
+            }
+        }
+    }
     v
+}
+
+/// Whether two obstacle shapes share interior points (positive area).
+/// Shapes that only touch do not.
+fn shapes_overlap_interior(a: &Shape, b: &Shape) -> bool {
+    match (a, b) {
+        (Shape::Polygon(p), Shape::Polygon(q)) => polygons_overlap_interior(p, q),
+        (Shape::Circle(c), Shape::Circle(d)) => c.centre.dist(d.centre) < c.radius + d.radius,
+        (Shape::Circle(c), Shape::Polygon(p)) | (Shape::Polygon(p), Shape::Circle(c)) => {
+            p.contains(c.centre) || p.dist_to_point(c.centre) < c.radius
+        }
+    }
 }
 
 /// Values that occur more than once, each reported once, ascending.
@@ -1241,16 +1274,19 @@ mod tests {
     }
 
     /// K7 residue: the off-grid case where the old single node would fail.
-    /// A small disc south-west of gate 1's centre (120.5, 450.5) leaves the
-    /// floor node (120, 450) with less than 12 m clearance, while the
-    /// centre and the node (121, 451) clear it. The route is still
+    /// A small disc south-west of gate 1's centre (120.4, 450.4) leaves
+    /// (120, 450) — both the floor node and the nearest (rounded) node —
+    /// with less than 12 m clearance, while the centre and the node
+    /// (121, 451) clear it (cp3 review: at (120.5, 450.5) rounding picked
+    /// the clear node, so the old test could not fail). The route is still
     /// certified through the other nodes. (The disc is inside the gate, so
     /// only check_routes is called.)
     #[test]
     fn k7_a_blocked_floor_node_does_not_decide_the_route() {
         let mut f = open_field();
-        f.gates[0] = Gate::with_cell_pads(1, rect(30.5, 390.5, 210.5, 510.5), Inward::PlusX, 30.0);
+        f.gates[0] = Gate::with_cell_pads(1, rect(30.4, 390.4, 210.4, 510.4), Inward::PlusX, 30.0);
         let c = f.gates[0].centre();
+        assert_eq!((c.x.round(), c.y.round()), (120.0, 450.0));
         let q = c - Vec2::new(1.0, 1.0) * (17.3 / 2f64.sqrt());
         f.obstacles.push(disc(1, q.x, q.y, 5.0));
         assert!(Vec2::new(120.0, 450.0).dist(q) - 5.0 < 12.0);
@@ -1550,5 +1586,31 @@ mod tests {
             .pads
             .is_empty());
         assert!(started.elapsed().as_secs_f64() < 1.0);
+    }
+
+    /// ref-7 §9.1 [council]: no two static obstacles overlap in positive
+    /// area; touching is allowed. Crossroads passes.
+    #[test]
+    fn overlapping_obstacles_are_refused_and_touching_ones_are_not() {
+        let overlaps = |f: &Field| {
+            well_formed(f, &rules())
+                .into_iter()
+                .filter(|v| matches!(v, FieldViolation::ObstaclesOverlap { .. }))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(overlaps(&Field::crossroads()), vec![]);
+        let mut f = Field::crossroads();
+        // Same west, north and south edges as obstacle 1, shorter east edge.
+        f.obstacles.push(wall(12, 620.0, 380.0, 700.0, 520.0));
+        f.obstacles.push(disc(13, 450.0, 715.0, 6.0)); // inside disc 5's rim
+        f.obstacles.push(wall(14, 780.0, 380.0, 800.0, 400.0)); // touches 1
+        f.obstacles.push(disc(15, 1050.0, 600.0, 10.0)); // touches 3's east face
+        assert_eq!(
+            overlaps(&f),
+            vec![
+                FieldViolation::ObstaclesOverlap { a: 1, b: 12 },
+                FieldViolation::ObstaclesOverlap { a: 5, b: 13 },
+            ]
+        );
     }
 }
