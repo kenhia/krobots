@@ -12,6 +12,7 @@
 //! named constant or function and the sprint record carries the question to
 //! the council.
 
+pub mod beam;
 pub mod catalogue;
 pub mod config;
 pub mod deployment;

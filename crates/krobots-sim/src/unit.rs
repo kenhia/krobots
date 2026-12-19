@@ -246,6 +246,14 @@ impl Rules {
             ("turn_cap", mv.turn_cap),
             ("turn_factor", mv.turn_factor),
             ("launch_pad_radius", self.params.launch_pad_radius),
+            (
+                "beam_accuracy.reference_radius",
+                self.catalogue.beam_accuracy.reference_radius,
+            ),
+            (
+                "beam_accuracy.crossing_divisor",
+                self.catalogue.beam_accuracy.crossing_divisor,
+            ),
         ];
         for (name, v) in positive {
             if !(v.is_finite() && v > 0.0) {
@@ -257,11 +265,30 @@ impl Rules {
             ("energy_per_metre_per_mass", mv.energy_per_metre_per_mass),
             ("lob_scatter_fraction", self.catalogue.lob_scatter_fraction),
             ("survey_radius", self.params.survey_radius),
+            ("beam_accuracy.scale", self.catalogue.beam_accuracy.scale),
+            (
+                "beam_accuracy.range_falloff",
+                self.catalogue.beam_accuracy.range_falloff,
+            ),
+            ("beam_accuracy.floor", self.catalogue.beam_accuracy.floor),
+            (
+                "beam_accuracy.ceiling",
+                self.catalogue.beam_accuracy.ceiling,
+            ),
         ];
         for (name, v) in non_negative {
             if !(v.is_finite() && v >= 0.0) {
                 out.push(RulesProblem::Negative(name));
             }
+        }
+        // A chance is held between floor and ceiling; `f64::clamp` needs
+        // `floor ≤ ceiling`, and no chance exceeds 1.
+        let acc = &self.catalogue.beam_accuracy;
+        if acc.floor > acc.ceiling {
+            out.push(RulesProblem::TooLarge("beam_accuracy.floor"));
+        }
+        if acc.ceiling > 1.0 {
+            out.push(RulesProblem::TooLarge("beam_accuracy.ceiling"));
         }
         if self.params.max_roster_units == 0 {
             out.push(RulesProblem::NotPositive("max_roster_units"));

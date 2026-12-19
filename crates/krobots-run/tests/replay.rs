@@ -24,12 +24,16 @@ fn the_match(seed: u64) -> Match {
             (2, 2, reference::scout_net()),
         ],
         hits: Vec::new(),
+        hold_fire: false,
     }
 }
 
 fn assert_same(a: &Segment, b: &Segment, what: &str) {
     assert_eq!(a.units(), b.units(), "{what}: units");
     assert_eq!(a.teams(), b.teams(), "{what}: teams");
+    assert_eq!(a.events(), b.events(), "{what}: life events");
+    assert_eq!(a.shots(), b.shots(), "{what}: shots");
+    assert_eq!(a.hits(), b.hits(), "{what}: hits");
     for gate in [1, 2] {
         assert_eq!(a.picture(gate), b.picture(gate), "{what}: picture {gate}");
     }
@@ -56,6 +60,12 @@ fn a_whole_segment_replays_identically_and_ignores_every_order() {
         .units()
         .iter()
         .all(|u| !u.protected && u.energy.is_finite()));
+    // Both teams fire beams (WI 5550), and they land.
+    for gate in [1, 2] {
+        assert!(first.shots().iter().any(|x| x.gate == gate), "gate {gate}");
+        assert!(first.hits().iter().any(|h| h.firer_gate == gate && h.valid));
+    }
+    assert!(!first.events().is_empty());
 
     let again = play(&m, Shuffle::default()).unwrap();
     assert_same(&first, &again, "again");
@@ -90,6 +100,7 @@ fn a_segment_with_the_life_cycle_replays_identically_and_ignores_every_order() {
     use krobots_sim::life::{Change, Life};
     let m = Match {
         hits: krobots_run::demo_hits(),
+        hold_fire: true,
         ..the_match(20261219)
     };
     let first = play(&m, Shuffle::default()).unwrap();
@@ -182,6 +193,7 @@ fn a_different_seed_or_gate_exchange_changes_the_segment_seed() {
             (20, g2, reference::balanced()),
         ],
         hits: Vec::new(),
+        hold_fire: false,
     };
     let c = krobots_run::setup(&twins(1, 2), Shuffle::default()).unwrap();
     let d = krobots_run::setup(&twins(2, 1), Shuffle::default()).unwrap();

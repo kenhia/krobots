@@ -65,17 +65,20 @@ under fog of war, two to five teams to a field. Teams are meant to be
 optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
-**Status: sim core and unit life cycle; weapons in progress** (sprint 002).
+**Status: sim core, unit life cycle and beams; lobs in progress** (sprint
+002).
 The ruleset is draft v9 and the numbers are ref-8, and the simulator follows
 both (`RULES_VERSION` `draft-9`, `CONFIG_VERSION` `ref-8`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
 sensing, the team picture, the unit life cycle (integrity, stun, grace,
-reboot, disable) and the tick. Step 5 (beams and lobs) is still empty; until
-it lands, hits come only from scripted hits (`Segment::script_hits`).
-`krobots-run` plays a headless Crossroads segment with a drive-and-look test
-team and prints the result record (labelled `compute: unmetered`) and its
-final-state hash; `--scripted-hits` adds the life-cycle demonstration.
+reboot, disable), beams (firing requests, cooldowns, first contact,
+accuracy draws, fouls, the per-hit record) and the tick. Lobs are not built
+yet; tests can also land scripted hits (`Segment::script_hits`).
+`krobots-run` plays a headless Crossroads segment with a drive, look and
+shoot test team and prints the result record (labelled `compute:
+unmetered`) and its final-state hash; `--scripted-hits` plays the
+life-cycle demonstration instead, with every team holding fire.
 
 ### The council
 

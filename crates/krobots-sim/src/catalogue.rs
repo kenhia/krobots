@@ -282,6 +282,55 @@ pub struct Catalogue {
     /// `ρ = 0.03 × launch_distance × sqrt(u)`). Shared by field validity
     /// check 3 and, from sprint 002, by firing, so the two cannot drift.
     pub lob_scatter_fraction: f64,
+    /// The beam hit chance (ref-8 §4.5).
+    pub beam_accuracy: BeamAccuracy,
+}
+
+/// The beam hit chance (ref-8 §4.5):
+///
+/// ```text
+/// p = scale × (r ÷ reference_radius) × (1 − range_falloff × d ÷ range)
+///       ÷ (1 + vt ÷ crossing_divisor)
+/// ```
+///
+/// held between `floor` and `ceiling`; in ref-8 `0.9 × (r ÷ 8) × (1 − 0.6 ×
+/// d ÷ range) ÷ (1 + vt ÷ 2)`, held between 0.05 and 0.95.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeamAccuracy {
+    /// The leading factor, 0.9.
+    pub scale: f64,
+    /// The radius at which the size factor is 1, metres (8: the M chassis).
+    pub reference_radius: f64,
+    /// How much of the chance is lost at full range, 0.6.
+    pub range_falloff: f64,
+    /// The crossing speed, m/tick, that halves the chance, 2.
+    pub crossing_divisor: f64,
+    /// The least chance, 0.05.
+    pub floor: f64,
+    /// The greatest chance, 0.95.
+    pub ceiling: f64,
+}
+
+impl BeamAccuracy {
+    /// The ref-8 values.
+    pub fn ref8() -> Self {
+        Self {
+            scale: 0.9,
+            reference_radius: 8.0,
+            range_falloff: 0.6,
+            crossing_divisor: 2.0,
+            floor: 0.05,
+            ceiling: 0.95,
+        }
+    }
+
+    /// The chance that a beam of `range` hits a target of radius `r` whose
+    /// footprint it meets at distance `d`, crossing the beam at `vt`.
+    pub fn chance(&self, r: f64, d: f64, range: f64, vt: f64) -> f64 {
+        let p = self.scale * (r / self.reference_radius) * (1.0 - self.range_falloff * d / range)
+            / (1.0 + vt / self.crossing_divisor);
+        p.clamp(self.floor, self.ceiling)
+    }
 }
 
 /// A catalogue id that appears on more than one row.
@@ -479,6 +528,7 @@ impl Catalogue {
             },
             standard_discount_percent: 5,
             lob_scatter_fraction: 0.03,
+            beam_accuracy: BeamAccuracy::ref8(),
         }
     }
 

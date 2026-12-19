@@ -15,11 +15,13 @@
 //! controller does not run (ruleset §4 v9 [council]). Step 4 resolves all
 //! movement together (stunned units stand still and block, disabled
 //! markers block nothing) and lapses protection for units whose centre left
-//! their gate. Step 5 launches shots: empty until beams and lobs land.
-//! Step 6 adds up each unit's hits and applies the state changes
-//! ([`crate::life`]); until weapons exist the only hits are scripted ones
-//! ([`Segment::script_hits`]). Step 7 tests for the segment's end; it makes
-//! no second sensing pass.
+//! their gate. Step 5 takes each unit's firing requests in its order
+//! (ref-8 §4.9) and resolves every accepted beam against one snapshot of
+//! the positions after movement and the life states at the start of the
+//! combat phase ([`crate::beam`]); lobs arrive with WI 5551. Step 6 adds up
+//! each unit's hits, beams and scripted ones ([`Segment::script_hits`])
+//! together, and applies the state changes ([`crate::life`]). Step 7 tests
+//! for the segment's end; it makes no second sensing pass.
 //!
 //! **Entry.** [`Segment::new`] checks the rules data, then the field
 //! (ref-8 §9.1), before it builds anything.
@@ -34,8 +36,9 @@
 //! **Seeds** (ruleset §10.3). [`segment_seed`] derives a segment's seed
 //! from the competition seed, the field and the gate assignment, naming
 //! each entrant by a stable identity (N11); [`derive_seed`] derives any
-//! later random outcome from a seed and a stable event identity. This
-//! sprint draws nothing at random.
+//! later random outcome from a seed and a stable event identity: a beam's
+//! accuracy draw is derived from (segment seed, purpose, launch tick,
+//! firing unit, emitter) and nothing else (ref-8 §4.9 [council]).
 //!
 //! **Replay.** [`Segment::state_hash`] hashes the complete canonical engine
 //! state, every team picture with its identity maps, and each controller's
@@ -60,6 +63,9 @@
 //! use krobots_sim::sensing::{Picture, TeamLabel}; // what a team may hold
 //! ```
 
+use crate::beam::{
+    crossing_speed, first_contact, unit_draw, Contact, Footprint, BEAM_ACCURACY_PURPOSE,
+};
 use crate::deployment::{spawn, Protection, Schedule, ScheduleError};
 use crate::field::Field;
 use crate::geom::{Circle, Rect, Vec2};
@@ -70,7 +76,7 @@ use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::sensing::{
     sense, survey, FieldBlocks, PadState, Picture, SeenUnit, TeamId, TeamPicture, UnitUid, World,
 };
-use crate::unit::{Rules, RulesProblem, UnitSpec};
+use crate::unit::{Emitter, Rules, RulesProblem, UnitSpec};
 use crate::validity::{check_field, FieldViolation};
 
 /// Fewest teams on a field (ruleset §1: two to five).
@@ -78,11 +84,22 @@ pub const MIN_TEAMS: usize = 2;
 /// Most teams on a field.
 pub const MAX_TEAMS: usize = 5;
 
-/// A unit controller (ref-7 §6). Each tick it gives one movement command;
-/// firing requests arrive with weapons. It sees only its [`View`].
+/// A unit controller (ref-7 §6). Each tick it gives one movement command
+/// and, if it has emitters, its firing requests. It sees only its
+/// [`View`].
 pub trait Controller {
     /// This tick's command.
     fn command(&mut self, view: &View) -> MoveCommand;
+
+    /// This tick's firing requests, in the order they are to be taken
+    /// (ref-8 §4.9). Called right after [`Controller::command`], on the same
+    /// tick and the same view: together the two calls are the unit's one
+    /// command. Aims are absolute and taken from the unit's position after
+    /// movement. The default fires nothing.
+    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+        let _ = view;
+        Vec::new()
+    }
 
     /// The controller's private state, as words, for replay comparison
     /// (N8): the state hash covers it, so two runs that agree on the hash
@@ -286,6 +303,10 @@ struct Unit {
     body: Body,
     protection: Protection,
     vitals: Vitals,
+    /// Per emitter, the first tick it is ready (ref-8 §4.9: a shot on `t`
+    /// with cooldown `C` is ready again on `t + C`). Kept across stun and
+    /// reboot, so cooldowns run while a unit is stunned.
+    ready_on: Vec<u32>,
     controller: Box<dyn Controller>,
     command_faults: u32,
 }
@@ -336,6 +357,134 @@ impl LifeEvent {
         });
         h.word(u64::from(self.valid_hits));
     }
+}
+
+/// What a firing request aims at (ref-8 §4.9 [council]): "A beam request
+/// supplies an absolute field heading using §1. A lob request supplies an
+/// absolute field point."
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Aim {
+    /// A beam's absolute field heading, radians (ref-8 §1).
+    Heading(f64),
+    /// A lob's absolute field point.
+    Point(Vec2),
+}
+
+/// One firing request: an emitter, numbered from zero in the unit's
+/// declared component order counting emitters only, and its aim.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FireRequest {
+    /// The emitter's number.
+    pub emitter: usize,
+    /// Its aim.
+    pub aim: Aim,
+}
+
+/// How a beam ended (ref-8 §4.5).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BeamOutcome {
+    /// It met nothing within range.
+    Nothing,
+    /// It met a static obstacle or a closed launch pad.
+    Obstacle {
+        /// Distance to the contact.
+        distance: f64,
+    },
+    /// It met the field edge.
+    Edge {
+        /// Distance to the edge.
+        distance: f64,
+    },
+    /// Footprints tied at the contact: no hit and no foul.
+    Tie {
+        /// Distance to the contact.
+        distance: f64,
+    },
+    /// It met a blocking teammate: no roll, a beam foul (ruleset v9 §5.1).
+    Foul {
+        /// The teammate's roster index.
+        roster_index: usize,
+        /// Distance to the contact.
+        distance: f64,
+        /// The teammate was stunned and inside its grace, so a friendly lob
+        /// would not have made a valid hit: the foul's deduction is zero.
+        in_grace: bool,
+    },
+    /// It met an enemy and the roll missed.
+    Miss {
+        /// The enemy's gate.
+        gate: u32,
+        /// The enemy's roster index.
+        roster_index: usize,
+        /// Distance to the contact.
+        distance: f64,
+        /// The chance `p`.
+        chance: f64,
+        /// The draw `u`.
+        draw: f64,
+    },
+    /// It met an enemy and the roll hit (`u < p`).
+    Hit {
+        /// The enemy's gate.
+        gate: u32,
+        /// The enemy's roster index.
+        roster_index: usize,
+        /// Distance to the contact.
+        distance: f64,
+        /// The chance `p`.
+        chance: f64,
+        /// The draw `u`.
+        draw: f64,
+    },
+}
+
+/// One beam fired, for results, scoring (sprint 003) and tests. Not shown
+/// to controllers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeamShot {
+    /// The tick it was fired on.
+    pub tick: u32,
+    /// The firing unit's gate.
+    pub gate: u32,
+    /// The firing unit's roster index.
+    pub roster_index: usize,
+    /// The emitter's number.
+    pub emitter: usize,
+    /// The firing unit's centre after movement.
+    pub from: Vec2,
+    /// The commanded heading.
+    pub heading: f64,
+    /// What happened.
+    pub outcome: BeamOutcome,
+}
+
+/// One weapon hit on a unit, valid or not, lethal or not (korg:5558 A2):
+/// the engine-private record sprint 003 derives scoring and hit reports
+/// from. Never shown to controllers. Scripted hits make no record.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HitRecord {
+    /// The tick it landed on.
+    pub tick: u32,
+    /// The tick it was launched on (the same for a beam).
+    pub launch_tick: u32,
+    /// The firing unit's gate.
+    pub firer_gate: u32,
+    /// The firing unit's roster index.
+    pub firer_roster_index: usize,
+    /// The emitter's number.
+    pub emitter: usize,
+    /// The firing unit's centre at launch.
+    pub launch_pos: Vec2,
+    /// The target's gate.
+    pub target_gate: u32,
+    /// The target's roster index.
+    pub target_roster_index: usize,
+    /// The weapon's power.
+    pub power: u32,
+    /// Whether it was a valid hit (ruleset §4: a hit in stun grace is not).
+    pub valid: bool,
+    /// The target's life state at the start of the combat phase.
+    pub target_life: Life,
 }
 
 /// The purpose word that derives each team's tie-break salt from the
@@ -412,6 +561,12 @@ pub struct Segment {
     scripted: Vec<ScriptedHit>,
     /// Every life event so far, in tick order and then by gate and roster.
     events: Vec<LifeEvent>,
+    /// Every beam fired so far, by tick, then firing gate, roster and
+    /// emitter.
+    shots: Vec<BeamShot>,
+    /// Every weapon hit so far, by tick, then firing gate, roster and
+    /// emitter.
+    hits: Vec<HitRecord>,
 }
 
 impl Segment {
@@ -540,6 +695,8 @@ impl Segment {
             units: Vec::new(),
             scripted: Vec::new(),
             events: Vec::new(),
+            shots: Vec::new(),
+            hits: Vec::new(),
         })
     }
 
@@ -579,6 +736,7 @@ impl Segment {
                     body: spawn(spec, slot),
                     protection: Protection::new(t, params),
                     vitals: Vitals::new(spec),
+                    ready_on: vec![0; spec.emitters.len()],
                     controller: team.program.controller(slot.index, spec),
                     command_faults: 0,
                 });
@@ -703,10 +861,12 @@ impl Segment {
             .collect();
         let teams = &self.teams;
         let mut commands: Vec<Option<MoveCommand>> = Vec::with_capacity(self.units.len());
+        let mut requests: Vec<Vec<FireRequest>> = Vec::with_capacity(self.units.len());
         for u in &mut self.units {
             // "A stunned or disabled unit's controller does not run."
             if !u.vitals.is_active() {
                 commands.push(None);
+                requests.push(Vec::new());
                 continue;
             }
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
@@ -734,6 +894,7 @@ impl Segment {
                 arena: &team.arena,
             };
             commands.push(Some(u.controller.command(&view)));
+            requests.push(u.controller.fire(&view));
         }
 
         // Step 4: all movement together, then protection for units that
@@ -741,7 +902,7 @@ impl Segment {
         // one has no command, so it stands still and blocks); disabled
         // markers "block nothing" (ruleset §4 [council]) and do not move.
         let closed: Vec<Circle> = pads.iter().filter(|p| p.closed).map(|p| p.disc).collect();
-        let env = Surroundings::of(&self.field, closed);
+        let env = Surroundings::of(&self.field, closed.clone());
         let movers: Vec<usize> = (0..self.units.len())
             .filter(|&i| !self.units[i].vitals.is_disabled())
             .collect();
@@ -764,7 +925,129 @@ impl Segment {
                 .after_movement(u.body.pos, &self.field.gates[team.gate_index]);
         }
 
-        // Step 5: launch shots. Beams and lobs arrive with WI 5550 and 5551.
+        // Step 5: take each unit's requests, then resolve every accepted
+        // beam against one snapshot: positions after movement, life states
+        // at the start of the combat phase. Protected units and disabled
+        // markers are not in it ("ignored", ref-8 §4.5 [council]); stunned
+        // units are (ruleset §4 v9). No shot sees another's effect.
+        let footprints: Vec<Footprint> = self
+            .units
+            .iter()
+            .enumerate()
+            .filter(|(_, u)| !u.vitals.is_disabled() && !u.protection.is_on())
+            .map(|(i, u)| Footprint {
+                key: i,
+                centre: u.body.pos,
+                radius: u.body.radius,
+            })
+            .collect();
+        let mut shots: Vec<BeamShot> = Vec::new();
+        // (target index, record with validity still to be decided)
+        let mut beam_hits: Vec<(usize, HitRecord)> = Vec::new();
+        for (i, reqs) in requests.into_iter().enumerate() {
+            if reqs.is_empty() {
+                continue;
+            }
+            let spec = spec_of_unit(&self.teams, &self.units[i]);
+            let accepted = take_requests(&mut self.units[i], spec, reqs, t);
+            let firer = &self.units[i];
+            let others: Vec<Footprint> =
+                footprints.iter().filter(|f| f.key != i).copied().collect();
+            for (emitter, heading, beam) in accepted {
+                let dir = Vec2::from_heading(heading);
+                let from = firer.body.pos;
+                let contact = first_contact(from, dir, beam.range, &self.field, &closed, &others);
+                let outcome = match contact {
+                    Contact::Nothing => BeamOutcome::Nothing,
+                    Contact::Obstacle { distance } => BeamOutcome::Obstacle { distance },
+                    Contact::Edge { distance } => BeamOutcome::Edge { distance },
+                    Contact::Tie { distance } => BeamOutcome::Tie { distance },
+                    Contact::Unit { key, distance } => {
+                        let target = &self.units[key];
+                        let tspec = spec_of_unit(&self.teams, target);
+                        if target.team == firer.team {
+                            // "ends there without an accuracy roll. It
+                            // records a beam foul even if the teammate is
+                            // stunned" (ruleset §5.1 v9 [council]).
+                            let in_grace = match target.vitals.life() {
+                                Life::Stunned { since } => {
+                                    t < since.saturating_add(tspec.stun_grace_ticks)
+                                }
+                                _ => false,
+                            };
+                            BeamOutcome::Foul {
+                                roster_index: target.roster_index,
+                                distance,
+                                in_grace,
+                            }
+                        } else {
+                            let vt = crossing_speed(target.body.velocity, dir);
+                            let chance = self.rules.catalogue.beam_accuracy.chance(
+                                target.body.radius,
+                                distance,
+                                beam.range,
+                                vt,
+                            );
+                            let draw = unit_draw(derive_seed(
+                                self.seed,
+                                &[
+                                    BEAM_ACCURACY_PURPOSE,
+                                    u64::from(t),
+                                    firer.uid.0,
+                                    emitter as u64,
+                                ],
+                            ));
+                            let (gate, roster_index) = (target.team.0, target.roster_index);
+                            if draw < chance {
+                                beam_hits.push((
+                                    key,
+                                    HitRecord {
+                                        tick: t,
+                                        launch_tick: t,
+                                        firer_gate: firer.team.0,
+                                        firer_roster_index: firer.roster_index,
+                                        emitter,
+                                        launch_pos: from,
+                                        target_gate: gate,
+                                        target_roster_index: roster_index,
+                                        power: beam.power,
+                                        valid: false,
+                                        target_life: target.vitals.life(),
+                                    },
+                                ));
+                                BeamOutcome::Hit {
+                                    gate,
+                                    roster_index,
+                                    distance,
+                                    chance,
+                                    draw,
+                                }
+                            } else {
+                                BeamOutcome::Miss {
+                                    gate,
+                                    roster_index,
+                                    distance,
+                                    chance,
+                                    draw,
+                                }
+                            }
+                        }
+                    }
+                };
+                shots.push(BeamShot {
+                    tick: t,
+                    gate: firer.team.0,
+                    roster_index: firer.roster_index,
+                    emitter,
+                    from,
+                    heading,
+                    outcome,
+                });
+            }
+        }
+        shots.sort_by_key(|s| (s.gate, s.roster_index, s.emitter));
+        self.shots.extend(shots);
+        beam_hits.sort_by_key(|(_, h)| (h.firer_gate, h.firer_roster_index, h.emitter));
 
         // Step 6: add up each unit's hits and apply the state changes, all
         // against the state at the start of the combat phase. Entering stun
@@ -777,18 +1060,30 @@ impl Segment {
             .collect();
         self.scripted.retain(|h| h.tick > t);
         let teams = &self.teams;
-        for u in &mut self.units {
-            let powers: Vec<u32> = landing
+        let mut records: Vec<HitRecord> = Vec::new();
+        for (i, u) in self.units.iter_mut().enumerate() {
+            let mut powers: Vec<u32> = landing
                 .iter()
                 .filter(|h| h.gate == u.team.0 && h.roster_index == u.roster_index)
                 .map(|h| h.power)
                 .collect();
+            let scripted = powers.len();
+            let mine: Vec<HitRecord> = beam_hits
+                .iter()
+                .filter(|(k, _)| *k == i)
+                .map(|(_, h)| *h)
+                .collect();
+            powers.extend(mine.iter().map(|h| h.power));
             if powers.is_empty() {
                 continue;
             }
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
             let spec = &team.roster.units[u.roster_index];
             let result = u.vitals.apply_hits(t, &powers, u.protection.is_on(), spec);
+            for (k, mut h) in mine.into_iter().enumerate() {
+                h.valid = result.valid[scripted + k];
+                records.push(h);
+            }
             if let Some(change) = result.change {
                 halt(&mut u.body);
                 events.push(LifeEvent {
@@ -810,6 +1105,8 @@ impl Segment {
             )
         });
         self.events.extend(events);
+        records.sort_by_key(|h| (h.firer_gate, h.firer_roster_index, h.emitter));
+        self.hits.extend(records);
 
         // Step 7: the segment ends after its last tick. No second sensing
         // pass (T1).
@@ -829,6 +1126,18 @@ impl Segment {
     /// by gate number and roster position.
     pub fn events(&self) -> &[LifeEvent] {
         &self.events
+    }
+
+    /// Every beam fired so far: by tick, then firing gate, roster position
+    /// and emitter.
+    pub fn shots(&self) -> &[BeamShot] {
+        &self.shots
+    }
+
+    /// Every weapon hit so far, valid or not (korg:5558 A2): by tick, then
+    /// firing gate, roster position and emitter.
+    pub fn hits(&self) -> &[HitRecord] {
+        &self.hits
     }
 
     /// Plays every remaining tick.
@@ -947,6 +1256,8 @@ impl Segment {
             h.word(u64::from(expires));
             h.word(u64::from(on));
             u.vitals.hash_into(&mut h);
+            h.len(u.ready_on.len());
+            u.ready_on.iter().for_each(|&r| h.word(u64::from(r)));
             h.word(u64::from(u.command_faults));
             let state = u.controller.replay_state();
             h.len(state.len());
@@ -963,7 +1274,154 @@ impl Segment {
         for e in &self.events {
             e.hash_into(&mut h);
         }
+        h.len(self.shots.len());
+        for s in &self.shots {
+            s.hash_into(&mut h);
+        }
+        h.len(self.hits.len());
+        for r in &self.hits {
+            r.hash_into(&mut h);
+        }
         h.finish()
+    }
+}
+
+fn spec_of_unit<'a>(teams: &'a [TeamRun], u: &Unit) -> &'a UnitSpec {
+    let team = teams.iter().find(|x| x.id == u.team).expect("known team");
+    &team.roster.units[u.roster_index]
+}
+
+/// A firing request taken and accepted: emitter, heading, beam.
+type Accepted = (usize, f64, crate::catalogue::BeamSpec);
+
+/// Takes one unit's firing requests in its order (ref-8 §4.9 [council]).
+/// A request for a nonexistent emitter, a second request for the same
+/// emitter, a request of the wrong kind or a non-finite aim is refused with
+/// one controller fault; the first request naming an existing emitter is the
+/// only one considered for it, even if refused. Then, without a fault: a
+/// protected unit fires nothing; an emitter not yet ready, or a shot the
+/// energy left cannot pay for, is refused. A refusal spends nothing and
+/// starts no cooldown. An accepted shot spends its energy and starts its
+/// cooldown at once, so the next request sees what is left. Lob requests
+/// are refused, without a fault, until lobs exist (WI 5551).
+fn take_requests(u: &mut Unit, spec: &UnitSpec, reqs: Vec<FireRequest>, t: u32) -> Vec<Accepted> {
+    let mut named = vec![false; spec.emitters.len()];
+    let mut out = Vec::new();
+    let protected = u.protection.is_on();
+    for r in reqs {
+        let Some(emitter) = spec.emitters.get(r.emitter) else {
+            u.command_faults += 1;
+            continue;
+        };
+        if std::mem::replace(&mut named[r.emitter], true) {
+            u.command_faults += 1;
+            continue;
+        }
+        let beam = match (emitter, r.aim) {
+            (Emitter::Beam(_, b), Aim::Heading(h)) if h.is_finite() => Some((b, h)),
+            (Emitter::Lob(_, _), Aim::Point(p)) if p.x.is_finite() && p.y.is_finite() => None,
+            _ => {
+                u.command_faults += 1;
+                continue;
+            }
+        };
+        let Some((beam, heading)) = beam else {
+            continue;
+        };
+        if protected || t < u.ready_on[r.emitter] || u.body.energy < beam.energy {
+            continue;
+        }
+        u.body.energy -= beam.energy;
+        u.ready_on[r.emitter] = t.saturating_add(beam.cooldown);
+        out.push((r.emitter, heading, *beam));
+    }
+    out
+}
+
+impl BeamShot {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.tick));
+        h.word(u64::from(self.gate));
+        h.len(self.roster_index);
+        h.len(self.emitter);
+        h.vec(self.from);
+        h.f(self.heading);
+        match self.outcome {
+            BeamOutcome::Nothing => h.word(0),
+            BeamOutcome::Obstacle { distance } => {
+                h.word(1);
+                h.f(distance);
+            }
+            BeamOutcome::Edge { distance } => {
+                h.word(2);
+                h.f(distance);
+            }
+            BeamOutcome::Tie { distance } => {
+                h.word(3);
+                h.f(distance);
+            }
+            BeamOutcome::Foul {
+                roster_index,
+                distance,
+                in_grace,
+            } => {
+                h.word(4);
+                h.len(roster_index);
+                h.f(distance);
+                h.word(u64::from(in_grace));
+            }
+            BeamOutcome::Miss {
+                gate,
+                roster_index,
+                distance,
+                chance,
+                draw,
+            }
+            | BeamOutcome::Hit {
+                gate,
+                roster_index,
+                distance,
+                chance,
+                draw,
+            } => {
+                h.word(if matches!(self.outcome, BeamOutcome::Hit { .. }) {
+                    6
+                } else {
+                    5
+                });
+                h.word(u64::from(gate));
+                h.len(roster_index);
+                h.f(distance);
+                h.f(chance);
+                h.f(draw);
+            }
+        }
+    }
+}
+
+impl HitRecord {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.tick));
+        h.word(u64::from(self.launch_tick));
+        h.word(u64::from(self.firer_gate));
+        h.len(self.firer_roster_index);
+        h.len(self.emitter);
+        h.vec(self.launch_pos);
+        h.word(u64::from(self.target_gate));
+        h.len(self.target_roster_index);
+        h.word(u64::from(self.power));
+        h.word(u64::from(self.valid));
+        match self.target_life {
+            Life::Active => h.word(0),
+            Life::Stunned { since } => {
+                h.word(1);
+                h.word(u64::from(since));
+            }
+            Life::Disabled { since } => {
+                h.word(2);
+                h.word(u64::from(since));
+            }
+        }
     }
 }
 
@@ -1007,6 +1465,9 @@ pub fn derive_seed(seed: u64, event: &[u64]) -> u64 {
 }
 
 #[cfg(test)]
+mod combat_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::field::{Gate, Inward};
@@ -1015,7 +1476,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    struct Still;
+    pub(super) struct Still;
     impl Controller for Still {
         fn command(&mut self, _: &View) -> MoveCommand {
             MoveCommand::default()
@@ -1046,11 +1507,11 @@ mod tests {
         }
     }
 
-    fn entry(gate: u32, units: usize, make: fn() -> Box<dyn Controller>) -> TeamEntry {
+    pub(super) fn entry(gate: u32, units: usize, make: fn() -> Box<dyn Controller>) -> TeamEntry {
         entry_with(gate, units, Box::new(Program(make)))
     }
 
-    fn entry_with(gate: u32, units: usize, program: Box<dyn TeamProgram>) -> TeamEntry {
+    pub(super) fn entry_with(gate: u32, units: usize, program: Box<dyn TeamProgram>) -> TeamEntry {
         TeamEntry {
             entrant: 100 + u64::from(gate),
             gate,
@@ -1078,7 +1539,7 @@ mod tests {
         }
     }
 
-    fn no_protection() -> Rules {
+    pub(super) fn no_protection() -> Rules {
         let mut rules = Rules::ref8();
         rules.params.protection_ticks = 0;
         rules
@@ -1602,7 +2063,7 @@ mod tests {
 
     /// Two two-pad gates facing each other 35 m apart: each gate's pads are
     /// (x, 95) and (x, 125). Not a valid field: a synthetic scene.
-    fn duel() -> Field {
+    pub(super) fn duel() -> Field {
         Field {
             name: "duel".into(),
             width: 300.0,
@@ -1616,7 +2077,7 @@ mod tests {
     }
 
     /// Every unit deploys on tick 0 with no protection.
-    fn duel_rules() -> Rules {
+    pub(super) fn duel_rules() -> Rules {
         let mut rules = no_protection();
         rules.params.deployment_interval = 0;
         rules
@@ -1666,7 +2127,7 @@ mod tests {
         }
     }
 
-    fn hit(tick: u32, gate: u32, roster_index: usize, power: u32) -> ScriptedHit {
+    pub(super) fn hit(tick: u32, gate: u32, roster_index: usize, power: u32) -> ScriptedHit {
         ScriptedHit {
             tick,
             gate,

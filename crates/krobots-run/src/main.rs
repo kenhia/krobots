@@ -1,5 +1,5 @@
 //! `krobots-run`: plays one headless Crossroads segment with the
-//! drive-and-look test team and prints the result record (see
+//! drive, look and shoot test team and prints the result record (see
 //! [`krobots_run::report`]), ending with the final-state hash replay
 //! compares.
 //!
@@ -77,6 +77,7 @@ fn run() -> Result<(), String> {
         seed,
         teams: vec![(1, 1, roster(&gate1)?), (2, 2, roster(&gate2)?)],
         hits,
+        hold_fire: scripted,
     };
     let start = std::time::Instant::now();
     let s = play(&m, shuffle).map_err(|e| format!("setup refused: {e:?}"))?;

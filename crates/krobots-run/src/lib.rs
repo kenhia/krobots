@@ -1,11 +1,13 @@
 //! Headless segments (ruleset §10.3: "Runs headless, far faster than real
 //! time"), and the drive-and-look team the sprint 001 replay tests play.
 //!
-//! [`Wanderer`] is not a team anyone should field. Its units only drive and
-//! look: each patrols a ring of waypoints, heads for an enemy gate once the
-//! team has found one, and backs out and turns when it is stuck. It exists
-//! so a whole segment exercises deployment, movement, collisions, sensing
-//! and the team picture. It also drives the XS scouts, which is test
+//! [`Wanderer`] is not a team anyone should field. Its units drive, look
+//! and shoot: each patrols a ring of waypoints, heads for an enemy gate once
+//! the team has found one, backs out and turns when it is stuck, and asks
+//! every beam emitter to fire at the nearest enemy it sees this tick within
+//! that beam's range (refusals cost nothing, so it does not track
+//! cooldowns). It exists so a whole segment exercises deployment, movement,
+//! collisions, sensing, the team picture, beams and the life cycle. It also drives the XS scouts, which is test
 //! behaviour only: the scout's fixed controller arrives in sprint 003. Real
 //! teams belong in `krobots-teams`.
 //!
@@ -22,17 +24,22 @@ use krobots_sim::geom::Vec2;
 use krobots_sim::movement::{wrap_heading, MoveCommand};
 use krobots_sim::roster::Roster;
 use krobots_sim::segment::{
-    Controller, ScriptedHit, Segment, SetupError, TeamEntry, TeamProgram, View,
+    Aim, Controller, FireRequest, ScriptedHit, Segment, SetupError, TeamEntry, TeamProgram, View,
 };
-use krobots_sim::unit::{Rules, UnitSpec};
+use krobots_sim::sensing::UnitState;
+use krobots_sim::unit::{Emitter, Rules, UnitSpec};
 use krobots_sim::RULES_VERSION;
 
 /// The build this binary was compiled from (see `build.rs`).
 pub const BUILD: &str = env!("KROBOTS_BUILD");
 
-/// The drive-and-look team program.
+/// The drive-look-and-shoot team program.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Wanderer;
+pub struct Wanderer {
+    /// Never fire: the scripted life-cycle demonstration holds fire so its
+    /// script is the only source of hits.
+    pub holds_fire: bool,
+}
 
 impl TeamProgram for Wanderer {
     fn name(&self) -> &str {
@@ -40,11 +47,12 @@ impl TeamProgram for Wanderer {
     }
 
     fn version(&self) -> &str {
-        "1"
+        "2"
     }
 
     fn controller(&self, roster_index: usize, _: &UnitSpec) -> Box<dyn Controller> {
         Box::new(WandererUnit {
+            holds_fire: self.holds_fire,
             next: roster_index % WAYPOINTS.len(),
             stuck: 0,
             escape: 0,
@@ -70,6 +78,7 @@ const STUCK_TICKS: u32 = 8;
 const ESCAPE_TICKS: u32 = 12;
 
 struct WandererUnit {
+    holds_fire: bool,
     next: usize,
     stuck: u32,
     escape: u32,
@@ -138,6 +147,37 @@ impl Controller for WandererUnit {
             turn,
         }
     }
+
+    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+        if self.holds_fire {
+            return Vec::new();
+        }
+        let me = view.me.pos;
+        let seen: Vec<Vec2> = view
+            .picture
+            .contacts
+            .iter()
+            .filter(|o| o.tick == view.tick)
+            .filter(|o| !matches!(o.state, UnitState::Disabled))
+            .map(|o| o.pos)
+            .collect();
+        view.spec
+            .emitters
+            .iter()
+            .enumerate()
+            .filter_map(|(n, e)| match e {
+                Emitter::Beam(_, b) => seen
+                    .iter()
+                    .filter(|p| me.dist(**p) <= b.range)
+                    .min_by(|a, c| me.dist(**a).total_cmp(&me.dist(**c)))
+                    .map(|p| FireRequest {
+                        emitter: n,
+                        aim: Aim::Heading((-(p.y - me.y)).atan2(p.x - me.x)),
+                    }),
+                Emitter::Lob(..) => None,
+            })
+            .collect()
+    }
 }
 
 /// One headless segment's setup.
@@ -149,6 +189,8 @@ pub struct Match {
     pub teams: Vec<(u64, u32, Roster)>,
     /// Scripted hits (see [`ScriptedHit`]); empty for an ordinary segment.
     pub hits: Vec<ScriptedHit>,
+    /// Every team holds fire (the scripted demonstration does).
+    pub hold_fire: bool,
 }
 
 /// The scripted life-cycle demonstration for Balanced at gate 1 against
@@ -226,7 +268,9 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
             entrant: *entrant,
             gate: *gate,
             roster: roster.clone(),
-            program: Box::new(Wanderer),
+            program: Box::new(Wanderer {
+                holds_fire: m.hold_fire,
+            }),
         })
         .collect();
     if shuffle.reverse_teams {
@@ -274,7 +318,11 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     line(format!("competition seed: {}", m.seed));
     line(format!("segment seed: {:#018x}", s.seed()));
     line(format!("shuffle: {shuffle:?}"));
-    line(format!("scripted hits: {}", m.hits.len()));
+    line(format!(
+        "scripted hits: {}{}",
+        m.hits.len(),
+        if m.hold_fire { ", fire held" } else { "" }
+    ));
     for t in s.teams() {
         line(format!(
             "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads",
@@ -291,6 +339,17 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         count(|l| matches!(l, krobots_sim::life::Life::Stunned { .. })),
         count(|l| matches!(l, krobots_sim::life::Life::Disabled { .. })),
         s.events().len()
+    ));
+    let fouls = s
+        .shots()
+        .iter()
+        .filter(|x| matches!(x.outcome, krobots_sim::segment::BeamOutcome::Foul { .. }))
+        .count();
+    let valid = s.hits().iter().filter(|h| h.valid).count();
+    line(format!(
+        "beams: {} fired, {} hits ({valid} valid), {fouls} fouls",
+        s.shots().len(),
+        s.hits().len()
     ));
     let faults: u32 = units.iter().map(|u| u.command_faults).sum();
     line(format!("ticks: {}, controller faults: {faults}", s.tick()));

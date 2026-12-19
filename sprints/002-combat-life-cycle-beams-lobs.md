@@ -25,7 +25,10 @@ No firing reveals, hit reports or scoring: those are sprint 003.
 - 5549, life cycle: premise holds. `segment.rs` built every deployed unit's
   `SeenUnit` as `UnitState::Active` and ran every controller, exactly the
   two sprint 001 placeholders the proposal names.
-- 5550, 5551: not checked yet; they come after checkpoint 1.
+- 5550, beams: premise holds. Step 5 was an empty comment, `MoveCommand`
+  carried no firing requests, and `UnitSpec::emitters` already kept the
+  declared order the numbering needs.
+- 5551, lobs: not checked yet; it comes after checkpoint 2.
 
 ## Log
 
@@ -289,3 +292,167 @@ unfixed code, or against the mutant Astra described, and watched it fail.
   §9.1, check 1, word for word, after the "For V0, a field must demonstrate
   this connectivity" paragraph. Nothing else in that file changed.
   `ROUTE_TOLERANCE`'s doc comment now quotes it.
+
+### Checkpoint 2: 5550, beams
+
+The rules this builds:
+
+- ruleset v9 §5.1 and §4;
+- ref-8 §4.5 and §4.9;
+- the overseer's two additions in korg:5558: A2, and cooldowns across a
+  reboot.
+
+- **Firing requests.** `Controller` gains `fire(&View) -> Vec<FireRequest>`.
+  - It is called right after `command`, on the same tick and the same view.
+    The two calls together are the unit's one command.
+  - It has an empty default, so a controller without emitters is
+    unchanged.
+  - A `FireRequest` is an emitter number and an `Aim`. The aim is either a
+    `Heading` (beam) or a `Point` (lob).
+  - Requests are the only new thing a controller sends. Nothing new is
+    shown to it.
+- **Taking requests** (`take_requests`, ref-8 §4.9 [council]). Requests are
+  taken in the controller's order.
+  - These requests are refused with one controller fault each:
+    - a nonexistent emitter;
+    - a second request for an emitter already named;
+    - the wrong kind of aim;
+    - a non-finite aim.
+  - The first request that names an existing emitter is the only one
+    considered for that emitter, even when it is refused.
+  - These refusals carry no fault: the firer is protected (checked after
+    movement), the emitter is not ready, or the energy left cannot pay.
+  - An accepted beam spends its energy and starts its cooldown
+    immediately, so the next request sees what is left.
+  - Per emitter, `Unit::ready_on` holds the first tick it is ready: a shot
+    on `t` sets `t + C`. It is hashed and is never reset, so cooldowns run
+    through a stun and survive a reboot.
+  - Lob requests are refused without a fault until 5551 lands.
+- **One snapshot** (ruleset §10.1 step 5). The snapshot holds the
+  footprints of every unit that is neither disabled nor protected, at its
+  position after movement. Every accepted beam is resolved against it. No
+  shot sees another shot's effect. The hits are added up in step 6,
+  together with that tick's scripted hits.
+- **First contact** (`beam::first_contact`, ref-8 §4.5). The beam meets the
+  first of:
+  - a static obstacle (convex polygon or circle);
+  - a closed launch pad (a 12 m disc);
+  - the field edge;
+  - a footprint.
+
+  Tangents count, and so does a contact exactly at range.
+  - Ties: an obstacle or the edge wins over a footprint. Between two
+    footprints, the nearer centre wins. If the centres tie too, the result
+    is `Tie`: no hit and no foul.
+  - The result does not depend on any array's order.
+- **Teammate.** No roll. A `Foul` records the teammate and whether it was
+  stunned inside its grace (ruleset §5.1 v9: that is when the deduction is
+  zero). Scoring is sprint 003.
+- **Enemy.** The chance is `p = BeamAccuracy::chance(r, d, range, vt)`:
+  - `r` is the target's footprint radius;
+  - `d` is the distance to the contact;
+  - `vt` is the target's speed across the beam after movement.
+
+  The formula's constants live in the rules data (`Catalogue::beam_accuracy`)
+  and are checked by `Rules::check`. The beam hits when `u < p`. Here
+  `u = unit_draw(derive_seed(segment seed, [BEAM_ACCURACY_PURPOSE, tick,
+  firing unit, emitter]))`, which depends on nothing but the event's
+  identity. A miss ends the beam.
+- **Records.** Both are hashed and engine-private; `View` reaches neither.
+  - `Segment::shots()` is every beam fired. Each entry has the tick, firer,
+    emitter, origin, heading and outcome. A hit or miss also records the
+    distance, `p` and `u`.
+  - `Segment::hits()` is the A2 per-hit record. It covers every weapon hit,
+    valid or not and lethal or not. Each entry has the landing and launch
+    ticks, the firing team and unit, the emitter, the launch position, the
+    target, the power, validity, and the target's life state at the start
+    of the combat phase. Scripted hits make no record.
+- **The runner.**
+  - The test team is now `Wanderer` v2. Each tick it asks every beam
+    emitter to fire at the nearest enemy it sees within that beam's range.
+  - `--scripted-hits` holds fire (`Match::hold_fire`), so the demonstration
+    stays about the life cycle.
+  - The result record gains a `beams:` line.
+  - The whole-segment replay test now also compares life events, shots and
+    hits under every shuffle. It requires both teams to fire and land valid
+    hits.
+
+Tests:
+
+- `beam.rs`:
+  - ray against circle, polygon and edge, tangents included;
+  - contact at range and beyond;
+  - obstacle, edge and pad precedence;
+  - nearer centre, then tie, in both listing orders;
+  - the **half-range table** from the catalogue's radii (63, 94.5, 39.4,
+    15.8 and 8.6%), plus the 63% at half range for every beam;
+  - the clamp;
+  - crossing speed;
+  - the draw interval.
+- `segment/combat_tests.rs`, each quoting its rule:
+  - one roll against the enemy met, with `p` and `u` checked exactly over
+    seeds until both a hit and a miss have been seen. A hit takes 2 IP and
+    leaves a nonlethal `HitRecord`.
+  - a miss ends the beam: the enemy behind is never met.
+  - a teammate is a foul without a roll: active, stunned in grace
+    (`in_grace`), and after grace.
+  - a stunned enemy blocks and is rolled against. A hit in grace is
+    recorded invalid with the target `Stunned`. After grace, a hit
+    disables it. The disabled marker is then ignored and the beam reaches
+    the edge.
+  - a protected unit neither fires (refused, no fault, nothing spent) nor
+    blocks.
+  - a closed pad stops a beam until its unit deploys, after which the unit
+    is met 4 m (12 − 8) farther on.
+  - each §4.9 request case: three faults on one tick, a NaN fault, not
+    ready, too little energy, and `t + C`.
+  - **cooldowns across a reboot** (korg:5558): the unit fires on 30 and is
+    stunned in that tick's step 6, so the shot stands. It reboots on 40 and
+    fires next on 60, not 40.
+  - **draws depend only on event identity**: the same shot draws the same
+    `u` alone and in a crowded tick with a faulty request before it.
+  - **exchanges of fire** between two Trooper pairs give the same result in
+    both team orders, with units permuted every tick and the gate array
+    reversed. The result covers units, shots, hits, events and hash, and
+    includes hits, misses, invalid hits, stuns on both sides, reboots and
+    disables.
+  - cooldowns and the logs are in the hash.
+
+Planted faults. Each was run against the finished code, seen to fail, and
+then restored:
+
+| Planted fault | Tests that fail |
+| --- | --- |
+| The draw depends on the request's position and the number of earlier shots | draw identity; exchanges of fire |
+| A teammate is rolled like an enemy | the foul test |
+| A reboot resets cooldowns | the reboot cooldown test |
+| Protected units block beams | the protected-unit test |
+| A unit already hit this tick loses its shot (engine order) | draw identity; exchanges of fire |
+
+### Readings taken at checkpoint 2
+
+These are not ambiguities as far as I can tell. They are stated so a
+reviewer can check them.
+
+- **Fault checks come before protection.** A protected unit's malformed
+  request still records a fault. §4.9 lists protection among the ordinary
+  refusals, which apply to a well-formed request.
+- **Any finite heading is accepted.** It is not wrapped or range-checked;
+  §1 defines a heading's direction, not a range.
+- **The edge and an obstacle at the same distance.** The outcome is
+  reported as `Obstacle`. Either way there is no hit.
+- **A protected teammate is no foul.** It is ignored (§4.5), so the beam
+  goes on.
+- **`in_grace`** is "stunned and the tick is before `S +
+  ceil(0.4 D)`". This is the same test that makes a friendly lob's hit
+  invalid.
+
+### Questions for the council (checkpoint 2)
+
+- **Q3. Does a controller see its own emitters' readiness?** Ruleset v8
+  §6.2 [agreed] lists what an active unit reports: position, heading,
+  velocity, IP, energy and the protection flag. Cooldowns are not in it,
+  and a refused request is not reported. A controller can infer acceptance
+  only from its energy. I built the literal reading: nothing new in
+  `View`. A team that wants to fire efficiently has to track `t + C`
+  itself and guess at refusals.
