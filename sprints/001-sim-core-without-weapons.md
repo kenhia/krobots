@@ -224,3 +224,16 @@ point still counts as inside), never regained, and lost well before tick
 
 No rule needed guessing in 5522. Vision and beam blocking by closed pads
 and the protected flag in observations belong to 5524 and sprint 002.
+
+### Checkpoint 2 ambiguities
+
+None had to be guessed. One literal reading is flagged for the council:
+
+- **O1, ref-5 §5:** `The engine advances to the earliest contact in the
+  tick, stops every unit taking part in that contact where it is with speed
+  zero.` Built literally: in a rear-end contact the slower front unit stops
+  too (`a_rear_end_contact_stops_both_units`), so a friend can halt a unit
+  by driving into its back. The narrowest alternative is to stop only units
+  whose own motion closes the gap.
+
+Checkpoint 2 handoff: korg:5532.
