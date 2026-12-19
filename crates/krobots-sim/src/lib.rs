@@ -13,6 +13,7 @@
 
 pub mod catalogue;
 pub mod config;
+pub mod deployment;
 pub mod field;
 pub mod geom;
 pub mod movement;

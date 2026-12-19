@@ -200,3 +200,27 @@ unit driving up a wall at heading π/2 has an x-component of 6e-17, which is
 "into the wall", so without it no unit could slide along anything but an
 axis it happened to hit exactly. `TIME_EPSILON` (1e-12 tick) groups
 contacts that are simultaneous in exact arithmetic.
+
+### 5522 deployment, launch pads and protection
+
+`deployment.rs`. `Schedule` gives unit `k` pad `k` on tick `2k`;
+`closed_pads(t)` is every pad whose unit appears after tick `t`, so step 1
+of the deployment tick opens the pad and the unit appears together, and
+unused pads are never closed. Closed pads go into movement's
+`Surroundings` as discs of `params.launch_pad_radius`, separate from the
+static obstacles. `spawn` puts a unit on its pad stationary, heading
+inward, with full energy. `Protection` is a flag: `start_of_tick` ends it
+at `D + 60`, `after_movement` ends it when the centre is outside the
+(closed) gate rectangle, and nothing turns it back on.
+
+Tests: the schedule (24 units, last on tick 46, a 25-unit roster refused);
+pads closing and opening; the spawn state at every gate; ref-5 §2.1's claim
+that every inward path clears every still-closed pad by 6 m for an L
+chassis, checked geometrically for all 72 Crossroads pads; the same played
+out with 24 Heavies per gate driving inward at full speed and never stopped
+by a pad; protection lapsing on tick `D + 60`, on leaving the gate (an edge
+point still counts as inside), never regained, and lost well before tick
+60 by a Trooper driving out.
+
+No rule needed guessing in 5522. Vision and beam blocking by closed pads
+and the protected flag in observations belong to 5524 and sprint 002.
