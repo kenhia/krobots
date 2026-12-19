@@ -613,3 +613,22 @@ C8 belong to sprint 003 (work items 5552 and 5553) and are not built.
 | | `a_lob_outlives_its_disabled_firer` | planted: lobs of disabled firers dropped |
 | | `a_real_lob_scattering_off_the_field_still_tags_the_field` | planted: impact clamped at launch |
 | | `a_lob_due_after_the_last_tick_never_lands` (5959 lands on 5999; 5960 stays in the air) | passes on both versions; a guard |
+
+### Checkpoint 3 fix results
+
+Commit `c184479`. `just check` is green: 263 simulator tests, 7 replay
+tests, 4 doc tests; fmt and clippy clean.
+
+Replay set, build `c1844792d161`. Each pairing was run plain and with
+`--shuffle 4242 --reverse-gates --reverse-obstacles`; both runs gave the
+same hash.
+
+| Pairing | Hash | What happened |
+| --- | --- | --- |
+| Balanced vs Scout net, seed 20261219 | `0xa4642a53d522e3c0` | 344 beams, 82 beam hits (61 valid), 19 fouls; 23 lobs, 6 lob hits (5 valid); 46 life events |
+| Mortar battery vs Full mixed, seed 20261219 | `0xc6da002257e1738c` | 263 beams, 68 beam hits (47 valid); 50 lobs, 10 lob hits (8 valid); 37 life events |
+| Mortar battery vs Mortar battery, seed 1 | `0x7aa9dfa0a2208922` | 139 lobs, 1 in flight at the end, 63 lob hits (57 valid); 52 life events |
+| `--scripted-hits`, seed 20261219 | `0xedc1d98c39b067e1` | unchanged |
+
+The hashes differ from checkpoint 3 only because `LobShot::launch_distance`
+is now part of the hash. Every count in every run is the same as before.
