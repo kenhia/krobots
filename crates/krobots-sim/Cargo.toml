@@ -1,0 +1,9 @@
+[package]
+name = "krobots-sim"
+description = "The krobots rules: field, units, tagging, scoring and the tick. No window, no GPU."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

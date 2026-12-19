@@ -1,0 +1,16 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/kenhia/krobots"
+
+[profile.dev]
+# A simulation is unwatchable unoptimised; keep debug info, turn on the optimiser.
+opt-level = 2
+# Incremental builds are off, as in ksim: on Windows the incremental cache was
+# repeatedly left half-written ("Access is denied"), which then failed the link.
+incremental = false
