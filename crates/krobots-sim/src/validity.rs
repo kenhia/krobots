@@ -341,7 +341,7 @@ pub fn check_gate_overlaps(field: &Field) -> Vec<FieldViolation> {
     }
     for (i, a) in field.gates.iter().enumerate() {
         for b in &field.gates[i + 1..] {
-            if overlaps(&Shape::Polygon(a.area.to_polygon()), &b.area) {
+            if a.area.overlaps_interior(&b.area) {
                 v.push(FieldViolation::GatesOverlap {
                     a: a.number,
                     b: b.number,
@@ -505,7 +505,9 @@ mod tests {
         Obstacle {
             number: n,
             shape: Shape::Polygon(
-                Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1)).to_polygon(),
+                Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1))
+                    .to_polygon()
+                    .unwrap(),
             ),
         }
     }

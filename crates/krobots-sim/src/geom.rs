@@ -130,15 +130,34 @@ impl Rect {
         dx.hypot(dy)
     }
 
-    /// The four corners in order, as a convex polygon.
-    pub fn to_polygon(&self) -> ConvexPolygon {
-        ConvexPolygon::new(vec![
+    /// The four corners in order.
+    pub fn corners(&self) -> [Vec2; 4] {
+        [
             self.min,
             Vec2::new(self.max.x, self.min.y),
             self.max,
             Vec2::new(self.min.x, self.max.y),
-        ])
-        .expect("a rectangle with positive area is a convex polygon")
+        ]
+    }
+
+    /// The rectangle as a convex polygon; refused if it has no area or a
+    /// coordinate is not finite.
+    pub fn to_polygon(&self) -> Result<ConvexPolygon, PolygonError> {
+        ConvexPolygon::new(self.corners().to_vec())
+    }
+
+    /// Whether every coordinate is finite and the area is positive.
+    pub fn is_proper(&self) -> bool {
+        [self.min.x, self.min.y, self.max.x, self.max.y]
+            .iter()
+            .all(|c| c.is_finite())
+            && self.width() > 0.0
+            && self.height() > 0.0
+    }
+
+    /// Whether two closed rectangles share a region of positive area.
+    pub fn overlaps_interior(&self, o: &Rect) -> bool {
+        self.min.x < o.max.x && o.min.x < self.max.x && self.min.y < o.max.y && o.min.y < self.max.y
     }
 }
 
@@ -170,8 +189,11 @@ pub enum PolygonError {
     TooFewVertices,
     /// Zero area, or repeated vertices.
     Degenerate,
-    /// Not convex.
+    /// Not convex, or not simple (edges cross or the outline is traced
+    /// more than once).
     NotConvex,
+    /// A coordinate is NaN or infinite.
+    NonFinite,
 }
 
 /// A convex polygon, closed. Vertices are stored anticlockwise in the usual
@@ -182,12 +204,26 @@ pub struct ConvexPolygon {
 }
 
 impl ConvexPolygon {
-    /// Builds a convex polygon, accepting either winding. Collinear vertices
-    /// are refused as degenerate rather than silently dropped.
+    /// Builds a convex polygon, accepting either winding.
+    ///
+    /// After the winding is normalised, every vertex other than an edge's
+    /// own two must lie strictly on the interior side of that edge. That
+    /// refuses concave outlines and also self-intersecting ones that turn
+    /// consistently (a five-point star, a triangle traced twice), which a
+    /// test of consecutive turns alone lets through (K4, sprint 001
+    /// checkpoint 1). A redundant collinear vertex is refused as degenerate
+    /// rather than silently dropped: a field-authoring convention, stricter
+    /// than ruleset §2 requires.
     pub fn new(mut vertices: Vec<Vec2>) -> Result<Self, PolygonError> {
         let n = vertices.len();
         if n < 3 {
             return Err(PolygonError::TooFewVertices);
+        }
+        if vertices
+            .iter()
+            .any(|v| !v.x.is_finite() || !v.y.is_finite())
+        {
+            return Err(PolygonError::NonFinite);
         }
         let area2: f64 = (0..n)
             .map(|i| vertices[i].cross(vertices[(i + 1) % n]))
@@ -201,16 +237,20 @@ impl ConvexPolygon {
         for i in 0..n {
             let a = vertices[i];
             let b = vertices[(i + 1) % n];
-            let c = vertices[(i + 2) % n];
             if a == b {
                 return Err(PolygonError::Degenerate);
             }
-            let turn = (b - a).cross(c - b);
-            if turn == 0.0 {
-                return Err(PolygonError::Degenerate);
-            }
-            if turn < 0.0 {
-                return Err(PolygonError::NotConvex);
+            for (k, &v) in vertices.iter().enumerate() {
+                if k == i || k == (i + 1) % n {
+                    continue;
+                }
+                let side = (b - a).cross(v - a);
+                if side == 0.0 {
+                    return Err(PolygonError::Degenerate);
+                }
+                if side < 0.0 {
+                    return Err(PolygonError::NotConvex);
+                }
             }
         }
         Ok(Self { vertices })
@@ -288,10 +328,19 @@ pub fn segments_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
     {
         return true;
     }
-    (d1 == 0.0 && point_segment_dist(c, a, b) == 0.0)
-        || (d2 == 0.0 && point_segment_dist(d, a, b) == 0.0)
-        || (d3 == 0.0 && point_segment_dist(a, c, d) == 0.0)
-        || (d4 == 0.0 && point_segment_dist(b, c, d) == 0.0)
+    // Collinear cases: once the cross product is zero, test the point
+    // against the segment's inclusive coordinate bounds. Reconstructing it
+    // by projection would round, and the rounding depends on which end the
+    // segment starts from (K6, sprint 001 checkpoint 1).
+    (d1 == 0.0 && within_bounds(c, a, b))
+        || (d2 == 0.0 && within_bounds(d, a, b))
+        || (d3 == 0.0 && within_bounds(a, c, d))
+        || (d4 == 0.0 && within_bounds(b, c, d))
+}
+
+/// Whether `p` lies in the closed bounding box of segment `ab`.
+fn within_bounds(p: Vec2, a: Vec2, b: Vec2) -> bool {
+    p.x >= a.x.min(b.x) && p.x <= a.x.max(b.x) && p.y >= a.y.min(b.y) && p.y <= a.y.max(b.y)
 }
 
 /// Distance between closed segments `ab` and `cd`.
@@ -347,7 +396,7 @@ impl Shape {
     pub fn meets_rect(&self, r: &Rect) -> bool {
         match self {
             Shape::Circle(c) => r.dist_to_point(c.centre) <= c.radius,
-            Shape::Polygon(poly) => polygons_meet(poly, &r.to_polygon()),
+            Shape::Polygon(poly) => !separated(poly.vertices(), &r.corners(), false),
         }
     }
 
@@ -356,7 +405,7 @@ impl Shape {
     pub fn overlaps_rect_interior(&self, r: &Rect) -> bool {
         match self {
             Shape::Circle(c) => r.dist_to_point(c.centre) < c.radius,
-            Shape::Polygon(poly) => polygons_overlap_interior(poly, &r.to_polygon()),
+            Shape::Polygon(poly) => !separated(poly.vertices(), &r.corners(), true),
         }
     }
 }
@@ -364,35 +413,44 @@ impl Shape {
 /// Separating-axis test on closed convex polygons: true when they share at
 /// least one point.
 pub fn polygons_meet(a: &ConvexPolygon, b: &ConvexPolygon) -> bool {
-    !has_separating_axis(a, b, false)
+    !separated(a.vertices(), b.vertices(), false)
 }
 
 /// True when two convex polygons share a region of positive area.
 pub fn polygons_overlap_interior(a: &ConvexPolygon, b: &ConvexPolygon) -> bool {
-    !has_separating_axis(a, b, true)
+    !separated(a.vertices(), b.vertices(), true)
 }
 
-fn has_separating_axis(a: &ConvexPolygon, b: &ConvexPolygon, touching_separates: bool) -> bool {
-    for poly in [a, b] {
-        for (p, q) in poly.edges() {
-            let axis = Vec2::new(-(q - p).y, (q - p).x);
-            let (amin, amax) = project(a, axis);
-            let (bmin, bmax) = project(b, axis);
-            let separated = if touching_separates {
-                amax <= bmin || bmax <= amin
-            } else {
-                amax < bmin || bmax < amin
-            };
-            if separated {
-                return true;
-            }
+/// Separating-axis test on two convex vertex lists, which may be degenerate
+/// (a zero-area rectangle is a segment or a point, still convex). Axes come
+/// from every non-zero edge of both lists, plus x and y; an extra axis can
+/// only find a separation that is real.
+fn separated(a: &[Vec2], b: &[Vec2], touching_separates: bool) -> bool {
+    let edge_axes = |v: &[Vec2]| -> Vec<Vec2> {
+        let n = v.len();
+        (0..n)
+            .map(|i| v[(i + 1) % n] - v[i])
+            .filter(|e| e.x != 0.0 || e.y != 0.0)
+            .map(|e| Vec2::new(-e.y, e.x))
+            .collect()
+    };
+    let mut axes = edge_axes(a);
+    axes.extend(edge_axes(b));
+    axes.push(Vec2::new(1.0, 0.0));
+    axes.push(Vec2::new(0.0, 1.0));
+    axes.into_iter().any(|axis| {
+        let (amin, amax) = project(a, axis);
+        let (bmin, bmax) = project(b, axis);
+        if touching_separates {
+            amax <= bmin || bmax <= amin
+        } else {
+            amax < bmin || bmax < amin
         }
-    }
-    false
+    })
 }
 
-fn project(poly: &ConvexPolygon, axis: Vec2) -> (f64, f64) {
-    poly.vertices()
+fn project(vertices: &[Vec2], axis: Vec2) -> (f64, f64) {
+    vertices
         .iter()
         .map(|v| v.dot(axis))
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| {
@@ -451,10 +509,96 @@ mod tests {
         );
     }
 
+    fn both_windings(points: &[(f64, f64)]) -> [Vec<Vec2>; 2] {
+        let v: Vec<Vec2> = points.iter().map(|&(x, y)| Vec2::new(x, y)).collect();
+        let mut r = v.clone();
+        r.reverse();
+        [v, r]
+    }
+
+    #[test]
+    fn k4_self_intersecting_polygons_are_refused() {
+        // A five-point star: consistent turns, nonzero area, crossing edges.
+        let star = [
+            (100.0, 103.0),
+            (104.0, 103.0),
+            (101.0, 100.0),
+            (102.0, 105.0),
+            (103.0, 100.0),
+        ];
+        // A triangle traced twice.
+        let twice = [
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (0.0, 10.0),
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (0.0, 10.0),
+        ];
+        for pts in [&star[..], &twice[..]] {
+            for v in both_windings(pts) {
+                assert!(ConvexPolygon::new(v.clone()).is_err(), "{v:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn k4_non_finite_vertices_are_refused() {
+        let v = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(f64::NAN, 0.0),
+            Vec2::new(0.0, 10.0),
+        ];
+        assert_eq!(ConvexPolygon::new(v), Err(PolygonError::NonFinite));
+        let v = vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(f64::INFINITY, 0.0),
+            Vec2::new(0.0, 10.0),
+        ];
+        assert_eq!(ConvexPolygon::new(v), Err(PolygonError::NonFinite));
+    }
+
+    #[test]
+    fn k6_collinear_contact_does_not_depend_on_direction_or_argument_order() {
+        let h = (Vec2::new(0.0, 0.0), Vec2::new(49.0, 0.0));
+        let v = (Vec2::new(1.0, 0.0), Vec2::new(1.0, 5.0));
+        for (a, b) in [h, (h.1, h.0)] {
+            for (c, d) in [v, (v.1, v.0)] {
+                assert!(segments_intersect(a, b, c, d), "{a:?}{b:?} {c:?}{d:?}");
+                assert!(segments_intersect(c, d, a, b), "{c:?}{d:?} {a:?}{b:?}");
+                assert_eq!(segment_segment_dist(a, b, c, d), 0.0);
+            }
+        }
+        // Coincident endpoints.
+        let p = Vec2::new(3.0, 4.0);
+        assert!(segments_intersect(
+            p,
+            Vec2::new(9.0, 9.0),
+            p,
+            Vec2::new(-2.0, 7.0)
+        ));
+        // Overlapping collinear segments, every orientation.
+        let s = (Vec2::new(0.0, 0.0), Vec2::new(10.0, 10.0));
+        let t = (Vec2::new(5.0, 5.0), Vec2::new(20.0, 20.0));
+        for (a, b) in [s, (s.1, s.0)] {
+            for (c, d) in [t, (t.1, t.0)] {
+                assert!(segments_intersect(a, b, c, d));
+                assert!(segments_intersect(c, d, a, b));
+            }
+        }
+        // Collinear and disjoint.
+        assert!(!segments_intersect(
+            Vec2::new(0.0, 0.0),
+            Vec2::new(1.0, 0.0),
+            Vec2::new(2.0, 0.0),
+            Vec2::new(3.0, 0.0)
+        ));
+    }
+
     #[test]
     fn distances_are_zero_inside_and_on_the_boundary() {
         let r = Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(10.0, 10.0));
-        let p = r.to_polygon();
+        let p = r.to_polygon().unwrap();
         assert_eq!(p.dist_to_point(Vec2::new(10.0, 5.0)), 0.0);
         assert!(close(p.dist_to_point(Vec2::new(13.0, 14.0)), 5.0));
         assert!(close(r.dist_to_point(Vec2::new(13.0, 14.0)), 5.0));
@@ -484,7 +628,7 @@ mod tests {
     fn touching_meets_but_does_not_overlap() {
         let a = Rect::from_corners(Vec2::new(0.0, 0.0), Vec2::new(10.0, 10.0));
         let b = Rect::from_corners(Vec2::new(10.0, 0.0), Vec2::new(20.0, 10.0));
-        let sa = Shape::Polygon(a.to_polygon());
+        let sa = Shape::Polygon(a.to_polygon().unwrap());
         assert!(sa.meets_rect(&b));
         assert!(!sa.overlaps_rect_interior(&b));
         let c = Shape::Circle(Circle {

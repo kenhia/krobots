@@ -155,7 +155,11 @@ impl Field {
         let rect = |x0, y0, x1, y1| Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1));
         let block = |n, x0, y0, x1, y1| Obstacle {
             number: n,
-            shape: Shape::Polygon(rect(x0, y0, x1, y1).to_polygon()),
+            shape: Shape::Polygon(
+                rect(x0, y0, x1, y1)
+                    .to_polygon()
+                    .expect("Crossroads blocks have area"),
+            ),
         };
         let disc = |n, x, y, r| Obstacle {
             number: n,
