@@ -37,6 +37,16 @@ from it; the aim is that krobots and
   `6 × min(window width ÷ 1400, window height ÷ 900)`.
 - **Mockups.** Before settling the unit artwork, compare two or three unit
   types at several zoom levels and screen resolutions (Ken's suggestion).
+  A first study exists (2026-12-18, by Codex): an XS scout and a Trooper in
+  both team colours, on Crossroads at four window sizes and five zoom
+  levels, with sprites. Ken likes it as a starting point and has not locked
+  it in. It lives in the git-ignored `.scratch/` of the cleo clone
+  (`.scratch/art-brainstorm-handoff.md`, `.scratch/unit-study/`), so it is
+  not in the repository. Its findings worth keeping whatever happens to the
+  art: choose detail by a unit's projected diameter in pixels, not by zoom
+  level; keep the whole silhouette, barrel included, inside the collision
+  circle; team colour says whose it is and shape says what it is; a beam
+  aims independently of the hull, so the emitter needs its own layer.
 - **State is visible at a glance**, like the lights on a laser-tag vest:
   active, stunned (dim, with a reboot indicator), disabled (a faint marker),
   and still under deployment protection. State lights and shot flashes are

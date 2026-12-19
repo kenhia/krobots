@@ -13,8 +13,9 @@ The fuller version of this plan, with what each step has to prove, is
   ref-4. Ken accepted ref-2 as the V0 configuration on 2026-12-18 with notes;
   ref-4 takes those in and Claude and Astra agree on it. The ruleset is draft
   v6 with his rulings.
-- **Next up: file the first build sprint** (sim core without weapons, step 1
-  below).
+- **First build sprint filed:** korg proposal 5526, "001 Sim core without
+  weapons" (step 1 below), work items 5520 to 5525. Start it with
+  `/start-sprint`.
 
 ## Next
 
