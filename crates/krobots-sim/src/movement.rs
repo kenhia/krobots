@@ -216,6 +216,7 @@ pub fn plan(body: &Body, cmd: MoveCommand) -> (f64, f64) {
 }
 
 /// One contact found in a round: when (absolute tick fraction) and who.
+#[derive(Clone, Copy)]
 struct Contact {
     /// Absolute time within the tick.
     at: f64,
@@ -223,8 +224,37 @@ struct Contact {
     i: usize,
     /// What it meets.
     what: Stop,
-    /// Unit vector from `i`'s centre toward the thing it meets, at contact.
+    /// For a body pair, each unit's own approach along `n`: `i`'s velocity
+    /// toward `j`, and `j`'s toward `i`. Unused for fixed geometry.
+    approach: (f64, f64),
+    /// Relative speed, metres per tick: turns a time past the end of the
+    /// tick into a distance (N2).
+    rate: f64,
+}
+
+impl Contact {
+    fn fixed(at: f64, i: usize, what: Stop, rate: f64) -> Self {
+        Self {
+            at,
+            i,
+            what,
+            approach: (0.0, 0.0),
+            rate,
+        }
+    }
+}
+
+/// A contact between two moving discs (see [`pair_contact`]).
+#[derive(Clone, Copy, Debug)]
+struct PairHit {
+    /// Time, tick fractions from now.
+    at: f64,
+    /// Unit vector from `i` toward `j` at contact.
     n: Vec2,
+    /// `i`'s own velocity component toward `j`.
+    approach_i: f64,
+    /// `j`'s own velocity component toward `i`.
+    approach_j: f64,
 }
 
 /// Resolves one movement step for every body together (ref-6 §5).
@@ -269,81 +299,86 @@ pub fn resolve_movement(
     let mut moved_for = vec![1.0f64; n];
     let mut now = 0.0f64;
 
+    // Contacts with stationary geometry, from each body's whole trajectory
+    // in absolute tick time (N2): they do not change while the body moves,
+    // and computing them from a rounded mid-tick position would turn a
+    // fixed position error into a time error that grows as speed falls.
+    let mut fixed: Vec<Vec<Contact>> = vec![Vec::new(); n];
+    for i in (0..n).filter(|&i| moving[i]) {
+        let (p, d, r) = (start[i], disp[i], bodies[i].radius);
+        let rate = d.len();
+        let mut add = |hit: Option<(f64, Vec2)>, what: Stop| {
+            if let Some((at, _)) = hit {
+                fixed[i].push(Contact::fixed(at, i, what, rate));
+            }
+        };
+        add(edge_contact(env, p, d, r), Stop::Edge);
+        for (k, shape) in env.obstacles.iter().enumerate() {
+            add(shape_contact(shape, p, d, r), Stop::Obstacle(k));
+        }
+        for (k, pad) in env.closed_pads.iter().enumerate() {
+            let hit = pair_contact(p, d, pad.centre, Vec2::default(), r + pad.radius);
+            add(hit.map(|h| (h.at, h.n)), Stop::Pad(k));
+        }
+    }
+
     while moving.iter().any(|&m| m) {
-        let pos: Vec<Vec2> = (0..n)
-            .map(|i| {
-                if moving[i] {
-                    start[i] + disp[i] * now
-                } else {
-                    bodies[i].pos
-                }
-            })
-            .collect();
+        let moving_before = moving.iter().filter(|&&m| m).count();
         let d = |i: usize| if moving[i] { disp[i] } else { Vec2::default() };
         let mut contacts: Vec<Contact> = Vec::new();
         for i in (0..n).filter(|&i| moving[i]) {
-            let r = bodies[i].radius;
-            if let Some((t, nv)) = edge_contact(env, pos[i], disp[i], r) {
-                contacts.push(Contact {
-                    at: now + t,
-                    i,
-                    what: Stop::Edge,
-                    n: nv,
-                });
-            }
-            for (k, shape) in env.obstacles.iter().enumerate() {
-                if let Some((t, nv)) = shape_contact(shape, pos[i], disp[i], r) {
-                    contacts.push(Contact {
-                        at: now + t,
-                        i,
-                        what: Stop::Obstacle(k),
-                        n: nv,
-                    });
-                }
-            }
-            for (k, pad) in env.closed_pads.iter().enumerate() {
-                let rr = r + pad.radius;
-                let still = Vec2::default();
-                if let Some((t, nv)) = pair_contact(pos[i], disp[i], pad.centre, still, rr) {
-                    contacts.push(Contact {
-                        at: now + t,
-                        i,
-                        what: Stop::Pad(k),
-                        n: nv,
-                    });
-                }
-            }
+            contacts.extend(fixed[i].iter().copied());
         }
         for i in 0..n {
             for j in i + 1..n {
-                if !(moving[i] || moving[j]) {
-                    continue;
-                }
                 let r = bodies[i].radius + bodies[j].radius;
-                if let Some((t, nv)) = pair_contact(pos[i], d(i), pos[j], d(j), r) {
+                // Both moving: their relative motion is unchanged since the
+                // start of the tick, so use it in absolute time too. One
+                // stopped: from where the mover is now.
+                let (hit, base) = match (moving[i], moving[j]) {
+                    (false, false) => continue,
+                    (true, true) => (pair_contact(start[i], d(i), start[j], d(j), r), 0.0),
+                    _ => {
+                        let at = |k: usize| {
+                            if moving[k] {
+                                start[k] + disp[k] * now
+                            } else {
+                                bodies[k].pos
+                            }
+                        };
+                        (pair_contact(at(i), d(i), at(j), d(j), r), now)
+                    }
+                };
+                if let Some(h) = hit {
                     contacts.push(Contact {
-                        at: now + t,
+                        at: base + h.at,
                         i,
                         what: Stop::Body(j),
-                        n: nv,
+                        approach: (h.approach_i, h.approach_j),
+                        rate: (d(j) - d(i)).len(),
                     });
                 }
             }
         }
-        // A contact due at the very end of the tick still counts (M2).
-        contacts.retain(|c| c.at <= 1.0 + TIME_EPSILON);
+        // A contact due at the very end of the tick still counts (M2): by
+        // time, or by distance for a slow unit whose time rounds past the
+        // end (N2).
+        contacts.retain(|c| c.at <= 1.0 + TIME_EPSILON || (c.at - 1.0) * c.rate <= CONTACT_EPSILON);
         let Some(first) = contacts.iter().map(|c| c.at).reduce(f64::min) else {
             break;
         };
-        // Required stops, from the velocities before any is resolved.
+        // Required stops, from the velocities before any is resolved. A body
+        // contact was accepted because the two approaches sum to more than
+        // TANGENT_EPSILON, so at least one exceeds half of it (N1): the
+        // same numbers decide both.
         let mut stops: Vec<(usize, Stop)> = Vec::new();
         for c in contacts.iter().filter(|c| c.at <= first + TIME_EPSILON) {
             match c.what {
                 Stop::Body(j) => {
-                    if d(c.i).dot(c.n) > TANGENT_EPSILON / 2.0 {
+                    if c.approach.0 > TANGENT_EPSILON / 2.0 {
                         stops.push((c.i, Stop::Body(j)));
                     }
-                    if -d(j).dot(c.n) > TANGENT_EPSILON / 2.0 {
+                    if c.approach.1 > TANGENT_EPSILON / 2.0 {
                         stops.push((j, Stop::Body(c.i)));
                     }
                 }
@@ -361,8 +396,12 @@ pub fn resolve_movement(
             stopped_by[i].push(s);
         }
         now = at;
+        let moving_after = moving.iter().filter(|&&m| m).count();
+        assert!(
+            moving_after < moving_before,
+            "a movement round must stop at least one unit"
+        );
     }
-
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
         if moving[i] {
@@ -437,7 +476,7 @@ fn edge_contact(env: &Surroundings, p: Vec2, d: Vec2, r: f64) -> Option<(f64, Ve
 /// [`TANGENT_EPSILON`]. So touching discs moving apart or along each other,
 /// and discs whose paths only graze (closest approach exactly `r`), are
 /// not contacts (review M1).
-fn pair_contact(pi: Vec2, di: Vec2, pj: Vec2, dj: Vec2, r: f64) -> Option<(f64, Vec2)> {
+fn pair_contact(pi: Vec2, di: Vec2, pj: Vec2, dj: Vec2, r: f64) -> Option<PairHit> {
     let dp = pj - pi;
     let dv = dj - di;
     let gap = dp.len();
@@ -470,15 +509,23 @@ fn pair_contact(pi: Vec2, di: Vec2, pj: Vec2, dj: Vec2, r: f64) -> Option<(f64, 
         return None;
     }
     let nv = q * (1.0 / len);
-    let closing = -dv.dot(nv);
-    (closing > TANGENT_EPSILON).then_some((t, nv))
+    // Each unit's own approach, computed once; their sum decides whether
+    // this is a contact, and the same two numbers decide who stops (N1).
+    let approach_i = di.dot(nv);
+    let approach_j = -dj.dot(nv);
+    (approach_i + approach_j > TANGENT_EPSILON).then_some(PairHit {
+        at: t,
+        n: nv,
+        approach_i,
+        approach_j,
+    })
 }
 
 /// Earliest contact of a moving disc with a static shape.
 fn shape_contact(shape: &Shape, p: Vec2, d: Vec2, r: f64) -> Option<(f64, Vec2)> {
     let still = Vec2::default();
     match shape {
-        Shape::Circle(c) => pair_contact(p, d, c.centre, still, r + c.radius),
+        Shape::Circle(c) => pair_contact(p, d, c.centre, still, r + c.radius).map(|h| (h.at, h.n)),
         Shape::Polygon(poly) => polygon_contact(poly, p, d, r),
     }
 }
@@ -526,7 +573,7 @@ fn polygon_contact(poly: &ConvexPolygon, p: Vec2, d: Vec2, r: f64) -> Option<(f6
     }
     for &v in poly.vertices() {
         if let Some(h) = pair_contact(p, d, v, Vec2::default(), r) {
-            take(h);
+            take((h.at, h.n));
         }
     }
     best
@@ -1512,5 +1559,116 @@ mod cp2_tests {
         }
         assert!(b[0].pos.x <= 512.0 + 1e-8, "{}", b[0].pos.x);
         assert!((b[0].pos.y - 290.0).abs() < 1e-6);
+    }
+}
+
+/// Checkpoint 3 review findings N1 and N2.
+#[cfg(test)]
+mod cp3_tests {
+    use super::*;
+    use crate::unit::Rules;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    fn free(x: f64, y: f64, heading: f64, speed: f64, radius: f64) -> Body {
+        Body {
+            pos: Vec2::new(x, y),
+            heading,
+            speed,
+            energy: 1e9,
+            radius,
+            mobility: Mobility {
+                top_speed: 4.0,
+                acceleration: 4.0,
+                reverse_speed: 2.0,
+                turn_rate: PI,
+                energy_per_metre: 0.01,
+            },
+            velocity: Vec2::default(),
+        }
+    }
+
+    fn field() -> Surroundings<'static> {
+        Surroundings {
+            width: 1400.0,
+            height: 900.0,
+            ..Default::default()
+        }
+    }
+
+    fn go(speed: f64) -> Option<MoveCommand> {
+        Some(MoveCommand {
+            target_speed: speed,
+            turn: 0.0,
+        })
+    }
+
+    /// Runs the solver on another thread and fails if it does not return.
+    fn resolve_within(
+        bodies: Vec<Body>,
+        cmds: Vec<Option<MoveCommand>>,
+    ) -> (Vec<MoveOutcome>, Vec<Body>) {
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut b = bodies;
+            let out = resolve_movement(&field(), &mut b, &cmds);
+            let _ = tx.send((out, b));
+        });
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("the solver did not terminate")
+    }
+    /// N1: Astra's touching pair whose closing speed rounded just above
+    /// TANGENT_EPSILON while each unit's own approach rounded just below
+    /// half of it, so the contact was kept and nobody stopped, for ever.
+    /// Now one pair of numbers decides both: the solver ends, both body
+    /// orders agree, and the units do not overlap.
+    #[test]
+    fn n1_a_barely_closing_contact_cannot_loop_the_solver() {
+        let speed = 1.64849549757066;
+        let a = free(500.0, 500.0, 0.643501108792981, speed, 3.0);
+        let b = free(509.0, 512.0, 0.6435011087935876, speed, 12.0);
+        let run = |order: [usize; 2]| {
+            let all = [a.clone(), b.clone()];
+            let bodies: Vec<Body> = order.iter().map(|&i| all[i].clone()).collect();
+            let (out, end) = resolve_within(bodies, vec![go(speed), go(speed)]);
+            // Back to the original order, body stops renamed.
+            let mut res = vec![None, None];
+            for (k, &i) in order.iter().enumerate() {
+                let mut o = out[k].clone();
+                for s in o.stopped_by.iter_mut() {
+                    if let Stop::Body(j) = *s {
+                        *s = Stop::Body(order[j]);
+                    }
+                }
+                res[i] = Some((o, end[k].clone()));
+            }
+            res.into_iter().map(Option::unwrap).collect::<Vec<_>>()
+        };
+        let first = run([0, 1]);
+        assert_eq!(run([1, 0]), first);
+        let gap = first[0].1.pos.dist(first[1].1.pos);
+        assert!(gap >= 15.0 - CONTACT_EPSILON, "{gap}");
+    }
+    /// N2: the M2 example at 1/64 m/tick. Alone, the Trooper reaches the
+    /// edge exactly at the end of the tick and stops; an unrelated
+    /// collision a third of the way through must not change that.
+    #[test]
+    fn n2_a_slow_end_of_tick_stop_survives_an_unrelated_collision() {
+        let t = Rules::ref6().build_trooper();
+        assert_eq!(t.radius, 8.0);
+        let slow = 0.015625;
+        let a = free(1391.984375, 300.0, 0.0, slow, t.radius);
+        let mut alone = vec![a.clone()];
+        let out_alone = resolve_movement(&field(), &mut alone, &[go(slow)]);
+        assert_eq!(out_alone[0].stopped_by, vec![Stop::Edge]);
+        assert_eq!(alone[0].speed, 0.0);
+        let mut three = vec![
+            a,
+            free(500.0, 500.0, 0.0, 1.5, t.radius),
+            free(517.0, 500.0, PI, 1.5, t.radius),
+        ];
+        let out = resolve_movement(&field(), &mut three, &[go(slow), go(1.5), go(1.5)]);
+        assert_eq!(out[0], out_alone[0]);
+        assert_eq!(three[0], alone[0]);
     }
 }
