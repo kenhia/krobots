@@ -8,13 +8,13 @@ The fuller version of this plan, with what each step has to prove, is
 
 ## Now
 
-- **Reference configuration.** The council's next document (ruleset §10.4),
-  [reference-config/reference-config.md](reference-config/reference-config.md):
-  one complete set of prices, component stats, one field, example rosters and
-  the reference opponents the first tournament must include. Claude and Astra
-  agreed on ref-2 after three review rounds (2026-12-18). It waits for Ken's
-  notes and his ruling on the three points listed at its top. The first build
-  sprint waits for that.
+- **Reference configuration: done.**
+  [reference-config/reference-config.md](reference-config/reference-config.md),
+  ref-4. Ken accepted ref-2 as the V0 configuration on 2026-12-18 with notes;
+  ref-4 takes those in and Claude and Astra agree on it. The ruleset is draft
+  v6 with his rulings.
+- **Next up: file the first build sprint** (sim core without weapons, step 1
+  below).
 
 ## Next
 
@@ -25,7 +25,7 @@ V0, the pre-league build. Roughly one sprint each, in this order:
 2. Combat and scoring: beams, lobs, stun, grace, reboot, disable, credit,
    fouls, last team standing. Every worked example in the ruleset is a test.
 3. Coach and the controller interface; the spec scout's fixed controller.
-4. Viewer: watch a segment, with per-team fog of war and a whole-field inset
+4. Viewer: watch a segment through a pan-and-zoom viewport, with per-team fog of war and a whole-field inset
    map. Units have character (see `docs/look.md`).
 5. Box score, first pass. Expect this one to repeat.
 6. League round runner: all gate assignments, placement points, 2 to 5 teams.

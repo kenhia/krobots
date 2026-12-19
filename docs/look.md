@@ -29,8 +29,23 @@ from it; the aim is that krobots and
   Ideas to try: the outline follows the chassis size and the parts fitted (a
   barrel for a beam emitter, a stubby tube for a lob, a dish or mast for a big
   sensor, a small quick shape with no weapon for the scout).
+- **Viewport.** The viewer can show the whole field and can close in far
+  enough for even an XS scout to be identifiable (Ken, 2026-12-18). It pans
+  and zooms, and the inset map shows where the viewport is. At one pixel a
+  metre a scout is 6 pixels across and can only be a coloured moving mark;
+  with the whole field fitted to the window its diameter in pixels is about
+  `6 × min(window width ÷ 1400, window height ÷ 900)`.
+- **Mockups.** Before settling the unit artwork, compare two or three unit
+  types at several zoom levels and screen resolutions (Ken's suggestion).
 - **State is visible at a glance**, like the lights on a laser-tag vest:
-  active, stunned (dim, with a reboot indicator), disabled (a faint marker).
+  active, stunned (dim, with a reboot indicator), disabled (a faint marker),
+  and still under deployment protection. State lights and shot flashes are
+  drawn at screen size, so they stay readable when pulled back.
+- **Nothing drawn for the spectator may suggest a larger footprint** than the
+  unit has.
+- **A closed launch pad** is drawn as a force field: something is behind it
+  and nobody can see what.
+- **Playback:** pause, single step, half speed, double speed, faster.
 - **Fog of war views.** The viewer can show ground truth or one team's
   picture: what it has discovered, and stale contacts fading with age.
 - **Inset map.** When the whole field does not fit, an inset shows all of it

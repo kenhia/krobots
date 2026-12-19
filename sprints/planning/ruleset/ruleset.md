@@ -1,8 +1,10 @@
-# krobots ruleset — draft v5
+# krobots ruleset — draft v6
 
-Status: draft v5, 2026-12-18. Ken's notes on v3
-([notes/ken-on-v3.md](notes/ken-on-v3.md)) incorporated, then corrected after
-Astra's round 4 and round 5 reviews. Claude and Astra agree on the mechanics.
+Status: draft v6, 2026-12-18. This is v5 (Ken's notes on v3, then Astra's
+round 4 and round 5 corrections) plus the rulings Ken gave when he accepted
+the reference configuration
+([../reference-config/notes/ken-on-ref-2.md](../reference-config/notes/ken-on-ref-2.md)).
+Each v6 change is marked "v6". Claude and Astra agree on the mechanics.
 Items marked `[council]` have not been ruled on by Ken. Earlier drafts are
 frozen under `drafts/`; every review is under `reviews/`.
 
@@ -87,6 +89,11 @@ playable build (the POC). "v1+" means later.
   convex polygons. [council]
 - **Unknown at the start**: teams know the field boundary and their own gate.
   Obstacles and other teams' gates must be scouted. [council]
+  - v6: a gate area is a marking on the ground. Sensing any part of it
+    reveals its outline and whose it is, and nothing else. [Ken]
+  - v6: an obstacle is discovered a piece at a time, so sensing one end of a
+    long wall does not reveal all of it. The reference configuration says
+    how obstacles are divided. [Ken]
 - **Validity**: every gate must have a navigable route to every other gate
   for the largest legal chassis. [council]
 - **Gates**: each team has one gate where its units emerge. [Ken] A gate may be
@@ -95,8 +102,11 @@ playable build (the POC). "v1+" means later.
   council]:
   - Automatic, beginning on tick zero, one unit at a time a few ticks apart,
     in an order the team sets before the match.
-  - Units waiting to deploy are off the field. They cannot act, observe,
-    block or be tagged.
+  - v6: a unit waiting to deploy sits on its launch pad behind an opaque
+    force field. The pad is on the field: it is an obstacle, and any unit
+    that senses it can tell it is a launch pad, but not what is behind it.
+    The waiting unit cannot act, observe or be tagged. When the unit deploys
+    the field drops and the pad is ordinary ground. [Ken]
   - A deployed unit is **protected** until it leaves the gate area or a short
     deployment grace runs out, whichever is first. A protected unit cannot be
     tagged and cannot sense or fire. It occupies space for movement but does
@@ -205,8 +215,9 @@ chassis. [council]
 **What the opponent sees.** An ordinary observation of a unit (§6) includes
 whether it is active, stunned or disabled, at no extra energy, action or time,
 like the lights on a laser-tag vest. Checking is cheaper than firing. A stale
-contact shows the state when last seen. Remaining IP, reboots and the reboot
-timer are not visible. [Ken]
+contact shows the state when last seen. Remaining IP, reboots and the reboot timer are not visible. [Ken]
+v6: an observation also shows whether an active unit is still under
+deployment protection. [Ken]
 
 **Stun grace.** [council, a trial] To keep the extra shot at a downed unit from
 being a reflex:
@@ -291,8 +302,10 @@ impact, from misses, and from shots aimed at someone else.
 - A sensor has a range and an arc. An ordinary observation needs range, arc
   and clear line of sight. [council]
 - Sensing is passive and free in v0. [council]
-- Each team has a **team picture**: obstacles discovered (permanent) and enemy
-  contacts. Contacts go stale; they are not removed. [council]
+- Each team has a **team picture** containing permanently discovered obstacle
+  blocks and gates, observed launch pads, and enemy contacts. Contacts and
+  pad observations can go stale; they are not removed. [council; v6 for
+  blocks, gates and pads]
 
 ### 6.2 What controllers and coaches may know
 
@@ -300,8 +313,9 @@ impact, from misses, and from shots aimed at someone else.
 
 - An observation of a unit gives: a contact identity local to the observing
   team, position, velocity (direction and speed) [Ken], chassis size, team,
-  state, and the tick observed. Observing
-  an obstacle reveals its geometry.
+  state, and the tick observed. v6: Observing a static obstacle reveals the geometry of the discovered
+  piece (§2). Observing a closed launch pad reveals the temporary pad as
+  specified in the reference configuration.
 - A team always knows its own roster, deployment state and each unit's last
   reported status. Stunned units report only their condition and scheduled
   return. A disabled unit's final change of state is known to its team.
@@ -339,13 +353,20 @@ been played. [Ken]
 - The coach runs every K ticks (first guess 20). It issues **orders**: per
   unit, a mode (scout, hold, attack, escort, retreat), a waypoint and
   optionally a target. A unit with no new order keeps its last one.
+  v6: [Ken's suggestion, council recommendation] Some modes have predefined
+  meanings. Teams may define additional modes within a fixed order-data
+  limit. Units supplied with league controller code accept only the orders
+  that code supports.
 - **Compute**: the rules set one controller compute allowance per team per
   tick, shared among its active units, and a separate coach allowance. The
   spec scout's controller uses a stated share. A 24-unit team does not get six
   times the thinking of a 4-unit team. Compute accounting, and what happens
   when an allowance is exceeded, are deterministic and do not depend on how
-  fast the host machine is. The numbers are owed by the controller design
-  (§10.3). [council]
+  fast the host machine is. The numbers are owed by the controller design (§10.3). [council]
+- v6: **pre-league exception.** The pre-league build (§14.2) has no compute
+  metering, the spec scout included. Controllers and coaches are still
+  deterministic and isolated, and results from that build are labelled
+  unmetered. [Ken]
 
 ## 9. Scoring and conduct
 
@@ -638,6 +659,17 @@ configurations and then optimizing fresh entries under the new one.
   the league delivers results into it. That could be just the coach's log and
   the box score, or full replays (game film). How much practice and data a
   team gets is decided when teams are first handed to builders.
+- v6: **Starting formations**: give a team a set amount of space at its gate
+  and let it arrange its own pads. Watch in V0 how long teams take to form
+  up and whether formations help.
+- v6: **Dug-in mortars**: a mortar that cannot fire on the move. It takes
+  time to set up, during which it is vulnerable; once dug in it is a harder
+  target, and on the move a softer one. Scouts are its forward observers.
+  To be tested, and dropped if it adds nothing.
+- v6: **Beam carry-through.** [Ken's question] A missed beam might have
+  another chance against something behind or beside its first target.
+  [council] Retain the existing first-contact rule for V0 and consider this
+  experiment after observing play.
 
 ## 12. Questions
 
@@ -669,9 +701,10 @@ configurations and then optimizing fresh entries under the new one.
 
 ### Open
 
-None. Whether a full roster can be deployed before an opponent could reach
-the gate (230 ticks at the current interval) depends on field size and unit
-speeds, and is to be checked in the reference configuration.
+None. v6: The reference configuration checks that no hostile weapon can
+affect a unit in an opposing gate area before deployment is complete. The
+ten-tick interval failed this check on Crossroads. The accepted interval is
+two ticks, and every field must pass the earliest-impact check.
 
 ## 13. Numbers to tune
 
@@ -690,7 +723,7 @@ them.
 | Standard beam unit discount | 5% |
 | Hit / stun share of a life's value | 40% / 10% |
 | Arena broadcast | 4-by-4 grid; every 600 ticks, then every 100 in the final quarter |
-| Deployment interval | 10 ticks per unit |
+| Deployment interval | 2 ticks per unit (v6) |
 | Beam foul | 1.5 × the equivalent friendly-lob deduction |
 | Last-team-standing bonus | `min(B, 2 × H)` |
 | Safe deploys (v1+) | 2 per segment |

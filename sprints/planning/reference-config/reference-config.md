@@ -1,30 +1,28 @@
-# krobots reference configuration — ref-2
+# krobots reference configuration — ref-4
 
-Status: **agreed by Claude and Astra, 2026-12-18; waiting for Ken.** Astra
-reviewed it three times ([reviews/](reviews/)) and answered AGREED on this
-text. Ken has not given notes or ruled on anything, so every number and
-definition here is **[council]**: none is **[Ken]** or **[agreed]**. Earlier
-drafts are in [drafts/](drafts/).
+Status: **ref-2 was accepted by Ken as the V0 configuration on 2026-12-18**
+("Accept all as recommended"), together with the three points that went past
+ruleset v5. He gave notes with it
+([notes/ken-on-ref-2.md](notes/ken-on-ref-2.md), verbatim). Ref-3 took them in, Astra corrected it
+([reviews/round-4-astra.md](reviews/round-4-astra.md)), and Astra answered
+AGREED on this text, ref-4
+([reviews/round-5-astra.md](reviews/round-5-astra.md)).
 
-**Three things here go past ruleset v5 and need Ken's ruling:**
+How to read the markers here:
 
-1. No compute metering in the pre-league build (§6), an exception to ruleset
-   §8.
-2. An observation shows whether an active unit is still under deployment
-   protection (§2.1). Ruleset §4 lists what an observation shows and does not
-   include it.
-3. An enemy gate is discovered by sensing any part of its ground marking,
-   which reveals the rectangle and whose it is (§4.4). Ruleset §2 says gates
-   must be scouted without saying how.
+- Unmarked text is **[agreed]**: written by Claude, agreed by Astra over three
+  reviews ([reviews/](reviews/)), accepted by Ken.
+- **[Ken]** is a decision from his notes.
+- **[council]** is how Claude and Astra worked out one of his notes, or a
+  recommendation of theirs he has not ruled on.
 
-Claude and Astra both recommend accepting all three. The six design
-questions in §11 are also his to overrule.
+Earlier drafts are in [drafts/](drafts/).
 
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-5.
-Configuration version: ref-2.
+how the game works; this says how big everything is. Rules version: draft-6.
+Configuration version: ref-4.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -74,11 +72,40 @@ from a wrong idea.
   gate's pad order, in the deployment order the team set.
 - A unit appears on its pad stationary, heading along the gate's inward
   direction, with full energy and every emitter ready.
-- **Reserved pads.** Until its unit appears, each pad a roster is scheduled
-  to use keeps a reserved disc of radius 12 m. No unit of any team may move
-  into a reserved disc; a unit that would is stopped at its edge, as at an
-  obstacle. The disc is released when the unit appears. Pads a roster does
-  not use are never reserved. Reserved discs appear in no observation.
+- **Launch pads.** [Ken] Until its unit appears, each pad a roster is
+  scheduled to use is a launch pad: a disc of radius 12 m closed by an opaque
+  force field, with the unit waiting behind it. [council for the detail]
+  - A closed launch pad blocks movement, vision and beams for every team,
+    the owner included. It behaves as an obstacle for those purposes. It is
+    excluded from the static obstacle list, obstacle discovery grid and
+    obstacle-placement validity checks.
+  - A unit that senses any point of a closed pad learns its centre, radius
+    and that it is a closed launch pad. This is a temporary observation. The
+    team picture retains the last observation and its tick. Seeing the pad
+    open or its location subsequently clear establishes that the obstacle is
+    gone.
+  - A pad observation supplies no information about the waiting unit or its
+    scheduled deployment tick. Its own team already knows both.
+  - A waiting unit cannot act, observe, block independently of its pad or be
+    tagged. A lob landing on a closed pad has no effect on the pad or waiting
+    unit. Its blast still affects eligible units nearby under the ordinary
+    rules.
+  - The force field drops and its unit deploys together in step 1 of the
+    deployment tick, before observations. The unit is then subject to
+    ordinary deployment protection. There is no interval in which the field
+    is down and the unit is visible but not yet deployed; Ken judged that
+    not worth the code.
+  - Pads a roster does not use are bare ground from the start.
+  - The gap between two closed pads is 6 m, too narrow for anything but a
+    scout. That does not trap anyone: units deploy front first, and from
+    every pad the straight path along the inward heading clears every pad
+    still closed by at least 6 m, even for an L chassis.
+  - On Crossroads an enemy is at least 349 m from any closed pad at the last
+    observation step before deployment finishes, beyond the longest sensor's
+    260 m range. The current field validity check prevents enemy observation
+    of closed pads on any valid V0 field. Friendly units can observe them
+    after leaving protection. Enemy observation remains relevant to possible
+    future deployment rules, including the bench.
 - **Protection.** A unit deployed on tick `D` is protected until the start of
   tick `D + 60`, or until the movement step of the tick in which its centre
   leaves the gate rectangle, whichever is first. Protection is never
@@ -91,8 +118,7 @@ from a wrong idea.
   may fire on that tick.
 - An ordinary observation reports active, stunned or disabled, and also
   reports whether an active unit is protected. Protected units block movement
-  only, as in ruleset §2. The protected flag in an observation is new here;
-  ruleset §4 does not mention it.
+  only, as in ruleset §2. The protected flag in an observation was accepted by Ken, 2026-12-18.
 
 ## 3. Chassis
 
@@ -148,18 +174,39 @@ Units start a segment full. Energy never exceeds capacity.
   sensor, the unit's centre is within that sensor's range, inside that
   sensor's arc, and in clear line of sight from the sensing unit's centre.
   A long sensor does not lend its range to a shorter sensor's arc.
-- An **obstacle** is discovered when any point of it passes the same three
-  tests for some sensor. Discovery reveals its whole geometry (ruleset §6.2)
-  and is permanent.
+- **Obstacles are discovered a piece at a time.** [Ken] Sensing one end of a
+  long wall must not reveal the whole wall. [council for the detail]
+  - Static obstacles are discovered a block at a time. A block is the
+    positive-area intersection of one obstacle with one square of the 40 m
+    discovery grid, anchored at the field origin. A block is discovered when
+    a point on the original obstacle's exterior boundary belonging to that
+    block passes a sensor's range and arc tests and is visible from the
+    sensor. The open sight segment to that point must cross no
+    vision-blocking footprint or obstacle, including any earlier part of the
+    obstacle being discovered.
+  - Discovery reveals the clipped geometry of that block permanently.
+    Artificial edges introduced by the grid are not physical surfaces and
+    cannot themselves trigger discovery. The grid has no effect on movement,
+    beams or ordinary line of sight.
+  - A visible exterior boundary point belonging to several positive-area
+    blocks reveals all of them.
+  - Discovered blocks belonging to the same obstacle share a stable,
+    team-local obstacle identity. No observation supplies the parent
+    obstacle's undiscovered extent, full geometry, global identifier or
+    total block count.
+  - Every static shape is cut this way, circles and triangles included. A
+    team may infer the rest of a circle from an arc; it is not told.
+  - 40 m is one proximity range and a quarter of S1 range. If it proves too
+    generous, try 32 m.
 - A **gate area** is a non-blocking ground marking. An enemy gate is
   discovered when any point of its rectangle satisfies a sensor's range, arc
   and visibility tests. Discovery permanently reveals its rectangle and
   owning team. It reveals no roster, deployment schedule, occupied pads or
-  reservations beyond what the team's other observations establish. This is
-  new here; ruleset §2 says gates must be scouted without saying how.
-- **Visibility** tests ignore the observer's own footprint and the object
-  being observed. Other vision-blocking footprints and obstacles occlude the
-  sight line.
+  reservations beyond what the team's other observations establish. Accepted by Ken, 2026-12-18.
+- **Visibility** tests ignore the observer's own footprint and, when
+  observing a unit, the observed unit's footprint. Other vision-blocking
+  footprints and obstacles occlude the sight line. Static obstacle discovery
+  uses the exterior-boundary rule above.
 
 ### 4.5 Beam emitters
 
@@ -185,7 +232,7 @@ accuracy roll or the friendly foul. Team and array order never decide it.
 
 **Hit probability** against an enemy unit of radius `r`:
 
-```
+```text
 vt = | target_velocity × beam_direction |      (2D cross product with the
                                                 unit vector along the beam;
                                                 the target's own speed across
@@ -219,7 +266,7 @@ p is then held between 0.05 and 0.95
 - **Scatter.** With two independent uniform draws `u` and `v` in `[0, 1)`,
   both derived from the shot's event identity (ruleset §10.3):
 
-  ```
+  ```text
   ρ = 0.03 × launch_distance × sqrt(u)
   φ = 2π × v
   impact = aim + ρ × (cos φ, sin φ)
@@ -233,10 +280,20 @@ p is then held between 0.05 and 0.95
 
 ### 4.7 Recovery
 
+Two different parts, not two grades of one part. A unit may fit both.
+
 | Recovery | Price | Mass | Slots | Effect | Limit |
 | --- | ---: | ---: | ---: | --- | --- |
-| R1 spare boot | 15 | 5 | 1 | +1 reboot | 2 per unit |
-| R2 fast boot | 15 | 5 | 1 | reboot time × 0.6 (90 ticks; grace 36) | 1 per unit |
+| R1 spare boot | 15 | 5 | 1 | one more reboot | 2 per unit |
+| R2 fast boot | 15 | 5 | 1 | every reboot the unit has takes 90 ticks, not 150 | 1 per unit |
+
+- Every unit has one reboot from the standard package. Two R1 make three,
+  which is the most a unit can have. [Ken: three is reasonable]
+- R2 adds no reboot. It shortens the ones the unit has, and stun grace
+  shortens with it (36 ticks, not 60), so a fast-boot unit is back sooner and
+  can also be finished sooner.
+- Whether the two are worth the same 15 cr is a tuning question (§11, C8).
+  §9.6 records how each performs.
 
 ### 4.8 Stacking
 
@@ -286,7 +343,7 @@ turn. The movement step applies them in this order, for every unit:
    the braking limit: an empty unit stops at once.
 4. Sweep the unit along its new heading by its speed. Charge
    `0.004 × M × distance actually travelled`. A unit that hits the field
-   edge, an obstacle, a reserved pad or a blocking unit stops there and its
+   edge, an obstacle, a closed launch pad or a blocking unit stops there and its
    speed becomes zero.
 5. The velocity after this step is the one beam accuracy uses (§4.5).
 
@@ -303,7 +360,7 @@ tangentially without penetrating. Stationary contacts are not new collision
 events. Every simultaneous earliest contact is resolved together, then
 contacts are recomputed for the remaining movement time. A unit stopped by a
 collision remains stationary for the rest of that tick. The same holds for a
-unit touching an obstacle, a reserved pad or the field edge.
+unit touching an obstacle, a closed launch pad or the field edge.
 
 Entering stun or becoming disabled sets speed to zero. A reboot keeps the
 unit's heading and starts at zero speed.
@@ -317,10 +374,32 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
 - **Coach.** Runs on tick 0 and every 20 ticks after. It may give an order to
   any unit on its roster, deployed or not; an order to a unit still waiting
   takes effect when it deploys. An order stands until replaced.
-- **Order for a custom or Trooper unit:** a mode (scout, hold, attack,
-  escort, retreat), a waypoint, and optionally a target contact or point.
-  What a mode means is up to the team's own controller.
-- **Default order.** A unit that has never been given one holds: mode `hold`,
+- **Order for a custom or Trooper unit:** a mode, a waypoint, optionally a
+  target (an enemy contact, a friendly unit or a point), and four words of order data.
+- **Modes.** [Ken's suggestion: some modes predefined, teams may add their
+  own, with a limit on order data; council recommendation for the detail] A
+  mode is a number from 0 to 15. Modes 0 to 4 are named; 5 to 15 have
+  team-defined meanings.
+
+  | Mode | Name | Intended behaviour |
+  | ---: | --- | --- |
+  | 0 | hold | Reach and remain near the waypoint. Engage suitable enemies from there. |
+  | 1 | scout | Travel toward the waypoint, gathering observations and avoiding engagements. |
+  | 2 | attack | Engage the designated enemy or position. Without a target, advance toward the waypoint and seek engagements. |
+  | 3 | escort | Accompany and protect the designated friendly unit. Without a valid friendly target, hold at the waypoint. |
+  | 4 | retreat | Prioritize reaching the waypoint and disengaging. Fire when doing so does not compromise withdrawal. |
+
+  Named modes describe the coach's declared intent. Team-written controllers
+  determine how to carry it out; the simulator enforces the structure of an
+  order, not whether a unit obeyed its meaning. The viewer and box score
+  report orders separately from observed behaviour. The XS scout accepts
+  only its own two orders (§8.1) and no additional order data.
+- **Order data** consists of four 32-bit words, 16 bytes in total. Unused
+  words are zero. A team's coach and controllers agree on their
+  interpretation. The mode, waypoint and optional target are separate
+  fixed-format fields. No other team-defined payload or shared writable
+  state passes between coach and controllers.
+- **Default order.** A unit that has never been given one holds: mode 0,
   waypoint its own pad.
 - **Unit controller.** Each tick it gives one movement command (target speed
   and turn) and an ordered list of firing requests, at most one per emitter.
@@ -330,8 +409,7 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   scout included. Controllers and coaches are deterministic and isolated
   from other teams and from simulator internals. Within a team they
   communicate only through the permitted team picture and coach orders. Results from this build are labelled
-  unmetered. This exception needs Ken's ruling; it was one of the open calls
-  in the first-steps document.
+  unmetered. [Ken, 2026-12-18]
 
 ## 7. Prices and rounding
 
@@ -446,7 +524,7 @@ has a wall in front of it.
 
 1. Every gate has a route to every other gate wide enough for an L chassis
    (24 m).
-2. No obstacle overlaps a gate area, and gate areas do not overlap.
+2. No static obstacle overlaps a gate area, and gate areas do not overlap.
 3. **No hostile shot can land in a gate area before deployment is over.**
    For every ordered pair of gates, the earliest possible hostile impact
    against a unit whose centre is anywhere in the destination gate rectangle
@@ -615,22 +693,81 @@ the game is still bad, the idea is wrong.
 | C5 | 1400 × 900 m field, units 3 to 12 m in radius | keep | keep, and zoom the viewer |
 | C6 | 20 ticks a second, 6000-tick segments | keep | keep, with pause, step, half, double and faster playback |
 
-Ken has not ruled on any of these.
+Ken accepted C1 to C6 as recommended, 2026-12-18. His notes raised two more,
+on which Claude and Astra agree and he has not ruled:
+
+| | Question | Claude | Astra |
+| --- | --- | --- | --- |
+| C7 | A beam that misses its first target ends there (ruleset §5.1). Should a miss carry on and have a chance at whatever is behind? | keep "a miss ends the beam" for V0 | keep for V0. If replays show cheap units screening valuable ones, trial one further intersection on the same ray with its own roll; if the advantage is the number of emitters, try the emitter limits in §9.6 first. Leave lateral misses for much later |
+| C8 | R1 and R2 cost the same. Should fast boot cost more? | no change yet; they do different things, and R2's shorter grace is a real cost. Decide from the §9.6 figures | keep both at 15 cr; fast boot is not an unconditional upgrade (a mortar round landing 41 ticks after a stun is harmless against ordinary grace and decisive against fast boot) |
 
 ## 12. Notes for the viewer
 
-From C5 and C6; these belong to [docs/look.md](../../../docs/look.md) once
-accepted.
+These belong to [docs/look.md](../../../docs/look.md), which now carries them.
 
-- A whole-field overview plus a zoomed view at about 2 to 3 pixels a metre,
-  with the inset map. At one pixel a metre a scout is 6 pixels across, enough
-  for a coloured moving mark and not for a silhouette.
+- **Viewport.** [Ken] The viewer can show the whole field and can close in
+  far enough for even an XS scout to be identifiable. [council] Provide pan
+  and zoom, with the inset map indicating the current viewport.
+- **Mockups.** [council, following Ken's suggestion] Before settling the
+  unit artwork, compare two or three unit types at several zoom levels and
+  screen resolutions.
+- At one pixel a metre a scout is 6 pixels across, enough for a coloured
+  moving mark and not for a silhouette. With the whole field fitted to the
+  window its diameter in pixels is about
+  `6 × min(window width ÷ 1400, window height ÷ 900)`.
 - State lights and shot flashes are drawn at screen size, not field size.
 - Nothing drawn for the spectator may suggest a larger footprint than the
   unit has.
 - Playback: pause, single step, half speed, double speed, faster.
 
-## 13. Changes
+## 13. Held for later
+
+These are candidates for later experiments raised in Ken's notes. None
+changes V0. During V0, observe how long formations take to establish and
+whether they provide an advantage.
+
+- **Starting formations.** [Ken] Give a team a set amount of space and let it
+  arrange its own pads. V0 testing should note how long teams take to form
+  up after deployment and whether formations help at all.
+- **Dug-in mortars.** [Ken] A mortar that cannot fire on the move: it sets
+  up, taking time during which it is vulnerable, then gives support from a
+  position where it is a harder target; on the move it is a softer one.
+  Scouts act as its forward observers. To be tested, and dropped if it adds
+  nothing.
+- **A force field that takes time to drop,** [Ken] during which opponents
+  could see the unit about to emerge. A few ticks; probably not worth it.
+- **Beam carry-through.** A missed beam continuing to what is behind or
+  beside its first target (§11, C7).
+
+## 14. Changes
+
+### From ref-3 (Astra round 4)
+
+| Astra point | Change |
+| --- | --- |
+| H1, H2 | A closed launch pad acts as an obstacle but is not a static obstacle: no discovery grid, no validity check, a temporary observation. Lob and timing cases stated (§2.1, §9.1). |
+| H3, H4 | A block is discovered only through a visible point on the obstacle's real outer boundary, so a wall cannot be seen through from one side. Blocks carry a team-local obstacle identity and nothing about the rest (§4.4). |
+| H5 | Recovery wording confirmed. No change required. |
+| H6, H7 | Mode table reworded as intended behaviour; order data is four 32-bit words (§6). |
+| H8, H9 | Markers in §12 and §13 separate what Ken required from what the council recommends. |
+| C7, C8 | Astra's positions recorded (§11). |
+| H10 | Ruleset v6 distinguishes permanent obstacle blocks from temporary launch-pad observations, clarifies the mode recommendation and deferred beam experiment, and records the deployment validity result (§§6, 8, 11.2, 12). |
+| J1 to J3 (round 5) | Wording only: the closed-pad observation bound stated for every valid field, the shared-boundary rule generalised, this table completed. Astra answered AGREED on ref-4. |
+
+### From ref-2 (Ken's notes)
+
+| Note | Change |
+| --- | --- |
+| §2.1 pads | Reserved pads become launch pads: visible, recognisable obstacles with an opaque force field (§2.1). |
+| §2.1 formations | Held for later (§13). |
+| §4.4 obstacles | Discovered a block at a time on a 40 m grid (§4.4). |
+| §4.5 beam miss | Unchanged for V0; question C7 (§11), lever held (§13). |
+| §4.6 dug-in mortars | Held for later (§13). |
+| §4.7 recovery | Reworded: R1 and R2 are different parts; three reboots at most, stated. Price question C8 (§11). |
+| §6 modes | Five named modes with stated meanings, eleven team-defined, four numbers of order data (§6). |
+| Viewer | Viewport with pan and zoom; mockups first (§12, docs/look.md). |
+| Code blocks | Tagged `text`. |
+| Rulings | Compute exception, protected flag and gate discovery marked accepted. |
 
 ### From draft v2 (Astra round 3)
 
