@@ -184,16 +184,21 @@ impl BroadcastCell {
     /// right or below it. The outer right and bottom edges belong to the
     /// last column and row. Use the centre alone, without footprint,
     /// rounding or geometric tolerance."
+    ///
+    /// Evaluated as ref-10 §2 (sprint 006 checkpoint 1, H5) [council]
+    /// requires: "calculate each internal division once as the
+    /// corresponding cell boundary. A coordinate equal to that calculated
+    /// boundary belongs to the cell on its right or below it. Use the same
+    /// boundaries for cell membership and cell bounds, without a geometric
+    /// tolerance." So the index is the number of internal boundaries
+    /// ([`BroadcastCell::boundary`]) at or below the coordinate, and a
+    /// cell's [`BroadcastCell::bounds`] start exactly where membership
+    /// starts.
     pub fn of(pos: Vec2, width: f64, height: f64) -> Self {
         let index = |v: f64, extent: f64| -> u8 {
-            let i = (4.0 * v / extent).floor();
-            if i >= 3.0 {
-                3
-            } else if i <= 0.0 {
-                0
-            } else {
-                i as u8
-            }
+            (1..=3u8)
+                .filter(|&i| v >= Self::boundary(i, extent))
+                .count() as u8
         };
         Self {
             row: index(pos.y, height),
@@ -201,20 +206,33 @@ impl BroadcastCell {
         }
     }
 
+    /// Grid line `i` of 0 to 4 along an extent: `i × extent / 4`, computed
+    /// in that order. Lines 0 and 4 are the field's edges (exactly 0 and
+    /// the extent, since dividing by four is exact); 1 to 3 are the
+    /// internal divisions.
+    pub fn boundary(i: u8, extent: f64) -> f64 {
+        f64::from(i) * extent / 4.0
+    }
+
     /// The cell's bounds on a `width` × `height` field (ref-10 §2 T11
     /// [council]): "For cell `(row, column)` the field bounds are `column ×
     /// W/4` to `(column + 1) × W/4` in x and `row × H/4` to `(row + 1) ×
-    /// H/4` in y."
+    /// H/4` in y", using the same calculated boundaries as membership (H5).
     ///
     /// Membership is [`BroadcastCell::of`], not [`Rect::contains`]: the
     /// rectangle includes all four edges, so an internal grid line lies in
     /// two adjacent rectangles but belongs to only one cell, the one to its
     /// right or below it.
     pub fn bounds(self, width: f64, height: f64) -> Rect {
-        let (c, r) = (f64::from(self.column), f64::from(self.row));
         Rect {
-            min: Vec2::new(c * width / 4.0, r * height / 4.0),
-            max: Vec2::new((c + 1.0) * width / 4.0, (r + 1.0) * height / 4.0),
+            min: Vec2::new(
+                Self::boundary(self.column, width),
+                Self::boundary(self.row, height),
+            ),
+            max: Vec2::new(
+                Self::boundary(self.column + 1, width),
+                Self::boundary(self.row + 1, height),
+            ),
         }
     }
 

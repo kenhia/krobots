@@ -120,4 +120,47 @@ mod tests {
             Vec2::new(1000.0, 450.0)
         );
     }
+
+    fn next_down(x: f64) -> f64 {
+        f64::from_bits(x.to_bits() - 1)
+    }
+
+    /// H5: fractional field dimensions whose quarters are not exact. Every
+    /// cell's calculated minimum is in that cell, and the double just below
+    /// an internal boundary is in the cell before it.
+    #[test]
+    fn cell_membership_and_bounds_agree_on_fractional_fields() {
+        for (w, h) in [(1400.1, 900.7), (1234.567, 987.65), (1000.3, 700.9)] {
+            for i in 1..=3u8 {
+                let bx = BroadcastCell::boundary(i, w);
+                let by = BroadcastCell::boundary(i, h);
+                let at = BroadcastCell::of(Vec2::new(bx, by), w, h);
+                assert_eq!((at.row, at.column), (i, i), "{w} x {h}, line {i}");
+                let before = BroadcastCell::of(Vec2::new(next_down(bx), next_down(by)), w, h);
+                assert_eq!((before.row, before.column), (i - 1, i - 1));
+            }
+            for row in 0..4u8 {
+                for column in 0..4u8 {
+                    let c = BroadcastCell { row, column };
+                    let b = c.bounds(w, h);
+                    assert_eq!(BroadcastCell::of(b.min, w, h), c);
+                    assert_eq!(BroadcastCell::of(c.centre(w, h), w, h), c);
+                }
+            }
+            // The outer edges are exactly the field's.
+            let last = BroadcastCell { row: 3, column: 3 }.bounds(w, h);
+            assert_eq!(last.max, Vec2::new(w, h));
+            assert_eq!(
+                BroadcastCell::of(last.max, w, h),
+                BroadcastCell { row: 3, column: 3 }
+            );
+        }
+        // Astra's case: W = 1400.1, column 3's minimum.
+        let x = BroadcastCell::boundary(3, 1400.1);
+        assert_eq!(x, 1050.0749999999998);
+        assert_eq!(
+            BroadcastCell::of(Vec2::new(x, 0.0), 1400.1, 900.0).column,
+            3
+        );
+    }
 }

@@ -150,6 +150,88 @@ checkpoint 3 with the version bumps and the re-pinned hashes.
 **Hashes unchanged.** All four pinned results above reproduce exactly
 after the extraction.
 
+### Checkpoint 1 review and fixes (H1 to H8)
+
+The overseer's review (korg handoff 5589) and Astra's
+(`planning/reference-config/reviews/sprint-006-cp1-astra.md`, with the
+brief beside it): the runtime boundary is closed; fix first on H1; all
+eight fixed in one round before checkpoint 2.
+
+- **H1 (blocking): the published catalogue's row order was observable.**
+  `Mechanics` cloned the engine's tables, so a controller taking the first
+  beam `beams()` lists would choose differently if the rows were stored in
+  another order. Now `published_mechanics` sorts chassis by `Chassis` and
+  components by `ComponentId` once, at segment construction; the Trooper's
+  parts keep their declared (emitter) order. Test
+  `the_published_catalogue_does_not_depend_on_its_storage_order` reverses
+  both tables and compares construction inputs, controller inputs and the
+  choice of a first-beam controller; it fails with the sort removed
+  (checked). Rule text added, as authorised: ruleset §6.2, "v11 [council]
+  (sprint 006 checkpoint 1, H1)".
+- **H2: Crossroads details in the api's test source.** Gate 3's inward
+  heading in a comment and obstacle 10's vertices in the winding test; now
+  an invented triangle and no field reference.
+- **H3: the dependency tests read TOML text.** Replaced by
+  `crates/krobots-run/tests/boundary.rs`, which reads `cargo metadata`:
+  `krobots-api` has no dependency of any kind; `krobots-teams` has exactly
+  the workspace's `krobots-api`, ordinary, for every target, not optional,
+  not renamed, by path. Checked by adding a target-specific dev-dependency
+  on the simulator to the teams manifest: the test failed; reverted. The
+  check lives in the runner (with `serde_json` as its dev-dependency) so
+  neither protected crate gains a dependency. The negative doc tests stay.
+- **H4: `wrap_heading` at the seam.** `(h + π) mod 2π − π` rounded:
+  `signed_turn(0, π − e)` gave `−π`, and `signed_turn(e, −π)` gave `+π`,
+  outside the range. Now a heading already in `[−π, π)` is returned
+  exactly, others are reduced modulo 2π and moved down a turn at or above
+  π. Tests either side of both endpoints and Astra's two cases.
+  **This changed every pinned hash**, and the cause is shown: the old
+  formula also perturbed in-range headings (0.1 came back as
+  0.10000000000000009, 1e-5 as 1.0000000000065512e-05, 1e-17 as 0), and
+  movement wraps every unit's heading every tick, so headings now differ
+  by ulps from the old build. With the old formula restored behind a
+  temporary switch, seed 7's whole result record is identical line for
+  line except the hash (the ulps never changed an outcome there); seed
+  20261219 diverges (a one-ulp heading difference grows, and the segment
+  now ends with firing closed on tick 2245 instead of at the tick limit).
+  The replay test that needs a tick-limit fixture now uses seed 3.
+- **H5: cell membership and bounds disagreed on fractional fields.**
+  `of` used `floor(4x/W)` and `bounds` used `c × W/4`; with `W = 1400.1`
+  column 3's minimum fell in column 2. Both now use one calculated
+  boundary, `BroadcastCell::boundary(i, extent) = i × extent / 4`, and
+  membership counts the internal boundaries at or below the coordinate.
+  Tests on three fractional fields, including the double just below each
+  boundary. No hash changed (Crossroads' quarters are exact). Rule text
+  added: reference configuration §2, "ref-10 [council] (sprint 006
+  checkpoint 1, H5)".
+- **H6: input tests.** Roster pads are now compared with the field's own
+  gate pads; the second team's records are asserted non-empty and its
+  roster, gate area and inward heading checked; the disclosure test also
+  removes the obstacle farthest from the team's gate (more than twice the
+  survey radius away) and swaps the opposing roster, and the inputs stay
+  byte-identical.
+- **H7:** `krobots-run/build.rs` now watches `krobots-api/src` and its
+  manifest for the recorded build identifier.
+- **H8:** the last paragraph of ref-10 §6 T3 replaced with Astra's text,
+  "ref-10 [council] (T3, as amended at sprint 006 checkpoint 1, H8)":
+  construction may use the roster and deployment information, the §2
+  starting field information and the public mechanics, and supplies no
+  dynamic observation, private random draw or channel. `TeamProgram`'s
+  documentation quotes it.
+
+Hashes after the fix round:
+
+| Arguments | Before (checkpoint 1) | After H4 | After H5 |
+| --- | --- | --- | --- |
+| `--seed 7` | `0xe74e334496dfd69b` | `0x5c3e00aca358adf5` | `0x5c3e00aca358adf5` |
+| `--seed 20261219` | `0x987ea08d31815b85` | `0xed71eb6427929cbf` | `0xed71eb6427929cbf` |
+| `--seed 7 --gate1 "Mortar battery" --gate2 "Unarmed wall"` | `0xbaf19b177d0fc692` | `0xb97250c72c1c19cc` | `0xb97250c72c1c19cc` |
+| `--seed 20261219 --scripted-hits` | `0xe221d742068a0b83` | `0x268198231619383a` | `0x268198231619383a` |
+
+H1, H2, H3, H6, H7 and H8 change no simulation state. The viewer
+screenshots in `docs/viewer/` were made from seed 20261219 and no longer
+match its play; they are remade at checkpoint 3, when the teams change
+anyway.
+
 ## Council and decide-with-Ken lines
 
 None at checkpoint 1: nothing in this checkpoint needed a reading of the

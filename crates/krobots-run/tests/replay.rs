@@ -411,14 +411,17 @@ fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
 /// obstacle array)." S20: "A full segment means a segment played to its
 /// lawful end. Require a separate tick-limit fixture." Wanderer (Balanced)
 /// against Hunter (Scout net): seed 7 ends early, after the last of one
-/// team's units is disabled (ruleset v10 §9.6); seed 20261219 plays to the
-/// tick limit. Both are scored, both teams earn hostile credit, and every
+/// team's units is disabled (ruleset v10 §9.6); seed 3 plays to the tick
+/// limit. Both are scored, both teams earn hostile credit, and every
 /// reordering gives the same scores, ending, metrics and hash.
 #[test]
 fn scored_segments_between_the_fighting_teams_ignore_every_order() {
     for (seed, reason) in [
         (7, EndReason::FiringClosed),
-        (20261219, EndReason::TickLimit),
+        // Seed 20261219 played to the tick limit until sprint 006's exact
+        // heading wrap (checkpoint 1, H4) moved a heading by an ulp and
+        // the segment ended early; seed 3 is the tick-limit fixture now.
+        (3, EndReason::TickLimit),
     ] {
         let m = Match {
             programs: vec![Program::Wanderer, Program::Hunter],

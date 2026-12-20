@@ -9,8 +9,10 @@
 //! rustdoc accepts any compile error (checked: a wrong code still passes),
 //! so each negative test is one line, and the positive test after them
 //! shows the same harness does reach the api, so a failure is the boundary
-//! and not a broken harness. [`tests::the_teams_crate_depends_on_the_api_alone`]
-//! checks the manifest itself.
+//! and not a broken harness. The authoritative check of the dependency
+//! graph itself is `crates/krobots-run/tests/boundary.rs`, which reads
+//! Cargo's parsed metadata: kept outside this crate so that it needs no
+//! dependency to be tested.
 //!
 //! The simulator is not a dependency, so its paths do not resolve:
 //!
@@ -66,37 +68,3 @@
 //! fn takes(_: &dyn TeamProgram, _: &dyn Controller, _: &UnitSetup, _: &View) {}
 //! let _ = takes;
 //! ```
-
-#[cfg(test)]
-mod tests {
-    /// The manifest names `krobots-api` and nothing else, in every
-    /// dependency table. A dev-dependency on the simulator would put it
-    /// back within reach of this crate's tests and doc tests, which would
-    /// silently turn the negative tests above into passes for the wrong
-    /// reason, so it is refused too.
-    #[test]
-    fn the_teams_crate_depends_on_the_api_alone() {
-        let manifest = include_str!("../Cargo.toml");
-        let deps = manifest
-            .split("[dependencies]")
-            .nth(1)
-            .expect("a [dependencies] table");
-        let names: Vec<&str> = deps
-            .lines()
-            .map(str::trim)
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .map(|l| l.split('=').next().unwrap_or("").trim())
-            .collect();
-        assert_eq!(
-            names,
-            ["krobots-api"],
-            "krobots-teams may depend on krobots-api only"
-        );
-        for table in ["[dev-dependencies]", "[build-dependencies]", "[target."] {
-            assert!(
-                !manifest.contains(table),
-                "krobots-teams must not have {table}"
-            );
-        }
-    }
-}

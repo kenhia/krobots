@@ -154,6 +154,12 @@ are `column × W/4` to `(column + 1) × W/4` in x and `row × H/4` to `(row + 1)
 × H/4` in y. Its centre is the midpoint of those bounds. Cell membership
 follows the grid-line convention above.
 
+ref-10 [council] (sprint 006 checkpoint 1, H5): For floating-point
+evaluation, calculate each internal division once as the corresponding cell
+boundary. A coordinate equal to that calculated boundary belongs to the cell
+on its right or below it. Use the same boundaries for cell membership and cell
+bounds, without a geometric tolerance.
+
 ### 2.1 Deployment
 
 - A gate area holds 24 **pads** (§9.1). A roster's units take pads in the
@@ -654,9 +660,12 @@ on deployment. A controller retains its private state through stun and reboot.
 A coach retains its private state between calls for the segment. Neither
 retains state into another segment.
 
-Program and controller construction must be deterministic from the fixed team
-program, its parameters and the permitted roster information. Construction
-supplies no additional observation or communication channel.
+ref-10 [council] (T3, as amended at sprint 006 checkpoint 1, H8): Program and
+controller construction must be deterministic from the fixed team program, its
+parameters, the team's permitted roster and deployment information, the
+starting field information specified in ruleset §2 and the public mechanics
+specified in ruleset §6.2. Construction supplies no dynamic observation,
+private random draw or additional communication channel.
 
 ref-10 [agreed] (T4, addressing): An order addresses one unit by its
 zero-based position in the team's deployment roster. One coach call supplies

@@ -9,6 +9,7 @@ repository.workspace = true
 # The api crate only, and nothing else in any dependency table: it is the
 # boundary the compiler holds (ruleset v11 §6.2; sprint 006, review T9). A
 # team never depends on the simulator, the runner, the window or another
-# team's crate. A test in src/lib.rs fails if this list grows.
+# team's crate. crates/krobots-run/tests/boundary.rs fails, from Cargo's
+# own metadata, if this list grows or the dependency changes kind.
 [dependencies]
 krobots-api = { path = "../krobots-api" }

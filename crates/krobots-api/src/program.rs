@@ -50,10 +50,13 @@ pub trait Controller {
 
 /// A team's code: it makes one controller per unit as the unit deploys.
 ///
-/// Construction is deterministic from the program, its fixed parameters
-/// and the permitted roster information in [`UnitSetup`] (ref-10 §6 T3
-/// [council]): "Construction supplies no additional observation or
-/// communication channel." A program holds no mutable state that affects
+/// Construction is deterministic from what [`UnitSetup`] holds (ref-10 §6
+/// T3 as amended at sprint 006 checkpoint 1, H8 [council]): "the fixed
+/// team program, its parameters, the team's permitted roster and
+/// deployment information, the starting field information specified in
+/// ruleset §2 and the public mechanics specified in ruleset §6.2.
+/// Construction supplies no dynamic observation, private random draw or
+/// additional communication channel." A program holds no mutable state that affects
 /// later construction or play (ruleset v11 §10.3 T12 [council]).
 pub trait TeamProgram {
     /// The program's name, recorded with every result.

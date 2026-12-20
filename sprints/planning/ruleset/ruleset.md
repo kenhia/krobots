@@ -625,6 +625,11 @@ competition or segment seed, or precomputed information about the undiscovered
 field. These restrictions apply to coaches and to program construction as well
 as to controllers.
 
+v11 [council] (sprint 006 checkpoint 1, H1): Publish catalogue chassis in
+chassis-identity order and catalogue components in component-identity order,
+independently of their storage order. Preserve roster deployment order and the
+declared order of fitted components where that order has a rules meaning.
+
 v11 [agreed] (random streams, after Ken's question on T13): Access to a
 private random stream supplies draw values only. It does not disclose a
 competition seed, segment seed, stream key, engine identity or the state of

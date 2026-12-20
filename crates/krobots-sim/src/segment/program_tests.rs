@@ -2,6 +2,7 @@
 //! §6.2 T2 and T10 [agreed]. Every test quotes the rule it checks.
 
 use super::*;
+use crate::catalogue::ComponentId;
 use crate::field::Field;
 use crate::reference;
 use std::cell::RefCell;
@@ -114,93 +115,105 @@ fn programs_receive_the_roster_designs_pads_deployment_ticks_and_mechanics() {
     let mut rules = Rules::ref9();
     // A configured override, which programs must see at its effective value.
     rules.params.segment_ticks = 400;
-    let roster = reference::balanced();
-    let built = rules.build_roster(&roster).expect("legal");
-    let seen = Rc::new(RefCell::new(Seen {
-        setups: Vec::new(),
-        views: Vec::new(),
-    }));
-    let other = Rc::new(RefCell::new(Seen {
-        setups: Vec::new(),
-        views: Vec::new(),
-    }));
+    let field = Field::crossroads();
+    let rosters = [reference::balanced(), reference::swarm()];
+    let gates = [1, 3];
+    let seen = [(); 2].map(|_| {
+        Rc::new(RefCell::new(Seen {
+            setups: Vec::new(),
+            views: Vec::new(),
+        }))
+    });
     let mut s = Segment::new(
         rules.clone(),
-        Field::crossroads(),
+        field.clone(),
         vec![
             TeamEntry {
                 entrant: 41,
-                gate: 1,
-                roster: roster.clone(),
-                program: Box::new(Capture { seen: seen.clone() }),
+                gate: gates[0],
+                roster: rosters[0].clone(),
+                program: Box::new(Capture {
+                    seen: seen[0].clone(),
+                }),
             },
             TeamEntry {
                 entrant: 9,
-                gate: 3,
-                roster: reference::swarm(),
+                gate: gates[1],
+                roster: rosters[1].clone(),
                 program: Box::new(Capture {
-                    seen: other.clone(),
+                    seen: seen[1].clone(),
                 }),
             },
         ],
         5,
     )
     .expect("valid");
-    let last_deploy = rules.params.deployment_tick(built.units.len() as u32 - 1);
+    let longest = rosters.iter().map(|r| r.units.len()).max().unwrap();
+    let last_deploy = rules.params.deployment_tick(longest as u32 - 1);
     for _ in 0..=last_deploy + 2 {
         s.step();
     }
-    let mechanics = Mechanics {
-        catalogue: rules.catalogue.clone(),
-        params: rules.params.clone(),
-        movement: rules.movement.clone(),
-    };
+    let mechanics = published_mechanics(&rules);
     assert_eq!(mechanics.params.segment_ticks, 400);
-    let seen = seen.borrow();
-    // One construction per unit, in deployment order, each with its own
-    // design and the whole roster.
-    assert_eq!(seen.setups.len(), built.units.len());
-    let roster_seen = &seen.setups[0].2;
-    assert_eq!(roster_seen.len(), built.units.len());
-    for (k, entry) in roster_seen.iter().enumerate() {
-        assert_eq!(entry.roster_index, k);
-        assert_eq!(entry.spec, built.units[k], "design of roster unit {k}");
-        assert_eq!(entry.deploys_on, rules.params.deployment_tick(k as u32));
+    for team in 0..2 {
+        let built = rules.build_roster(&rosters[team]).expect("legal");
+        // The pads, independently: the field's own gate, in its pad order
+        // (ref-10 §2.1: "A roster's units take pads in the gate's pad
+        // order, in the deployment order the team set").
+        let gate = field.gate(gates[team]).expect("gate");
+        let seen = seen[team].borrow();
+        // One construction per unit, in deployment order, each with its own
+        // design and the whole roster.
+        assert_eq!(seen.setups.len(), built.units.len(), "team {team}");
+        assert!(!seen.views.is_empty(), "team {team}");
+        let roster_seen = &seen.setups[0].2;
+        assert_eq!(roster_seen.len(), built.units.len());
+        for (k, entry) in roster_seen.iter().enumerate() {
+            assert_eq!(entry.roster_index, k);
+            assert_eq!(entry.spec, built.units[k], "design of roster unit {k}");
+            assert_eq!(entry.deploys_on, rules.params.deployment_tick(k as u32));
+            assert_eq!(entry.pad, gate.pads[k], "pad of roster unit {k}");
+        }
+        for (k, (index, spec, roster, arena, m)) in seen.setups.iter().enumerate() {
+            assert_eq!(*index, k);
+            assert_eq!(*spec, built.units[k]);
+            assert_eq!(roster, roster_seen);
+            assert_eq!(arena.teams, 2);
+            assert_eq!(arena.gate, gate.area);
+            assert_eq!(arena.inward, gate.inward.heading());
+            assert_eq!((arena.width, arena.height), (field.width, field.height));
+            // "These inputs are identical for all teams in the segment."
+            assert_eq!(*m, mechanics);
+        }
+        // Every view carries the same roster and mechanics, and the roster's
+        // pads are the friendly reports' pads.
+        for (tick, me, roster, m, reports) in &seen.views {
+            assert_eq!(roster, roster_seen, "tick {tick}, unit {me}");
+            assert_eq!(*m, mechanics);
+            let pads: Vec<Vec2> = reports.iter().map(|r| r.pad).collect();
+            assert_eq!(pads, gate.pads[..roster.len()]);
+        }
     }
-    for (k, (index, spec, roster, arena, m)) in seen.setups.iter().enumerate() {
-        assert_eq!(*index, k);
-        assert_eq!(*spec, built.units[k]);
-        assert_eq!(roster, roster_seen);
-        assert_eq!(arena.teams, 2);
-        assert_eq!(*m, mechanics);
-    }
-    // Every view carries the same roster and mechanics, and the roster's
-    // pads are the friendly reports' pads.
-    assert!(!seen.views.is_empty());
-    for (tick, me, roster, m, reports) in &seen.views {
-        assert_eq!(roster, roster_seen, "tick {tick}, unit {me}");
-        assert_eq!(*m, mechanics);
-        let pads: Vec<Vec2> = reports.iter().map(|r| r.pad).collect();
-        let roster_pads: Vec<Vec2> = roster.iter().map(|e| e.pad).collect();
-        assert_eq!(pads, roster_pads);
-    }
-    // "These inputs are identical for all teams in the segment."
-    let other = other.borrow();
-    assert!(other.setups.iter().all(|s| s.4 == mechanics));
-    assert!(other.views.iter().all(|v| v.3 == mechanics));
 }
 
 /// Plays `ticks` ticks and returns everything the first team's programs
 /// received, as text.
-fn inputs(field: Field, entries: [(u64, u32); 2], seed: u64, ticks: u32) -> Vec<String> {
+fn inputs(
+    rules: Rules,
+    field: Field,
+    entries: [(u64, u32); 2],
+    opponent: Roster,
+    seed: u64,
+    ticks: u32,
+) -> Vec<String> {
     let log: Log = Rc::new(RefCell::new(Vec::new()));
     let unused: Log = Rc::new(RefCell::new(Vec::new()));
     let mut s = Segment::new(
-        Rules::ref9(),
+        rules,
         field,
         vec![
             recording(entries[0].0, entries[0].1, reference::balanced(), &log),
-            recording(entries[1].0, entries[1].1, reference::swarm(), &unused),
+            recording(entries[1].0, entries[1].1, opponent, &unused),
         ],
         seed,
     )
@@ -212,23 +225,40 @@ fn inputs(field: Field, entries: [(u64, u32); 2], seed: u64, ticks: u32) -> Vec<
     out
 }
 
+fn assert_same(base: &[String], other: &[String]) {
+    assert!(base.iter().any(|l| l.starts_with("setup ")));
+    assert!(base.iter().any(|l| l.starts_with("view ")));
+    assert_eq!(base.len(), other.len());
+    for (a, b) in base.iter().zip(other) {
+        assert_eq!(a, b);
+    }
+}
+
 /// Ruleset v11 §6.2 T10 [agreed]: "Team code receives no field identifier,
 /// field definition, gate number, entrant identifier, opposing program
 /// identity, segment index, competition or segment seed, or precomputed
 /// information about the undiscovered field. These restrictions apply to
-/// coaches and to program construction as well as to controllers."
+/// coaches and to program construction as well as to controllers." And §2:
+/// "It receives no field identifier, other gate locations or assignments,
+/// obstacle list or opposing roster information."
 ///
-/// The same geometry under another field name, other gate numbers, other
-/// entrant identities and another competition seed must give a team's
-/// programs exactly the same inputs, construction included. Units stand
-/// still on their pads for the first 40 ticks, so nothing but those
-/// identities differs between the runs.
+/// The same team, given another field name, other gate numbers, other
+/// entrant identities, another competition seed, another opposing roster
+/// and a field without the obstacle farthest from its gate (which neither
+/// its survey nor its units, standing protected on their pads, can see),
+/// must receive exactly the same inputs, construction included, as text
+/// (the `Debug` of every setup and view, so a newly added field would show).
 #[test]
-fn program_inputs_disclose_no_field_name_gate_number_entrant_or_seed() {
+fn program_inputs_disclose_no_field_name_gate_number_entrant_seed_obstacle_or_opponent() {
     let ticks = 40;
-    let base = inputs(Field::crossroads(), [(1, 1), (2, 3)], 7, ticks);
-    assert!(base.iter().any(|l| l.starts_with("setup ")));
-    assert!(base.iter().any(|l| l.starts_with("view ")));
+    let base = inputs(
+        Rules::ref9(),
+        Field::crossroads(),
+        [(1, 1), (2, 3)],
+        reference::swarm(),
+        7,
+        ticks,
+    );
 
     let mut renamed = Field::crossroads();
     renamed.name = "somewhere else".into();
@@ -236,9 +266,117 @@ fn program_inputs_disclose_no_field_name_gate_number_entrant_or_seed() {
     for g in &mut renamed.gates {
         g.number += 40;
     }
-    let other = inputs(renamed, [(9_000, 41), (17, 43)], 20_261_219, ticks);
-    assert_eq!(base.len(), other.len());
-    for (a, b) in base.iter().zip(&other) {
-        assert_eq!(a, b);
+    let other = inputs(
+        Rules::ref9(),
+        renamed,
+        [(9_000, 41), (17, 43)],
+        reference::swarm(),
+        20_261_219,
+        ticks,
+    );
+    assert_same(&base, &other);
+
+    // An undiscovered obstacle removed and a different opponent.
+    let mut field = Field::crossroads();
+    let home = field.gate(1).expect("gate 1").centre();
+    let survey = Rules::ref9().params.survey_radius;
+    let far = (0..field.obstacles.len())
+        .max_by(|&a, &b| {
+            let d = |i: usize| field.obstacles[i].shape.dist_to_point(home);
+            d(a).total_cmp(&d(b))
+        })
+        .expect("obstacles");
+    assert!(field.obstacles[far].shape.dist_to_point(home) > 2.0 * survey);
+    field.obstacles.remove(far);
+    let other = inputs(
+        Rules::ref9(),
+        field,
+        [(1, 1), (2, 3)],
+        reference::unarmed_wall(),
+        7,
+        ticks,
+    );
+    assert_same(&base, &other);
+}
+
+/// The sprint 006 checkpoint 1 clarification of T10 (H1) [council]:
+/// "Publish catalogue chassis in chassis-identity order and catalogue
+/// components in component-identity order, independently of their storage
+/// order." Reversing both catalogue tables must change nothing a program
+/// receives, nor the choice of a controller that takes the first beam the
+/// catalogue lists.
+#[test]
+fn the_published_catalogue_does_not_depend_on_its_storage_order() {
+    let mut reversed = Rules::ref9();
+    reversed.catalogue.chassis.reverse();
+    reversed.catalogue.components.reverse();
+    assert_ne!(reversed.catalogue, Rules::ref9().catalogue);
+    assert_eq!(
+        published_mechanics(&reversed),
+        published_mechanics(&Rules::ref9())
+    );
+    let run = |rules: Rules| {
+        inputs(
+            rules,
+            Field::crossroads(),
+            [(1, 1), (2, 3)],
+            reference::swarm(),
+            7,
+            12,
+        )
+    };
+    assert_same(&run(Rules::ref9()), &run(reversed.clone()));
+
+    // A controller that turns toward its choice: the first beam listed.
+    struct FirstBeam(Rc<RefCell<Vec<ComponentId>>>);
+    impl Controller for FirstBeam {
+        fn command(&mut self, view: &View) -> MoveCommand {
+            let (id, _) = view.mechanics.catalogue.beams().next().expect("a beam");
+            self.0.borrow_mut().push(id);
+            MoveCommand::default()
+        }
     }
+    struct FirstBeams(Rc<RefCell<Vec<ComponentId>>>);
+    impl TeamProgram for FirstBeams {
+        fn name(&self) -> &str {
+            "first beams"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
+            Box::new(FirstBeam(self.0.clone()))
+        }
+    }
+    let choose = |rules: Rules| {
+        let picks = Rc::new(RefCell::new(Vec::new()));
+        let mut s = Segment::new(
+            rules,
+            Field::crossroads(),
+            vec![
+                TeamEntry {
+                    entrant: 1,
+                    gate: 1,
+                    roster: reference::balanced(),
+                    program: Box::new(FirstBeams(picks.clone())),
+                },
+                TeamEntry {
+                    entrant: 2,
+                    gate: 3,
+                    roster: reference::swarm(),
+                    program: Box::new(FirstBeams(Rc::new(RefCell::new(Vec::new())))),
+                },
+            ],
+            7,
+        )
+        .expect("valid");
+        for _ in 0..12 {
+            s.step();
+        }
+        let out = picks.borrow().clone();
+        out
+    };
+    let picks = choose(Rules::ref9());
+    assert!(!picks.is_empty());
+    assert_eq!(picks, choose(reversed));
 }

@@ -9,3 +9,8 @@ repository.workspace = true
 [dependencies]
 krobots-sim = { path = "../krobots-sim" }
 krobots-teams = { path = "../krobots-teams" }
+
+# For tests/boundary.rs, which reads `cargo metadata` to check the team
+# boundary. Never a dependency of krobots-api or krobots-teams.
+[dev-dependencies]
+serde_json = "1"

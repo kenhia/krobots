@@ -255,6 +255,26 @@ impl LifeEvent {
     }
 }
 
+/// The public mechanics as every team's programs receive them (ruleset v11
+/// §6.2, T10, and its sprint 006 checkpoint 1 clarification H1 [council]):
+/// "Publish catalogue chassis in chassis-identity order and catalogue
+/// components in component-identity order, independently of their storage
+/// order. Preserve roster deployment order and the declared order of
+/// fitted components where that order has a rules meaning." So the rows
+/// are sorted by identity; the Trooper's parts, whose order is its emitter
+/// order, are left as declared. Built once, at segment construction, and
+/// shared by every team.
+pub(crate) fn published_mechanics(rules: &Rules) -> Mechanics {
+    let mut catalogue = rules.catalogue.clone();
+    catalogue.chassis.sort_by_key(|c| c.chassis);
+    catalogue.components.sort_by_key(|c| c.id);
+    Mechanics {
+        catalogue,
+        params: rules.params.clone(),
+        movement: rules.movement.clone(),
+    }
+}
+
 /// A firing result's word in the replay hash.
 fn result_word(r: FireResult) -> u64 {
     match r {
@@ -732,11 +752,7 @@ impl Segment {
                 ..Metrics::default()
             },
             scoring: ScoringRecord::default(),
-            mechanics: Mechanics {
-                catalogue: rules.catalogue.clone(),
-                params: rules.params.clone(),
-                movement: rules.movement.clone(),
-            },
+            mechanics: published_mechanics(&rules),
             rules,
             field,
             blocks,
