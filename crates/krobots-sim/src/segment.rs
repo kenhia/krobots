@@ -2567,6 +2567,9 @@ pub fn derive_seed(seed: u64, event: &[u64]) -> u64 {
     h.finish()
 }
 
+mod spectator;
+pub use spectator::PadSummary;
+
 #[cfg(test)]
 mod combat_tests;
 #[cfg(test)]

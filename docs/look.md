@@ -1,17 +1,28 @@
 # How krobots should look
 
-Starting point for the viewer. Nothing here is built yet, and we may move away
-from it; the aim is that krobots and
-[ksim](https://github.com/kenhia/ksim) look like they come from the same hand.
+Starting point for the viewer. The aim is that krobots and
+[ksim](https://github.com/kenhia/ksim) look like they come from the same hand;
+we may move away from what is here.
+
+**Built so far** (sprint 004, `krobots`, see
+[viewer/](viewer/README.md)): the field, plain unit shapes with their state,
+beams, lobs, hit flashes, pan and zoom, playback, the score overlay and
+screenshots. Not yet: unit artwork, fog-of-war views, the inset map,
+broadcasts and reveals as events, the box score.
 
 ## Taken from ksim
 
 - **Background** near-black blue, `rgb(7, 10, 16)`.
 - **Team colours** start with ksim's two: orange `rgb(255, 180, 84)` and cyan
-  `rgb(79, 214, 255)`. krobots needs five; the other three are to be chosen
-  to sit with these and stay distinguishable for colour-blind viewers.
+  `rgb(79, 214, 255)`. krobots needs five. The other three, by gate 3 to 5,
+  are pink `rgb(255, 110, 170)`, red `rgb(240, 70, 90)` and violet
+  `rgb(160, 130, 255)` (sprint 004, for Ken to confirm): every pair stays
+  at least 25 CIELAB units apart under protanopia, deuteranopia and
+  tritanopia as well as normal vision, which a test in
+  `krobots-shell/src/palette.rs` checks.
 - **Shots** are a paler tint of the team colour, as ksim's tracers are:
-  `rgb(255, 226, 170)` and `rgb(190, 240, 255)`.
+  `rgb(255, 226, 170)` and `rgb(190, 240, 255)`; for the other three, the
+  team colour 55% of the way to white.
 - **Obstacles** are dark fills with a lighter edge: fill `rgb(30, 40, 58)`,
   edge `rgb(84, 100, 130)`.
 - **Panels** are the background colour at about 85% opacity, drawn over the
@@ -49,7 +60,11 @@ from it; the aim is that krobots and
 - **State is visible at a glance**, like the lights on a laser-tag vest:
   active, stunned (dim, with a reboot indicator), disabled (a faint marker),
   and still under deployment protection. State lights and shot flashes are
-  drawn at screen size, so they stay readable when pulled back.
+  drawn at screen size, so they stay readable when pulled back. As built
+  (sprint 004): protected is a white dot at the centre, stunned an amber
+  ring filling clockwise as the reboot runs, disabled a faint outline and a
+  grey X, a valid hit lights the target white for a moment. Close up the
+  lights grow with the body and stay inside it.
 - **Nothing drawn for the spectator may suggest a larger footprint** than the
   unit has.
 - **A closed launch pad** is drawn as a force field: something is behind it

@@ -40,9 +40,14 @@ The fuller version of this plan, with what each step has to prove, is
   v10 and ref-9, with Ken's ruling that stunned units count in arena
   broadcasts (korg work item 5566). Reviewed over three rounds by Claude and
   Astra.
-- **Next: the viewer and the box score** (steps 4 and 5 below). There are
-  now real matches to show; both need Ken's eyes and suit interactive work
-  with him better than an unattended build.
+- **Sprint 004, viewer, first slice: in review** (korg proposal 5576, work
+  item 5575; [record](../004-viewer-watch-a-live-segment.md)). The window
+  `krobots` plays a Crossroads segment live with ground truth: plain unit
+  shapes with their state, beams, lobs, pan and zoom, playback, a score
+  overlay and unattended screenshots ([docs/viewer/](../../docs/viewer/README.md)).
+- **Next: iterate the look with Ken, then the box score** (step 4's
+  remainder and step 5). Unit shapes first (docs/look.md,
+  docs/unit-study/); the box score is work item 5574.
 
 ## Next
 
@@ -58,7 +63,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
      end.
 3. Coach and the controller interface; the spec scout's fixed controller.
 4. Viewer: watch a segment through a pan-and-zoom viewport, with per-team fog of war and a whole-field inset
-   map. Units have character (see `docs/look.md`).
+   map. Units have character (see `docs/look.md`). First slice (live
+   ground truth, plain shapes) in sprint 004.
 5. Box score, first pass. Expect this one to repeat.
 6. League round runner: all gate assignments, placement points, 2 to 5 teams.
 7. Pre-league teams, written by Claude and Astra: minimal swarm, very heavy,
