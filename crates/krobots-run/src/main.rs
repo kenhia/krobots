@@ -110,5 +110,8 @@ fn run() -> Result<(), String> {
     let elapsed = start.elapsed();
     print!("{}", report(&m, shuffle, &s));
     eprintln!("wall time: {elapsed:.2?}");
-    Ok(())
+    match s.failure() {
+        Some(f) => Err(format!("the run failed on tick {}", f.tick)),
+        None => Ok(()),
+    }
 }

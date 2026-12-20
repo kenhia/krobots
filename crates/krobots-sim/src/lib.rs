@@ -27,6 +27,8 @@ pub mod life;
 pub mod lob;
 pub mod metrics;
 pub mod movement;
+pub mod orders;
+pub mod random;
 pub mod reference;
 pub mod roster;
 pub mod scoring;

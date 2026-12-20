@@ -73,6 +73,30 @@ pub enum AimContact {
     None,
 }
 
+/// An accepted lob's optional targeting annotation, looked up in the
+/// firing team's step-2 picture for the launch tick (ref-10 §9.6, T20
+/// [council]): "Record whether the contact exists, whether its last
+/// observation was this tick and whether its last observed velocity was
+/// zero. An absent or unknown identity supplies no declared targeting
+/// basis. Record an unknown supplied identity separately from an omitted
+/// annotation." Instrumentation only: it changes nothing in play.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Annotation {
+    /// The request carried none.
+    Omitted,
+    /// It named a contact the team's picture does not hold.
+    Unknown(krobots_api::sensing::ContactId),
+    /// It named a contact in the team's picture.
+    Known {
+        /// The contact.
+        contact: krobots_api::sensing::ContactId,
+        /// Its last observation was on the launch tick.
+        current: bool,
+        /// Its last observed velocity was exactly zero.
+        still: bool,
+    },
+}
+
 /// What an accepted lob's aim neighbourhood held in the team's step-2
 /// picture (ref-9 §9.6 [council]): "Independently record whether the same
 /// neighbourhood contains at least one non-disabled enemy contact last
@@ -491,6 +515,9 @@ pub struct Metrics {
     pub credit_at_first_elimination: BTreeMap<u32, (Credit, Credit)>,
     /// Each accepted lob's aim neighbourhood, by source.
     pub aim: BTreeMap<Source, AimRecord>,
+    /// Each accepted lob's targeting annotation, by source (ref-10 §9.6,
+    /// T20 [council]).
+    pub annotations: BTreeMap<Source, Annotation>,
 }
 
 impl Metrics {
@@ -548,6 +575,27 @@ impl Metrics {
             s.hash_into(h);
             h.word(u64::from(a.current));
             h.word(u64::from(a.stale));
+        }
+        h.len(self.annotations.len());
+        for (s, a) in &self.annotations {
+            s.hash_into(h);
+            match *a {
+                Annotation::Omitted => h.word(0),
+                Annotation::Unknown(c) => {
+                    h.word(1);
+                    h.word(u64::from(c.0));
+                }
+                Annotation::Known {
+                    contact,
+                    current,
+                    still,
+                } => {
+                    h.word(2);
+                    h.word(u64::from(contact.0));
+                    h.word(u64::from(current));
+                    h.word(u64::from(still));
+                }
+            }
         }
     }
 }

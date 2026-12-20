@@ -40,7 +40,7 @@ struct Stander {
     log: Calls,
 }
 impl Controller for Stander {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         self.log.borrow_mut().push(Call {
             tick: view.tick,
             gate: self.gate,
@@ -50,7 +50,7 @@ impl Controller for Stander {
         });
         MoveCommand::default()
     }
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         (self.plan)(self.k, view)
     }
 }
@@ -608,14 +608,17 @@ fn closure_refuses_new_shots_and_waits_for_lobs_in_flight() {
             FireRequest {
                 emitter: 0,
                 aim: at,
+                target: None,
             },
             FireRequest {
                 emitter: 9,
                 aim: at,
+                target: None,
             },
             FireRequest {
                 emitter: 1,
                 aim: at,
+                target: None,
             },
         ]
     }
@@ -1373,6 +1376,7 @@ fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
         let at = |emitter, x, y| FireRequest {
             emitter,
             aim: Aim::Point(Vec2::new(x, y)),
+            target: None,
         };
         match (k, v.tick) {
             (1, 2) => vec![at(0, 215.0, 90.0), at(1, 215.0, 400.0)],
@@ -1596,4 +1600,71 @@ fn a_foul_in_grace_costs_nothing_and_one_after_grace_costs_the_finish() {
     );
     assert_record_reproduces_scores(&s);
     assert_units_reconcile(&s);
+}
+
+/// Sprint 006 pre-build review, acceptance "Firing closure": "A due coach
+/// and active controllers still run while outstanding lobs keep a closed
+/// segment alive. No call occurs after segment end." Ruleset v11 §8 T1
+/// [council]: the coach runs "on each such tick played, irrespective of
+/// how many of its units are active or whether firing has closed". The
+/// scene of `closure_refuses_new_shots_and_waits_for_lobs_in_flight`: firing
+/// closes on 65 and the last lob lands on 80.
+#[test]
+fn coaches_and_controllers_run_until_the_last_lob_lands() {
+    type Ticks = Rc<RefCell<Vec<u32>>>;
+    struct Watch(Ticks);
+    impl Coach for Watch {
+        fn orders(&mut self, v: &CoachView, _: &mut [Option<Order>], _: &mut dyn Draws) {
+            self.0.borrow_mut().push(v.tick);
+        }
+    }
+    struct Watching(Standers, Ticks);
+    impl TeamProgram for Watching {
+        fn name(&self) -> &str {
+            "watching"
+        }
+        fn version(&self) -> &str {
+            "0"
+        }
+        fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+            self.0.controller(setup)
+        }
+        fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
+            Some(Box::new(Watch(self.1.clone())))
+        }
+    }
+    let log = Calls::default();
+    let coach = Ticks::default();
+    let mut rules = duel_rules();
+    rules.params.coach_period = 10;
+    let mut s = Segment::new_unvalidated(
+        rules,
+        arena(),
+        vec![
+            TeamEntry {
+                entrant: 101,
+                gate: 1,
+                roster: Roster::from_groups("gate 1", vec![(1, twin_mortar())]),
+                program: Box::new(Watching(Standers(1, holds, log.clone()), coach.clone())),
+            },
+            side(2, vec![(1, twin_mortar())], holds, &log),
+        ],
+        4,
+    )
+    .unwrap();
+    run_to(&mut s, 0);
+    stun_and_finish(&mut s, 2, 1);
+    lob_at(&mut s, 80, (1, 0, 1), 40, Vec2::new(500.0, 500.0));
+    while !s.finished() {
+        s.step();
+    }
+    assert_eq!((s.firing_closed(), s.tick()), (Some(65), 81));
+    assert_eq!(*coach.borrow(), (0..=80).step_by(10).collect::<Vec<u32>>());
+    let ticks: Vec<u32> = log
+        .borrow()
+        .iter()
+        .filter(|c| c.gate == 1)
+        .map(|c| c.tick)
+        .collect();
+    assert_eq!(ticks, (0..=80).collect::<Vec<u32>>());
 }

@@ -16,15 +16,15 @@
 //!
 //! The simulator is not a dependency, so its paths do not resolve:
 //!
-//! ```compile_fail,E0432
+//! ```compile_fail,E0433
 //! use krobots_sim::segment::Segment;
 //! ```
 //!
-//! ```compile_fail,E0432
+//! ```compile_fail,E0433
 //! use krobots_sim::field::Field; // the whole field, obstacles and gates
 //! ```
 //!
-//! ```compile_fail,E0432
+//! ```compile_fail,E0433
 //! use krobots_sim::unit::Rules; // the rules engine
 //! ```
 //!
@@ -57,14 +57,73 @@
 //! use krobots_api::sensing::UnitUid; // engine unit identities
 //! ```
 //!
+//! A coach has no unit of its own, no private firing results and no
+//! refusal notices (ruleset v11 §6.2 [agreed]; acceptance test
+//! "Information boundary": "The coach cannot read private firing results"):
+//!
+//! ```compile_fail,E0609
+//! fn f(v: &krobots_api::program::CoachView) { let _ = v.results; }
+//! ```
+//!
+//! ```compile_fail,E0609
+//! fn f(v: &krobots_api::program::CoachView) { let _ = v.me; }
+//! ```
+//!
+//! ```compile_fail,E0609
+//! fn f(v: &krobots_api::program::CoachView) { let _ = v.refused; }
+//! ```
+//!
+//! A controller has its own standing order and nobody else's ("Controllers
+//! cannot read other controllers' orders"):
+//!
+//! ```compile_fail,E0609
+//! fn f(v: &krobots_api::program::View) { let _ = v.orders; }
+//! ```
+//!
+//! A random stream supplies draws and nothing else: it cannot be printed,
+//! cloned, seeded, reset or swapped for another, and the engine's stream
+//! is not nameable (ref-10 §6; T13 test "Interface isolation"):
+//!
+//! ```compile_fail,E0277
+//! fn f(d: &mut dyn krobots_api::random::Draws) { let _ = format!("{d:?}"); }
+//! ```
+//!
+//! ```compile_fail,E0599
+//! fn f(d: &mut dyn krobots_api::random::Draws) { let _ = d.clone(); }
+//! ```
+//!
+//! ```compile_fail,E0599
+//! fn f(d: &mut dyn krobots_api::random::Draws) { d.seed(7); }
+//! ```
+//!
+//! ```compile_fail,E0599
+//! fn f(d: &mut dyn krobots_api::random::Draws) { d.reset(); }
+//! ```
+//!
+//! ```compile_fail,E0432
+//! use krobots_api::random::Stream;
+//! ```
+//!
 //! What a team may use, through the same harness:
 //!
 //! ```
 //! use krobots_api::helpers::{heading_to, signed_turn};
-//! use krobots_api::program::{Controller, Mechanics, RosterEntry, TeamProgram, UnitSetup, View};
+//! use krobots_api::orders::{Order, Target, UnitOrder};
+//! use krobots_api::program::{
+//!     Coach, CoachSetup, CoachView, Controller, Mechanics, RosterEntry, TeamProgram, UnitSetup,
+//!     View,
+//! };
+//! use krobots_api::random::Draws;
 //! use krobots_api::sensing::{BroadcastCell, Picture};
 //! let _ = (heading_to, signed_turn, BroadcastCell::of);
-//! let _ = std::mem::size_of::<(Picture, Mechanics, RosterEntry)>();
-//! fn takes(_: &dyn TeamProgram, _: &dyn Controller, _: &UnitSetup, _: &View) {}
-//! let _ = takes;
+//! let _ = std::mem::size_of::<(Picture, Mechanics, RosterEntry, Order, Target, UnitOrder)>();
+//! fn takes(_: &dyn TeamProgram, _: &dyn Controller, _: &dyn Coach, _: &UnitSetup, _: &View) {}
+//! fn reads(v: &CoachView, s: &CoachSetup, d: &mut dyn Draws) -> usize {
+//!     v.orders.len() + s.roster.len() + (d.unit_f64() * 2.0) as usize + d.next_u64() as usize % 2
+//! }
+//! fn mine(v: &View) -> Option<u32> {
+//!     let _standing: &Order = v.order;
+//!     v.refused
+//! }
+//! let _ = (takes, reads, mine);
 //! ```

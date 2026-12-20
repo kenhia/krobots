@@ -1008,3 +1008,109 @@ fn a_lob_due_after_the_last_tick_never_lands() {
     let air: Vec<(u32, u32)> = s.in_flight().iter().map(|l| (l.tick, l.lands_on)).collect();
     assert_eq!(air, vec![(5960, 6000)]);
 }
+
+/// ref-10 §9.6, T20 [council]: "The optional targeting annotation on a lob
+/// request is a team-local enemy contact identity. For an accepted launch,
+/// look it up in the firing team's step-2 picture for that tick. Record
+/// whether the contact exists, whether its last observation was this tick
+/// and whether its last observed velocity was zero. [...] Record an
+/// unknown supplied identity separately from an omitted annotation." And
+/// "The annotation has no effect on request validation, firing results,
+/// random draws, impact, scoring, observations or coach orders."
+#[test]
+fn a_lobs_targeting_annotation_is_recorded_and_changes_nothing() {
+    use crate::catalogue::{Chassis, ComponentId::*, Mount};
+    use crate::unit::{CustomDesign, Part};
+    // A mortar that can see 260 m ahead, and the enemy 200 m away.
+    let spotter = || {
+        UnitChoice::Custom(CustomDesign::new(
+            "Spotter mortar",
+            Chassis::M,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::new(L1),
+                Part::sensor(S2, Mount::Front),
+            ],
+        ))
+    };
+    let mut field = range_field();
+    field.gates[1] = Gate::with_cell_pads(
+        2,
+        Rect::from_corners(Vec2::new(300.0, 80.0), Vec2::new(330.0, 140.0)),
+        Inward::MinusX,
+        30.0,
+    );
+    let play = |annotate: bool| {
+        let (one, _) = recorders(
+            1,
+            spotter(),
+            2,
+            move |k, v| {
+                let aim = |p: Vec2, target| FireRequest {
+                    target: if annotate { target } else { None },
+                    ..lob(p.x, p.y)
+                };
+                match (v.tick, k) {
+                    (1, 0) => vec![lob(315.0, 95.0)],
+                    (1, 1) => vec![aim(Vec2::new(315.0, 125.0), Some(ContactId(77)))],
+                    (90, 0) => v
+                        .picture
+                        .contacts
+                        .first()
+                        .map(|o| aim(o.pos, Some(o.contact)))
+                        .into_iter()
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            },
+            still,
+        );
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            field.clone(),
+            vec![one, idle(2, UnitChoice::Trooper, 2)],
+            3,
+        )
+        .unwrap();
+        // Tick 90 played (L1's cooldown is 80): the picture is the one its
+        // controllers had.
+        run_to(&mut s, 90);
+        let contacts = s.picture(1).unwrap().contacts.clone();
+        (s, contacts)
+    };
+    let (s, at_90) = play(true);
+    let source = |k: usize, tick: u32| Source {
+        gate: 1,
+        roster_index: k,
+        emitter: 0,
+        launch_tick: tick,
+        weapon: Weapon::Lob,
+    };
+    let notes = &s.metrics().annotations;
+    assert_eq!(notes[&source(0, 1)], Annotation::Omitted);
+    assert_eq!(notes[&source(1, 1)], Annotation::Unknown(ContactId(77)));
+    let o = at_90.first().expect("the mortar's team sees the enemy");
+    assert_eq!(
+        notes[&source(0, 90)],
+        Annotation::Known {
+            contact: o.contact,
+            current: o.tick == 90,
+            still: o.velocity == Vec2::default(),
+        }
+    );
+    // Without the annotations the play is the same: only the records and
+    // the hash that covers them differ.
+    let (plain, _) = play(false);
+    assert_eq!(plain.lobs(), s.lobs());
+    assert_eq!(plain.hits(), s.hits());
+    assert_eq!(plain.units(), s.units());
+    assert_eq!(plain.scores(), s.scores());
+    assert_eq!(plain.metrics().aim, s.metrics().aim);
+    assert!(plain
+        .metrics()
+        .annotations
+        .values()
+        .all(|a| *a == Annotation::Omitted));
+    assert_ne!(plain.state_hash(), s.state_hash());
+}

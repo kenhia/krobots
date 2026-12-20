@@ -15,13 +15,32 @@ struct Recorder {
     log: Log,
 }
 impl Controller for Recorder {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
         self.log.borrow_mut().push(format!("view {view:?}"));
+        self.log
+            .borrow_mut()
+            .push(format!("draw {}", draws.next_u64()));
         MoveCommand::default()
     }
 }
 
-/// Records its construction inputs, then each controller records its views.
+/// A coach that records its construction inputs, each view, and a draw.
+struct RecordingCoach {
+    log: Log,
+}
+impl Coach for RecordingCoach {
+    fn orders(&mut self, view: &CoachView, slots: &mut [Option<Order>], draws: &mut dyn Draws) {
+        self.log
+            .borrow_mut()
+            .push(format!("coach {view:?} {}", slots.len()));
+        self.log
+            .borrow_mut()
+            .push(format!("draw {}", draws.unit_f64()));
+    }
+}
+
+/// Records its construction inputs, then each controller and its coach
+/// record their views and draws.
 struct Recorders {
     log: Log,
 }
@@ -37,6 +56,12 @@ impl TeamProgram for Recorders {
         Box::new(Recorder {
             log: self.log.clone(),
         })
+    }
+    fn coach(&self, setup: &CoachSetup) -> Option<Box<dyn Coach>> {
+        self.log.borrow_mut().push(format!("coach setup {setup:?}"));
+        Some(Box::new(RecordingCoach {
+            log: self.log.clone(),
+        }))
     }
 }
 
@@ -69,7 +94,7 @@ struct CaptureUnit {
     seen: Rc<RefCell<Seen>>,
 }
 impl Controller for CaptureUnit {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         self.seen.borrow_mut().views.push((
             view.tick,
             view.me.roster_index,
@@ -225,13 +250,27 @@ fn inputs(
     out
 }
 
+/// Every input line is the same, construction, coach and controller alike.
+/// Random draws are compared apart (H6): they are keyed on the segment
+/// seed and entrant, which the disclosure test changes on purpose, so
+/// they may differ, but never show through an input.
 fn assert_same(base: &[String], other: &[String]) {
-    assert!(base.iter().any(|l| l.starts_with("setup ")));
-    assert!(base.iter().any(|l| l.starts_with("view ")));
-    assert_eq!(base.len(), other.len());
-    for (a, b) in base.iter().zip(other) {
+    for kind in ["setup ", "view ", "coach setup ", "coach ", "draw "] {
+        assert!(base.iter().any(|l| l.starts_with(kind)), "{kind}");
+    }
+    let inputs = |log: &[String]| -> Vec<String> {
+        log.iter()
+            .filter(|l| !l.starts_with("draw "))
+            .cloned()
+            .collect()
+    };
+    let (a, b) = (inputs(base), inputs(other));
+    assert_eq!(a.len(), b.len());
+    for (a, b) in a.iter().zip(&b) {
         assert_eq!(a, b);
     }
+    let draws = |log: &[String]| log.iter().filter(|l| l.starts_with("draw ")).count();
+    assert_eq!(draws(base), draws(other));
 }
 
 /// Ruleset v11 §6.2 T10 [agreed]: "Team code receives no field identifier,
@@ -330,7 +369,7 @@ fn the_published_catalogue_does_not_depend_on_its_storage_order() {
     // A controller that turns toward its choice: the first beam listed.
     struct FirstBeam(Rc<RefCell<Vec<ComponentId>>>);
     impl Controller for FirstBeam {
-        fn command(&mut self, view: &View) -> MoveCommand {
+        fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
             let (id, _) = view.mechanics.catalogue.beams().next().expect("a beam");
             self.0.borrow_mut().push(id);
             MoveCommand::default()

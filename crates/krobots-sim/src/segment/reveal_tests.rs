@@ -42,7 +42,7 @@ struct Eye {
     speed: Speed,
 }
 impl Controller for Eye {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         self.log.borrow_mut().push(Look {
             gate: self.gate,
             k: self.k,
@@ -57,7 +57,7 @@ impl Controller for Eye {
             turn: 0.0,
         }
     }
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         (self.plan)(self.k, view)
     }
 }

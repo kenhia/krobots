@@ -9,6 +9,7 @@
 use krobots_api::geom::Vec2;
 use krobots_api::movement::{wrap_heading, MoveCommand};
 use krobots_api::program::{Aim, Controller, FireRequest, View};
+use krobots_api::random::Draws;
 use krobots_api::sensing::UnitState;
 use krobots_api::unit::Emitter;
 
@@ -60,7 +61,7 @@ impl Controller for WandererUnit {
         ]
     }
 
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         let me = view.me;
         let spec = view.spec;
         // Backing out of a jam: reverse at full speed and turn. Even and odd
@@ -126,7 +127,7 @@ impl Controller for WandererUnit {
         }
     }
 
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         if self.holds_fire {
             return Vec::new();
         }
@@ -161,6 +162,7 @@ impl Controller for WandererUnit {
                     .map(|p| FireRequest {
                         emitter: n,
                         aim: Aim::Heading((-(p.y - me.y)).atan2(p.x - me.x)),
+                        target: None,
                     }),
                 // A lob at the nearest enemy seen this tick that is
                 // comfortably inside its range, so this tick's movement
@@ -176,6 +178,7 @@ impl Controller for WandererUnit {
                     .map(|p| FireRequest {
                         emitter: n,
                         aim: Aim::Point(*p),
+                        target: None,
                     }),
             })
             .collect()

@@ -18,6 +18,8 @@
 use krobots_sim::config::CONFIG_VERSION;
 use krobots_sim::field::Field;
 use krobots_sim::metrics::BeamTally;
+use krobots_sim::orders::OrderOutcome;
+use krobots_sim::random::RANDOM_SERVICE_VERSION;
 use krobots_sim::roster::Roster;
 use krobots_sim::scoring::{show, zero, Credit, Share, TeamScore};
 use krobots_sim::segment::{ScriptedHit, Segment, SetupError, TeamEntry, Weapon};
@@ -230,6 +232,8 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         }
     ));
     line("compute: unmetered".to_string());
+    // Ruleset v11 §10.3 [agreed]: "Record the random-service version".
+    line(format!("random service: {RANDOM_SERVICE_VERSION}"));
     line("field: Crossroads".to_string());
     line(format!("competition seed: {}", m.seed));
     line(format!("segment seed: {:#018x}", s.seed()));
@@ -241,12 +245,28 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     ));
     line(format!(
         "score: {}",
-        if s.scored() {
+        if s.failure().is_some() {
+            "none (a failed run supplies no result)"
+        } else if s.scored() {
             "official"
         } else {
             "unscored (scripted hits: a non-competitive simulation)"
         }
     ));
+    // Ruleset v11 §8, T15 [agreed]: "Record the failure and, where
+    // available, the program, operation, roster position and tick".
+    if let Some(f) = s.failure() {
+        line(format!(
+            "FAILED RUN: gate {} program {} failed in {:?}{} on tick {}: {}",
+            f.gate,
+            f.program,
+            f.operation,
+            f.roster_index
+                .map_or(String::new(), |k| format!(" (roster position {k})")),
+            f.tick,
+            f.message
+        ));
+    }
     let budget = Rules::ref9().params.team_budget;
     for (t, (_, _, roster)) in sorted_teams(m, s) {
         line(format!(
@@ -254,6 +274,16 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
             t.gate, t.entrant, t.roster, t.roster_units, t.deployed, t.program, t.version,
             t.contacts, t.blocks, t.gates, t.pads, t.reveals, t.hit_reports, t.broadcasts
         ));
+        // Ruleset v11 §10.3: coach faults reported apart from controller
+        // faults, by refusal reason, and the absence of a coach named.
+        line(if t.coached {
+            format!(
+                "  coach: {} calls, {} replacements accepted, faults {:?}",
+                t.coach_calls, t.orders_accepted, t.coach_faults
+            )
+        } else {
+            "  coach: none".to_string()
+        });
         let built = Rules::ref9().build_roster(roster);
         if let Ok(built) = built {
             let total: u32 = built.units.iter().map(|u| u.price).sum();
@@ -420,8 +450,30 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         record.fouls.len(),
         show(&record.unpaid, 3)
     ));
+    let refused = s
+        .order_records()
+        .iter()
+        .filter(|r| r.outcome != OrderOutcome::Accepted)
+        .count();
+    line(format!(
+        "orders: {} replacements ({} refused)",
+        s.order_records().len(),
+        refused
+    ));
+    let draws = s.draws();
+    let streams = s.stream_positions();
+    line(format!(
+        "random draws: {} by {} of {} programs",
+        draws.len(),
+        streams.iter().filter(|p| p.2 > 0).count(),
+        streams.len()
+    ));
     let faults: u64 = units.iter().map(|u| u.command_faults).sum();
-    line(format!("ticks: {}, controller faults: {faults}", s.tick()));
+    let calls: u64 = units.iter().map(|u| u.controller_calls).sum();
+    line(format!(
+        "ticks: {}, controller calls: {calls}, controller faults: {faults}",
+        s.tick()
+    ));
     line(format!("final state hash: {:#018x}", s.state_hash()));
     out
 }

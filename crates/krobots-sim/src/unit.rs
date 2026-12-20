@@ -228,6 +228,11 @@ impl Rules {
         if self.params.broadcast_late_period == 0 {
             out.push(RulesProblem::NotPositive("broadcast_late_period"));
         }
+        // "K is the positive coach period in the reference configuration"
+        // (ruleset v11 §8, T1 [council]); the scheduler divides by it.
+        if self.params.coach_period == 0 {
+            out.push(RulesProblem::NotPositive("coach_period"));
+        }
         if u64::from(self.params.hit_share_percent) + u64::from(self.params.stun_share_percent)
             > 100
         {
@@ -714,6 +719,7 @@ mod tests {
         r.params.segment_ticks = 0;
         r.params.broadcast_early_period = 0;
         r.params.broadcast_late_period = 0;
+        r.params.coach_period = 0;
         r.params.hit_share_percent = u32::MAX;
         r.params.stun_share_percent = u32::MAX;
         let p = r.check();
@@ -721,6 +727,7 @@ mod tests {
             "segment_ticks",
             "broadcast_early_period",
             "broadcast_late_period",
+            "coach_period",
         ] {
             assert!(p.contains(&RulesProblem::NotPositive(name)), "{name}");
         }

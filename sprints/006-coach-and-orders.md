@@ -232,11 +232,236 @@ screenshots in `docs/viewer/` were made from seed 20261219 and no longer
 match its play; they are remade at checkpoint 3, when the teams change
 anyway.
 
+### Checkpoint 2: coach, orders, notices, random streams, records
+
+Built to Astra's "Checkpoint 2 implications" (cp1 review) as direction.
+
+**The api (what team code sees).**
+
+- `krobots_api::orders`: `Order` is `Unit(UnitOrder)` or
+  `Scout(ScoutOrder)`; `UnitOrder { mode, waypoint, target, data: [u32; 4] }`
+  with `Target::{Enemy(ContactId), Friend(usize), Point(Vec2)}`;
+  `ScoutOrder::{GoTo(Vec2), Recall}`; the named modes in `orders::mode`.
+- `krobots_api::random::Draws`: a borrowed trait with `next_u64` and
+  `unit_f64` and nothing else. It is passed as `&mut dyn Draws` to each
+  call, separate from the `Copy + Debug` views, so it cannot be kept,
+  printed, cloned, seeded or reset (compile-fail tests).
+- `Coach::orders(&mut self, &CoachView, slots: &mut [Option<Order>], &mut dyn Draws)`:
+  one slot per roster position, each `None` at the start of the call, so
+  the coach cannot return too many or too few. `TeamProgram::coach` builds
+  it (default: none). `CoachView` is its own struct: the tick, the team's
+  reports, picture, arena, roster, mechanics and every standing order. It
+  has no own unit, no firing results and no notices, and no dummy unit.
+- `Controller::command` and `fire` gain `draws: &mut dyn Draws`. `View`
+  gains `order` (its own standing order) and `refused` (a pending notice's
+  tick). `FireRequest` gains `target: Option<ContactId>` (T20) and the
+  `FireRequest::beam` and `FireRequest::lob` constructors.
+
+**The simulator.**
+
+- `orders.rs`: `check` validates a replacement and returns the first
+  reason in the ruled order with every invalid field (`OrderField`).
+  `default_order` gives the T6 defaults. `OrderRecord` records the
+  complete order (as accepted, or as attempted with non-finite values kept
+  bit for bit), the outcome, the reason, the invalid fields and the
+  retained order. `hash_order` covers the kind, mode, coordinates, target
+  presence, kind and value, and all four data words.
+- `random.rs`: the streams (below).
+- `TeamRun` holds, by roster position, the standing orders, pending
+  notices and controller streams, alongside `entries`. It also holds the
+  coach, its stream, and the coach calls, accepted replacements and faults
+  by reason. Waiting units have all of these too.
+- The tick: coaches are built at the start of tick 0. Step 1 builds every
+  deploying unit's controller before placing any unit. In step 3 every due
+  coach is called (`t % coach_period == 0`) before any order is applied;
+  then the orders are applied slot by slot. Then the controllers run: each
+  active unit's notice is taken (delivered once) and its stream lent, and
+  `command` then `fire` are called on the same view, order, notice and
+  stream.
+- `Rules::check` refuses a zero `coach_period`.
+- Failed runs (T15): every program operation is run under `catch_unwind`.
+  A panic records a `Failure` (tick, gate, program, operation, roster
+  position, message), ends the run, and leaves the failed tick unplayed:
+  nothing moves, fires or deploys. `scored()` is then false, and the
+  runner prints `FAILED RUN` and exits with an error.
+- The state hash adds:
+  - the coach period, whether the coach has been built, and the coach's
+    declared state;
+  - the coach stream, calls, accepted replacements and faults by reason;
+  - every standing order and pending notice, by roster position;
+  - every controller stream's identity and position;
+  - each unit's controller calls, every order record and the failure.
+  The draw log is not hashed: the positions determine it.
+- Records for the result and replay: `order_records`, `standing_orders`,
+  `pending_notices`, `draws` (canonical: tick, entrant, coach then roster
+  position, draw number), `stream_positions` and `coach_states`.
+  `TeamSummary` has `coached`, `coach_calls`, `orders_accepted` and
+  `coach_faults`. `UnitSummary` has `controller_calls`.
+- T20: an accepted lob's annotation is recorded in
+  `Metrics::annotations` as `Omitted`, `Unknown(id)` or
+  `Known { contact, current, still }`, looked up in the step-2 picture.
+  The record changes nothing else.
+- The runner adds lines for the random-service version, each team's coach
+  (or `coach: none`), the orders, the random draws and the controller
+  calls, plus a `FAILED RUN` line when the run fails.
+
+**Random streams (what was chosen).** Random service
+`krobots-team-random-v1`, HMAC-SHA-256 from the RustCrypto `hmac` 0.12 and
+`sha2` 0.10 crates, as dependencies of `krobots-sim` only.
+
+- **Stream key:** `HMAC(segment seed as 8 bytes BE, "krobots
+  team-randomness v1" ‖ 0x00 ‖ entrant as 8 bytes BE ‖ role)`. The role is
+  `0x01` for the coach, or `0x02` followed by the roster position as 8
+  bytes BE for a controller.
+- **Draw `n`:** the first 8 bytes, big-endian, of
+  `HMAC(key, "draw" ‖ n as 8 bytes BE)`.
+- **`unit_f64`:** the top 53 bits divided by 2^53.
+- **Counters:** a counter that would wrap panics, which fails the run.
+- **Tests:** RFC 4231 cases 1, 2 and 6 check the library. Six streams
+  pinned at draws 0, 1, 2 and 1000 were computed independently with
+  Python's `hmac` module.
+- **Draw log:** every draw is logged per stream with its tick, entrant,
+  role, number, kind (`Word` or `Unit`) and the 64-bit word, so the log
+  does not depend on call order. Ken's ruling lists entrant, program,
+  tick, draw number and value; the kind is added so a unit draw's exact
+  value can be recomputed.
+- **Who gets a stream:** `runs_team_code(kind)` decides, never
+  `UnitKind::is_standard`. It returns true for every kind while scouts run
+  team code. It gives each roster position a stream from the start, so
+  waiting units have one too.
+
+**Tests against the T items** (new files `segment/coach_tests.rs`,
+`orders.rs`, `random.rs`, plus additions to `program_tests.rs`,
+`scoring_tests.rs`, `lob_tests.rs`, `unit.rs` and the boundary doc
+tests).
+
+Pre-build acceptance table:
+
+| Row | Test |
+| --- | --- |
+| Tick 0 | `the_tick_0_coach_sees_the_survey_and_first_deployment_and_its_order_is_used` |
+| Coach period | `the_coach_runs_on_tick_0_and_every_period_and_a_zero_period_is_refused` (20, 7, 1; zero refused) |
+| Waiting unit | `a_waiting_unit_starts_with_the_latest_replacement_and_its_first_draw` |
+| Stun and reboot | `orders_notices_results_state_and_streams_carry_through_stun_and_reboot` |
+| Fault isolation | `one_malformed_replacement_leaves_the_others_effective` (with the T14 counts) |
+| Information boundary | boundary doc tests: `CoachView` has no `results`, `me` or `refused`; `View` has no `orders` |
+| Hidden geometry | `program_inputs_disclose_…_obstacle_or_opponent` now records a coach's construction and every coach view too |
+| Fixed scout | not in this sprint (T17, T18: sprint 007) |
+| Replay coverage | `coach_memory_a_waiting_units_order_and_one_data_word_are_in_the_hash` |
+| Fairness | `a_coached_segment_ignores_team_unit_and_field_array_order` (full mixed against scout net, both coached, 200 ticks, four reorderings) |
+| Reset | `a_reused_program_starts_every_segment_fresh` |
+| Firing closure | `coaches_and_controllers_run_until_the_last_lob_lands` (scoring_tests) |
+
+T7 notify tests:
+
+| Row | Test |
+| --- | --- |
+| Refusal on 20 in both portions, gone on 21 | `a_refusal_notice_reaches_both_portions_once` |
+| Refusal on 0, deploys on 46 | `a_waiting_units_notice_survives_unchanged_slots` |
+| Accepted replacement clears, even identical | `an_accepted_replacement_clears_a_notice_even_when_identical` |
+| Refusal during stun with pending results | the stun-and-reboot test |
+| Notice-only hash difference | `the_hash_covers_pending_notices` |
+| XS scout ignores notices | not in this sprint (fixed scout) |
+
+T13 random tests:
+
+| Row | Test |
+| --- | --- |
+| Known answers | `hmac_sha256_matches_rfc_4231`, `streams_give_their_pinned_words`, `the_unit_interval_includes_zero_and_excludes_one` |
+| Opening variation | `a_coach_can_open_differently_by_seed_and_replays_its_choice` |
+| Independent programs, controller phases | `every_program_has_its_own_stream_and_both_portions_share_one` |
+| Extra draws | `extra_draws_move_only_their_own_stream` |
+| Call order, gate storage | the fairness test (entrants 9000 and 17 at gates 1 and 3), plus `draws_match_their_streams` on every run: each draw recomputed from the segment seed, entrant and role |
+| Waiting and stun | the waiting-unit and stun tests |
+| Replay inspection | `inspecting_a_segment_draws_nothing` |
+| Reset | `a_reused_program_starts_every_segment_fresh` |
+| Interface isolation | boundary doc tests: no `Debug`, `clone`, `seed` or `reset`, and `Stream` is not nameable |
+| Fixed scout | not in this sprint |
+
+Also tested:
+
+- T5 and T7 field by field: `legal_orders_are_accepted`,
+  `refusals_take_the_first_reason_and_list_every_field`,
+  `negative_zero_is_made_positive` and
+  `the_hash_sees_every_field_of_an_order`.
+- T15: `a_panicking_program_fails_the_run_and_nothing_of_its_tick_is_played`
+  covers coach construction, a coach call, a controller and controller
+  construction.
+- T20: `a_lobs_targeting_annotation_is_recorded_and_changes_nothing`.
+
+Every compile-fail doc test was also compiled as an ordinary test once, to
+confirm it fails for its intended reason, because rustdoc does not check
+the error code.
+
+**Hashes at checkpoint 2.** Play is unchanged: the seed 7 result record
+is identical line for line to the fix round's, apart from the new lines.
+The hashes change because the hash now covers the new state.
+
+| Arguments | After the fix round | Checkpoint 2 |
+| --- | --- | --- |
+| `--seed 7` | `0x5c3e00aca358adf5` | `0x371615f30cbfc7a6` |
+| `--seed 20261219` | `0xed71eb6427929cbf` | `0xc6330dc7347ad632` |
+| `--seed 7 --gate1 "Mortar battery" --gate2 "Unarmed wall"` | `0xb97250c72c1c19cc` | `0x4384cc1fdb048db6` |
+| `--seed 20261219 --scripted-hits` | `0x268198231619383a` | `0xf1e04bdf7ff5910b` |
+
+`just check`: 426 tests pass.
+
+| Suite | Tests |
+| --- | --- |
+| api | 29 |
+| sim | 325 + 4 doc |
+| run boundary | 2 |
+| run replay | 11 |
+| shell | 35 |
+| teams | 1 + 19 doc |
+
+**Left for checkpoint 3:**
+
+- the teams (they compile against the new signatures but use no coach or
+  draws yet);
+- the managers' README, whose replay contract still says "No randomness
+  of its own";
+- versions bumped to `draft-11` and `ref-10`, and the hashes re-pinned.
+
 ## Council and decide-with-Ken lines
 
-None at checkpoint 1: nothing in this checkpoint needed a reading of the
-rules that the text does not settle.
+None at checkpoint 1. At checkpoint 2, readings the text does not quite
+settle, each taken conservatively and named in the code (council lines,
+none needing Ken):
+
+1. **Orders for a disabled roster position.** "An order for a disabled
+   roster position has no effect on play" and "A disabled unit receives no
+   further notices". Such a replacement is still checked and recorded: if
+   accepted it becomes the standing order, with no effect on play; if
+   refused it counts as a coach fault but sets no notice.
+2. **Negative zero.** "Zero coordinates are represented as positive zero"
+   is read as canonicalization: an accepted `-0.0` coordinate is stored as
+   `+0.0`, not refused.
+3. **Scouts get a random stream this sprint.** They run team code until
+   sprint 007, so they are "team-written controllers" for now. "The current
+   XS spec scout controller uses no random stream" takes effect with the
+   fixed controller: one line in `runs_team_code`.
+4. **What counts as a controller call (T14).** One execution, `command`
+   and `fire` together, counts as one call.
+5. **Several programs failing on one tick (T15).** Every program due that
+   tick is still called, and the failure recorded is the lowest gate, then
+   the lowest roster position. The text asks only to "record the failure".
+6. **A panic in `replay_state` is not a recorded failure.** Astra's T15
+   reasoning includes replay-state operations, but `state_hash` and the
+   result accessors take `&self` and are called by tools as well as by
+   play. A panic there propagates to the caller, which aborts the run with
+   no result: the same outcome, but without a `Failure` record. Open for
+   the council: whether the recorded failure must cover this case.
+7. **The T20 annotation on a beam request** is ignored. T20 speaks of
+   lob requests only.
+8. **When coaches are built.** At the start of tick 0, before step 1,
+   rather than at segment setup, so that a panic there is a failed run
+   like any other. T3 says only "Each segment starts with fresh coach
+   state".
 
 ## Repaired in passing
 
-Nothing yet.
+- `crates/krobots-teams/src/boundary.rs`: three negative tests documented
+  error `E0432` for `use krobots_sim::…`, but the compiler gives `E0433`.
+  Corrected (the code is documentation only; found while confirming each
+  negative test's reason).

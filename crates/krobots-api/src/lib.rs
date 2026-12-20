@@ -10,8 +10,12 @@
 //! this crate has no dependencies, so no type reachable from it can be
 //! anything but its own or the standard library's.
 //!
-//! - [`program`]: [`program::TeamProgram`], [`program::Controller`], the
-//!   [`program::View`] a controller reads each tick and what it returns.
+//! - [`program`]: [`program::TeamProgram`], [`program::Coach`],
+//!   [`program::Controller`], the [`program::CoachView`] and
+//!   [`program::View`] they read and what they return.
+//! - [`orders`]: the coach's orders.
+//! - [`random`]: [`random::Draws`], a program's borrowed private random
+//!   stream.
 //! - [`sensing`]: the team picture and the records in it.
 //! - [`unit`] and [`catalogue`]: built designs and the component catalogue.
 //! - [`config`]: the match parameters and movement constants.
@@ -26,7 +30,9 @@ pub mod config;
 pub mod geom;
 pub mod helpers;
 pub mod movement;
+pub mod orders;
 pub mod program;
+pub mod random;
 pub mod sensing;
 pub mod unit;
 

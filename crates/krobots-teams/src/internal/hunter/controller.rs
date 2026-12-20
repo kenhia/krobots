@@ -8,6 +8,7 @@
 use krobots_api::geom::Vec2;
 use krobots_api::movement::{wrap_heading, MoveCommand};
 use krobots_api::program::{Aim, Controller, FireRequest, FriendStatus, View};
+use krobots_api::random::Draws;
 use krobots_api::sensing::{Observation, TeamLabel, UnitState};
 use krobots_api::unit::Emitter;
 
@@ -120,7 +121,7 @@ impl Controller for HunterUnit {
         vec![u64::from(self.stuck), u64::from(self.escape)]
     }
 
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         let me = view.me;
         let spec = view.spec;
         // Backing out of a jam: reverse and turn. Unlike Wanderer every unit
@@ -175,7 +176,7 @@ impl Controller for HunterUnit {
         }
     }
 
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         let me = view.me.pos;
         // Where the teammates were at their last report. Only active ones
         // report a position; a stunned or disabled teammate is left out,
@@ -227,6 +228,7 @@ impl Controller for HunterUnit {
                     .map(|o| FireRequest {
                         emitter: n,
                         aim: Aim::Heading((-(o.pos.y - me.y)).atan2(o.pos.x - me.x)),
+                        target: None,
                     }),
                 Emitter::Lob(_, l) => {
                     let ok = |p: Vec2| {
@@ -245,6 +247,7 @@ impl Controller for HunterUnit {
                         .map(|p| FireRequest {
                             emitter: n,
                             aim: Aim::Point(p),
+                            target: None,
                         })
                 }
             })

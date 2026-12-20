@@ -33,7 +33,7 @@ struct Recorder {
     speed: SpeedPlan,
 }
 impl Controller for Recorder {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         self.log.borrow_mut().push(Seen {
             k: self.k,
             tick: view.tick,
@@ -45,7 +45,7 @@ impl Controller for Recorder {
             turn: 0.0,
         }
     }
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         (self.fire)(self.k, view)
     }
 }
@@ -109,6 +109,7 @@ pub(super) fn lob(x: f64, y: f64) -> FireRequest {
     FireRequest {
         emitter: 0,
         aim: Aim::Point(Vec2::new(x, y)),
+        target: None,
     }
 }
 
@@ -249,6 +250,7 @@ fn request_results_are_private_ordered_and_supplied_once() {
                     FireRequest {
                         emitter: 0,
                         aim: Aim::Point(Vec2::new(1.0, 1.0)),
+                        target: None,
                     },
                     beam(1, f64::NAN),
                     beam(1, PI),

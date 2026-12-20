@@ -1,33 +1,44 @@
 //! The team program and controller contracts, and everything they are
 //! given and give back (ruleset v11 §6.2, §8, §10.3; ref-10 §6).
 //!
-//! A [`TeamProgram`] is a team's code. The simulator asks it for one
-//! [`Controller`] per unit as the unit deploys, handing it a [`UnitSetup`].
-//! Each tick an active unit's controller receives a [`View`] and returns a
-//! [`MoveCommand`] and its [`FireRequest`]s. Nothing else passes between a
-//! team and the simulator.
+//! A [`TeamProgram`] is a team's code. At the start of a segment the
+//! simulator asks it for its [`Coach`], if it has one, handing it a
+//! [`CoachSetup`]; and for one [`Controller`] per unit as the unit deploys,
+//! handing it a [`UnitSetup`]. On tick 0 and every coach period after, the
+//! coach receives a [`CoachView`] and fills one order slot per roster
+//! position. Each tick an active unit's controller receives a [`View`],
+//! with its standing order, and returns a [`MoveCommand`] and its
+//! [`FireRequest`]s. Coach and controllers also borrow their own private
+//! random stream ([`Draws`]) for each call. Nothing else passes between a
+//! team and the simulator (ruleset v11 §7, T8 [council]: "There is no
+//! additional unit-to-unit, unit-to-coach or coach-to-unit message
+//! channel").
 
 use crate::catalogue::Catalogue;
 use crate::config::{MatchParams, MovementParams};
 use crate::geom::{Rect, Vec2};
 use crate::movement::MoveCommand;
-use crate::sensing::Picture;
+use crate::orders::Order;
+use crate::random::Draws;
+use crate::sensing::{ContactId, Picture};
 use crate::unit::UnitSpec;
 
 /// A unit controller (ref-7 §6). Each tick it gives one movement command
 /// and, if it has emitters, its firing requests. It sees only its
-/// [`View`].
+/// [`View`] and draws only from its own stream.
 pub trait Controller {
-    /// This tick's command.
-    fn command(&mut self, view: &View) -> MoveCommand;
+    /// This tick's command. `draws` is the controller's private random
+    /// stream, borrowed for this call.
+    fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand;
 
     /// This tick's firing requests, in the order they are to be taken
     /// (ref-8 §4.9). Called right after [`Controller::command`], on the same
-    /// tick and the same view: together the two calls are the unit's one
-    /// command. Aims are absolute and taken from the unit's position after
-    /// movement. The default fires nothing.
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
-        let _ = view;
+    /// tick, the same view and the same stream: together the two calls are
+    /// the unit's one command (ruleset v11 §10.3, T12). Aims are absolute
+    /// and taken from the unit's position after movement. The default
+    /// fires nothing.
+    fn fire(&mut self, view: &View, draws: &mut dyn Draws) -> Vec<FireRequest> {
+        let _ = (view, draws);
         Vec::new()
     }
 
@@ -35,14 +46,35 @@ pub trait Controller {
     /// (N8): the state hash covers it, so two runs that agree on the hash
     /// agree on what every controller will do next.
     ///
-    /// The contract (council, sprint 001 checkpoint 4, Astra's wording):
-    /// "A controller must declare all persistent private state that can
-    /// affect a future command. Its replay-state operation must be
-    /// deterministic and side-effect-free. The empty default is for
-    /// stateless controllers. Replay comparisons assume identical fixed
-    /// match inputs and complete declarations by team authors." Likewise a
-    /// [`TeamProgram`] must hold no mutable state that affects future
-    /// deployments outside this contract.
+    /// The contract (ruleset v11 §10.3, T12 [council]): "Each coach and
+    /// controller declares all persistent private state capable of
+    /// affecting a future output. Its replay-state operation is
+    /// deterministic and side-effect-free. An empty declaration is valid
+    /// only when there is no such state." State kept from random draws is
+    /// included.
+    fn replay_state(&self) -> Vec<u64> {
+        Vec::new()
+    }
+}
+
+/// A team's coach (ruleset v11 §8; ref-10 §6). It runs on tick 0 and every
+/// coach period after, before the controllers, on the same observations,
+/// whatever its units are doing (T1 [council]). "Its only output affecting
+/// play is the set of orders specified in the reference configuration. It
+/// cannot command movement or firing directly" (T2 [agreed]).
+pub trait Coach {
+    /// One coach call. `slots` has one entry per roster position, in
+    /// deployment order, each `None` when the call begins. Leave a slot
+    /// `None` to keep that unit's standing order; set it to a complete
+    /// replacement to change it. Replacements are checked one by one: a
+    /// malformed one is refused and the old order stands (ref-10 §6 T7).
+    /// The coach is not told which were refused; the next call's
+    /// [`CoachView::orders`] shows the standing orders that resulted.
+    /// `draws` is the coach's private random stream, borrowed for this call.
+    fn orders(&mut self, view: &CoachView, slots: &mut [Option<Order>], draws: &mut dyn Draws);
+
+    /// The coach's private state, as words, for replay comparison, under
+    /// the same contract as [`Controller::replay_state`].
     fn replay_state(&self) -> Vec<u64> {
         Vec::new()
     }
@@ -65,6 +97,26 @@ pub trait TeamProgram {
     fn version(&self) -> &str;
     /// The controller for one roster unit, called once, when it deploys.
     fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller>;
+    /// The team's coach, called once at the start of each segment, before
+    /// tick 0's coach call. The default is no coach: "A team supplying
+    /// none makes no order changes" (ref-10 §6 T3 [council]), so its units
+    /// keep their default orders.
+    fn coach(&self, setup: &CoachSetup) -> Option<Box<dyn Coach>> {
+        let _ = setup;
+        None
+    }
+}
+
+/// What a team program is given to build its coach: the same permitted
+/// static information as [`UnitSetup`], without a unit.
+#[derive(Clone, Copy, Debug)]
+pub struct CoachSetup<'a> {
+    /// The team's whole roster, in deployment order.
+    pub roster: &'a [RosterEntry],
+    /// The field as the team knows it before sensing.
+    pub arena: &'a Arena,
+    /// The public mechanics in force.
+    pub mechanics: &'a Mechanics,
 }
 
 /// What a team program is given to build one unit's controller: the unit's
@@ -220,6 +272,30 @@ pub struct Arena {
     pub teams: usize,
 }
 
+/// Everything a coach may see on one of its calls (ruleset v11 §6.2, T2
+/// [agreed] as amended by the refusal notice): the shared team inputs and
+/// "the standing order for every roster unit, as it stood before this
+/// coach call". It holds no unit of its own, no unit's private firing
+/// results and no refusal notice.
+#[derive(Clone, Copy, Debug)]
+pub struct CoachView<'a> {
+    /// The tick.
+    pub tick: u32,
+    /// The team's roster with each unit's last report, in roster order.
+    pub team: &'a [FriendlyReport],
+    /// The team picture, this tick's observations included.
+    pub picture: &'a Picture,
+    /// The field as the team knows it before sensing.
+    pub arena: &'a Arena,
+    /// The team's whole roster, in deployment order.
+    pub roster: &'a [RosterEntry],
+    /// The public mechanics in force.
+    pub mechanics: &'a Mechanics,
+    /// Every roster unit's standing order before this call, by roster
+    /// position, waiting, stunned and disabled units included.
+    pub orders: &'a [Order],
+}
+
 /// Everything a controller may see on one tick.
 #[derive(Clone, Copy, Debug)]
 pub struct View<'a> {
@@ -246,6 +322,16 @@ pub struct View<'a> {
     /// next observation step and are supplied once, on the controller's
     /// next call. A stun does not discard pending results.").
     pub results: &'a [FireResult],
+    /// Its own unit's standing order (ref-10 §6 T6 [council]: "A
+    /// controller receives its standing order on every call"), after this
+    /// tick's coach call if there was one.
+    pub order: &'a Order,
+    /// A pending order-refusal notice: the tick on which the coach's
+    /// replacement for this unit was refused, and nothing else (ruleset
+    /// v11 §6.2 [agreed]: "It supplies neither the refused order nor the
+    /// reason for refusal"). Supplied once, to this call's `command` and
+    /// `fire` alike; kept for a waiting or stunned unit until it next runs.
+    pub refused: Option<u32>,
 }
 
 /// What a firing request aims at (ref-8 §4.9 [council]): "A beam request
@@ -267,6 +353,32 @@ pub struct FireRequest {
     pub emitter: usize,
     /// Its aim.
     pub aim: Aim,
+    /// An optional targeting annotation for a lob: the enemy contact it is
+    /// meant for (ref-10 §9.6, T20 [council]). Recorded for instrumentation
+    /// only: it "has no effect on request validation, firing results,
+    /// random draws, impact, scoring, observations or coach orders". Use
+    /// `None` for a beam or to leave it out.
+    pub target: Option<ContactId>,
+}
+
+impl FireRequest {
+    /// A beam request on an absolute heading.
+    pub fn beam(emitter: usize, heading: f64) -> Self {
+        Self {
+            emitter,
+            aim: Aim::Heading(heading),
+            target: None,
+        }
+    }
+
+    /// A lob request at an absolute field point, without an annotation.
+    pub fn lob(emitter: usize, point: Vec2) -> Self {
+        Self {
+            emitter,
+            aim: Aim::Point(point),
+            target: None,
+        }
+    }
 }
 
 /// Why a firing request was refused (ref-9 §4.9 [council]). Where several
