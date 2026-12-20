@@ -1732,6 +1732,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "krobots-scout"
+version = "0.1.0"
+dependencies = [
+ "krobots-api",
+]
+
+[[package]]
 name = "krobots-shell"
 version = "0.1.0"
 dependencies = [
@@ -1747,6 +1754,7 @@ version = "0.1.0"
 dependencies = [
  "hmac",
  "krobots-api",
+ "krobots-scout",
  "num-bigint",
  "num-integer",
  "num-rational",

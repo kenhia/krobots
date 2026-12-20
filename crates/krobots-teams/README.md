@@ -102,10 +102,11 @@ Construction is deterministic from its setup. It gets no observation and
 no random draw, and a program keeps no mutable state between constructions:
 each segment starts fresh.
 
-**This sprint only:** the XS spec scout runs your team's controller, like
-any other unit. From sprint 007 the simulator supplies the fixed scout
-controller. It uses its permitted observations and its scout order, makes
-no random decisions, and receives no other team-program input.
+The XS spec scout is the exception: since sprint 007 the simulator
+supplies its fixed controller (`scout-1`, in the `krobots-scout` crate),
+and your `controller` is never called for one. It uses the permitted
+observations and its scout order, makes no random decisions, and receives
+no other team-program input.
 
 ### The coach
 
@@ -134,12 +135,17 @@ is your own bookkeeping (Hunter's `group.rs` is one way, free to copy).
   `ESCORT`, `RETREAT`); 5 to 15 are yours. A named mode describes the
   coach's declared intent; your controllers decide how to carry it out,
   and the simulator never checks that a unit obeyed it.
-- `Order::Scout(ScoutOrder)` for an XS spec scout: `GoTo(point)` or
-  `Recall`.
+- `Order::Scout(ScoutOrder)` for an XS spec scout: `GoTo { point,
+  keep_away }` or `Recall`. With `keep_away` true the scout tries to stay
+  160 m from recently observed active enemies; `Recall` takes it back to
+  the centre of its own gate with keep-away off. The scout runs the
+  league's fixed controller (`scout-1`, in the `krobots-scout` crate), not
+  yours: your program is never asked to build one.
 
 Before the first coach call each unit holds its default: `HOLD` at its own
-pad, or `GoTo` its own pad for a scout. A waiting or stunned unit keeps the
-latest accepted order and starts from it when it deploys or reboots.
+pad, or `GoTo { point: own pad, keep_away: true }` for a scout. A waiting
+or stunned unit keeps the latest accepted order and starts from it when it
+deploys or reboots.
 
 The simulator checks a replacement's structure only, never whether it is
 sensible: the wrong kind for the unit, a mode above 15, a target not in the

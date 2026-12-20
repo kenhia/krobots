@@ -187,9 +187,19 @@ fn programs_receive_the_roster_designs_pads_deployment_ticks_and_mechanics() {
         // order, in the deployment order the team set").
         let gate = field.gate(gates[team]).expect("gate");
         let seen = seen[team].borrow();
-        // One construction per unit, in deployment order, each with its own
-        // design and the whole roster.
-        assert_eq!(seen.setups.len(), built.units.len(), "team {team}");
+        // One construction per unit the team's code runs, in deployment
+        // order, each with its own design and the whole roster. An XS spec
+        // scout runs the league's fixed controller, which the simulator
+        // builds itself (ruleset v11 §3.2, T17: "A team's factory is never
+        // asked"), so it is never one of them.
+        let team_units: Vec<usize> = (0..built.units.len())
+            .filter(|&k| built.units[k].kind != crate::unit::UnitKind::Scout)
+            .collect();
+        assert!(
+            team_units.len() < built.units.len(),
+            "team {team} has scouts"
+        );
+        assert_eq!(seen.setups.len(), team_units.len(), "team {team}");
         assert!(!seen.views.is_empty(), "team {team}");
         let roster_seen = &seen.setups[0].2;
         assert_eq!(roster_seen.len(), built.units.len());
@@ -199,7 +209,7 @@ fn programs_receive_the_roster_designs_pads_deployment_ticks_and_mechanics() {
             assert_eq!(entry.deploys_on, rules.params.deployment_tick(k as u32));
             assert_eq!(entry.pad, gate.pads[k], "pad of roster unit {k}");
         }
-        for (k, (index, spec, roster, arena, m)) in seen.setups.iter().enumerate() {
+        for (&k, (index, spec, roster, arena, m)) in team_units.iter().zip(seen.setups.iter()) {
             assert_eq!(*index, k);
             assert_eq!(*spec, built.units[k]);
             assert_eq!(roster, roster_seen);

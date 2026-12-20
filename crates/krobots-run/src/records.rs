@@ -28,7 +28,7 @@ use krobots_sim::geom::Vec2;
 use krobots_sim::orders::{Order, OrderOutcome, OrderRecord, ScoutOrder, Target};
 use krobots_sim::random::{DrawKind, DrawRecord, Role, RANDOM_SERVICE_VERSION};
 use krobots_sim::segment::Segment;
-use krobots_sim::RULES_VERSION;
+use krobots_sim::{RULES_VERSION, SCOUT_CONTROLLER_VERSION};
 
 use crate::BUILD;
 
@@ -86,8 +86,16 @@ fn order(o: &Order) -> String {
                 u.data[3]
             )
         }
-        Order::Scout(ScoutOrder::GoTo(p)) => {
-            format!("{{\"kind\":\"scout\",\"go_to\":{}}}", point(*p))
+        // ref-11 §6 [agreed]: "Every recorded `GoTo`, accepted or refused,
+        // carries the flag (JSON `"keep_away":true` or `"keep_away":false`)."
+        Order::Scout(ScoutOrder::GoTo {
+            point: p,
+            keep_away,
+        }) => {
+            format!(
+                "{{\"kind\":\"scout\",\"go_to\":{},\"keep_away\":{keep_away}}}",
+                point(*p)
+            )
         }
         Order::Scout(ScoutOrder::Recall) => "{\"kind\":\"scout\",\"recall\":true}".to_string(),
     }
@@ -150,10 +158,11 @@ pub fn order_line(r: &OrderRecord) -> String {
 pub fn records(s: &Segment) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "{{\"record\":\"header\",\"build\":{},\"rules\":{},\"configuration\":{},\"random_service\":{},\"segment_seed\":{},\"ticks_played\":{},\"final_state_hash\":{}}}\n",
+        "{{\"record\":\"header\",\"build\":{},\"rules\":{},\"configuration\":{},\"scout_controller\":{},\"random_service\":{},\"segment_seed\":{},\"ticks_played\":{},\"final_state_hash\":{}}}\n",
         text(BUILD),
         text(RULES_VERSION),
         text(CONFIG_VERSION),
+        text(SCOUT_CONTROLLER_VERSION),
         text(RANDOM_SERVICE_VERSION),
         hex(s.seed()),
         s.tick(),

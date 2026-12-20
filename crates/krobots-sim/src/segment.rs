@@ -718,16 +718,30 @@ fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// stream (ref-10 §6: "one private deterministic random stream to each
 /// coach and each team-written unit controller"). Not
 /// [`UnitKind::is_standard`]: the Trooper is standard hardware running
-/// its team's controller (Astra, sprint 006 checkpoint 1).
-///
-/// Every kind, for now: until sprint 007 builds the XS spec scout's fixed
-/// controller (T17, T18), scouts run their team's controller too, a known
-/// one-sprint departure from ruleset §3.2 (sprint 006 record). When the
-/// fixed controller arrives, `Scout` returns `false` here ("The current XS
-/// spec scout controller uses no random stream").
+/// its team's controller (Astra, sprint 006 checkpoint 1). The XS spec
+/// scout runs the league's fixed controller (ruleset v11 §3.2, T17), which
+/// "uses no random stream" (ref-10 §6) and is never asked of the team's
+/// factory.
 fn runs_team_code(kind: UnitKind) -> bool {
     match kind {
-        UnitKind::Custom | UnitKind::Trooper | UnitKind::Scout => true,
+        UnitKind::Custom | UnitKind::Trooper => true,
+        UnitKind::Scout => false,
+    }
+}
+
+/// The controller for a deploying unit: the league's fixed scout
+/// controller for an XS spec scout (T17: "The simulator selects and
+/// constructs the fixed controller for every XS spec scout, irrespective of
+/// the team program or roster in which it appears"), otherwise the team's
+/// factory, as a program operation.
+fn build_controller(
+    program: &dyn TeamProgram,
+    setup: &UnitSetup,
+) -> Result<Box<dyn Controller>, String> {
+    if runs_team_code(setup.spec.kind) {
+        guarded(|| program.controller(setup))
+    } else {
+        Ok(Box::new(krobots_scout::ScoutController::new(setup)))
     }
 }
 
@@ -1126,7 +1140,7 @@ impl Segment {
                     arena: &team.arena,
                     mechanics: &self.mechanics,
                 };
-                let controller = match guarded(|| team.program.controller(&setup)) {
+                let controller = match build_controller(team.program.as_ref(), &setup) {
                     Ok(c) => c,
                     Err(message) => {
                         failures.push((team.id.0, slot.index, Operation::BuildController, message));

@@ -201,7 +201,7 @@ impl Controller for Seer {
         self.note(view, false);
         let target_speed = match view.order {
             Order::Unit(o) => 0.05 * f64::from(o.mode),
-            Order::Scout(ScoutOrder::GoTo(_)) => 0.1,
+            Order::Scout(ScoutOrder::GoTo { .. }) => 0.1,
             Order::Scout(ScoutOrder::Recall) => 0.0,
         };
         MoveCommand { target_speed, turn }
@@ -541,7 +541,7 @@ fn the_tick_0_coach_sees_the_survey_and_first_deployment_and_its_order_is_used()
     fn first(v: &CoachView, slots: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {
         if v.tick == 0 {
             // Balanced deploys its scout first.
-            slots[0] = Some(Order::Scout(ScoutOrder::GoTo(Vec2::new(700.0, 450.0))));
+            slots[0] = Some(Order::Scout(ScoutOrder::go_to(Vec2::new(700.0, 450.0))));
             slots[unscout(v.roster)] = Some(Order::Unit(UnitOrder {
                 mode: 2,
                 waypoint: Vec2::new(700.0, 450.0),
@@ -576,18 +576,21 @@ fn the_tick_0_coach_sees_the_survey_and_first_deployment_and_its_order_is_used()
     assert!(roster.iter().any(|e| e.spec.kind == UnitKind::Scout));
     for (k, o) in coach.orders.iter().enumerate() {
         let want = match roster[k].spec.kind {
-            UnitKind::Scout => Order::Scout(ScoutOrder::GoTo(roster[k].pad)),
+            UnitKind::Scout => Order::Scout(ScoutOrder::go_to(roster[k].pad)),
             _ => Order::Unit(UnitOrder::new(0, roster[k].pad)),
         };
         assert_eq!(*o, want);
     }
-    let first = call(&a.calls, 0, 0, false);
+    // The scout's order is its standing order from tick 0. Since sprint 007
+    // its controller is the league's fixed one (T17), so the team's own
+    // controllers are never called for it.
+    let team1 = s.teams.iter().find(|t| t.id.0 == 1).unwrap();
     assert_eq!(
-        first.order,
-        Order::Scout(ScoutOrder::GoTo(Vec2::new(700.0, 450.0)))
+        team1.orders[0],
+        Order::Scout(ScoutOrder::go_to(Vec2::new(700.0, 450.0)))
     );
-    assert_eq!(call(&a.calls, 0, 0, true).order, first.order);
-    assert_eq!(first.refused, None);
+    assert_eq!(team1.notices[0], None);
+    assert!(ticks_of(&a.calls, 0).is_empty());
     // The other unit's order stands until it deploys.
     let k = unscout(roster);
     let deploys = roster[k].deploys_on;
@@ -988,7 +991,7 @@ fn busy(v: &CoachView, slots: &mut [Option<Order>], d: &mut dyn Draws, memory: &
         let waypoint = seen.map_or(v.roster[k].pad, |o| o.pos);
         *slot = Some(
             if r.is_multiple_of(5) && v.roster[k].spec.kind == UnitKind::Scout {
-                Order::Scout(ScoutOrder::GoTo(waypoint))
+                Order::Scout(ScoutOrder::go_to(waypoint))
             } else {
                 Order::Unit(UnitOrder {
                     mode: ((r >> 8) % 17) as u8,

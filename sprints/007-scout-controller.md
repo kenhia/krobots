@@ -1,0 +1,152 @@
+# 007 — The XS spec scout's fixed controller (scout-1)
+
+korg proposal 5601, work item 5595. Branch `007-scout-controller`.
+Overseen sprint: Opus implements as a background subagent, unattended; the
+overseer and Astra review at each of three checkpoints, and the ship waits
+for the overseer's clearance.
+
+## Goal
+
+Build the fixed controller every XS spec scout runs, to the council's
+specification `planning/scout-controller/scout-controller.md` (`scout-1`,
+draft 4) under ruleset draft v12 and reference configuration ref-11, with
+Ken's keep-away setting of 2026-12-20 (`ScoutOrder::GoTo { point,
+keep_away }`). The specification is the contract: where the build would
+have to guess, the question goes back to the council as a
+"decide-with-council" line in the checkpoint handoff, not into code.
+
+Three checkpoints (proposal notes):
+
+1. **Contract.** The crate skeleton, the `ScoutOrder` change through api,
+   sim and run records, how the simulator constructs the scout controller,
+   the block-clearance helper, the version strings, and a full read of the
+   specification for ambiguities.
+2. **Controller.** Navigation, keep-away, right of way, stall and replay
+   state (§3 to §9), with the §12 cases as tests.
+3. **Wrap-up.** Benchmark, migrated replay tests, docs, the manager-facing
+   copy of the specification, this record.
+
+**Not in this sprint:** armed contention and the one-armed-unit entry rule
+(ruleset v12 §3.1, §9.5, §9.6, §10.3; work item 5600). `Segment::contenders()`
+is unchanged.
+
+## Premise check (start of sprint)
+
+- 5595: premise holds. Scouts ran their team's controller
+  (`runs_team_code` returned true for `UnitKind::Scout`, with a private
+  random stream), `ScoutOrder::GoTo` carried a point only, and there was no
+  `krobots-scout` crate and no block-clearance helper. The observation
+  representation published a circle internally tangent to a square side
+  as one arc spanning 2π (its first and last samples equal), which no
+  three-point reconstruction can use.
+
+## Log
+
+### Checkpoint 1: the contract
+
+**Versions.** `RULES_VERSION` stays `draft-11`; `CONFIG_VERSION` is now
+`ref-11-scout` (ref-10 plus ref-11's scout order and fixed controller,
+without ref-11's armed contention); the scout controller is `scout-1`,
+exported as `krobots_scout::VERSION` and `krobots_sim::SCOUT_CONTROLLER_VERSION`.
+It is recorded with every result: the report prints `scout controller:
+scout-1` and the JSON Lines header carries `"scout_controller":"scout-1"`.
+`draft-12` / `ref-11` are kept for the build that also has armed
+contention. Proposed for the overseer and Astra to confirm.
+
+**The order.** `ScoutOrder::GoTo { point, keep_away }` and `Recall`, in
+`krobots-api`, with `ScoutOrder::go_to(point)` for the default setting
+(`keep_away: true`). Through the simulator: the default order is
+`GoTo { own pad, keep_away: true }`; validation checks the point only (the
+flag "accepts either value"); a negative-zero point is made positive and
+the flag kept; the state hash and the bit-for-bit replay encoding both
+include the flag, so a flag-only replacement is a different standing
+order and a different record. In the run records every `GoTo`, accepted,
+refused or retained, carries `"keep_away":true|false`; `Recall` is
+recorded as before. Hunter's coach sends its scouts `GoTo` with keep-away
+on.
+
+**The crate.** `crates/krobots-scout`, depending on `krobots-api` alone;
+the boundary test (`crates/krobots-run/tests/boundary.rs`) now holds it to
+the same Cargo-metadata check as `krobots-teams`. It holds the §2
+constants, the §9 state (`ScoutState`: previous call, temporary blocks,
+yield end and last yield start, stall tracker) and its replay declaration
+(absent entries explicit, coordinates by bits, blocks in insertion order
+with their count), and `ScoutController`, which at this checkpoint holds
+still and remembers its calls. Navigation is checkpoint 2.
+
+**Construction.** `krobots-sim` depends on `krobots-scout`. A new
+`build_controller` in `segment.rs` builds `ScoutController::new(&setup)`
+for every `UnitKind::Scout`, irrespective of the team program, and asks
+the team's factory (as a guarded program operation) for every other unit.
+`runs_team_code(Scout)` is now false, so a scout has no random stream: the
+transitional scout stream is gone, and the scout is lent the empty
+`NoStream`. The scout's calls and replay declarations go through the same
+per-tick path as every controller.
+
+**The block-clearance helper (§4.1).** `krobots_api::clearance`:
+`BlockRegion::of(cell, &BlockShape)` gives the region (a convex hull, or a
+reconstructed disc clipped to the block's closed 40 m square), with
+`dist_to_point(p)` and `dist_to_segment(a, b)` (zero inside or meeting;
+the segment's ends taken in increasing `(x, y)` order). `reconstruct(&ArcPiece)`
+is the §4.1 three-point formula with its rejection rules, exposed so a team
+can use it. `block_dist_to_point` and `block_dist_to_segment` are
+one-call conveniences. `DISCOVERY_CELL` and `cell_square` moved into the
+api (the simulator re-exports the constant). Distances to a clipped disc
+are computed exactly from a finite candidate set (chords along the
+square's sides, radial projections, and the two circle points whose
+normals are perpendicular to the segment), checked against sampling.
+
+**The observation representation (§4.1).** The picture now publishes any
+arc spanning more than π as two equal halves, so a circle internally
+tangent to its square's side is two semicircles and a nearly complete
+circle is two halves plus its short arc. Sensing still looks for the whole
+piece; only the published samples change. A test cuts six circles
+(wholly inside, tangent to one side, to two sides, just crossing a side,
+and two large ones) and checks every published arc reconstructs the true
+circle and every block's region, rebuilt from what is published, is the
+true clipped disc.
+
+**Tests changed because scouts no longer run team code.**
+`the_firing_mode_is_declared_controller_state` plays until Balanced's
+Trooper (its fifth unit) has deployed, since its first four are scouts;
+the fighting-teams fixtures moved from seed 7 to seed 4 for the early
+ending (to be re-chosen at checkpoint 2, when scouts move); the coach test
+reads the scout's standing order from the segment instead of a team
+controller call; the construction test expects no factory call for a
+scout; the viewer's footprint test skips a pad's own outline (a scout left
+at its pad is centred on it); the viewer's fight-framing test searches
+seeds for its property instead of pinning one.
+
+`just check`: green, 458 tests (446 at the end of sprint 006).
+
+Hashes at checkpoint 1 (scouts hold still; these change again at
+checkpoint 2):
+
+| Arguments | Final state hash |
+| --- | --- |
+| `--seed 7` | `0x1edc18436e74856a` |
+| `--seed 20261219` | `0xd2fa5e36b6aeaec1` |
+| `--seed 4 --program1 wanderer --program2 hunter` | `0x1577fb0cbd7ab627` |
+
+**Decide-with-council, from a full read of the specification:**
+
+1. §6, *Route* and *Aim point*: whether the route's first point `P1` is
+   the start node `S` (the route "from S [...] ends at T", and `P1` is
+   tested at radius `r` exactly as a start-node candidate was) or the node
+   after `S`. Recommended: `P1 = S`.
+2. §8, *Stall*: when the tracker is cleared for a gap or a change of
+   destination, keep-away setting or target node, whether the same call
+   establishes the new low; and whether, after a stall triggers and the
+   scout plans once more, the tracker stays clear for that call.
+   Recommended: yes, and yes.
+3. Ruleset §8 (T15, J1) and T17: a panic in the fixed scout controller is
+   league code failing, not a team program. Whether it is recorded as a
+   failed run against the team's program (what the shared guard does
+   today) or against `scout-1`. Recommended: a failed run, recorded with
+   program `scout-1`, the gate and roster position.
+
+Open at this checkpoint: the scout holds still until checkpoint 2, so this
+commit is a contract, not a playable build; Hunter's controller still has
+a branch for scout orders, now unreachable, and the Hunter and Wanderer
+READMEs still describe driving scouts (both go at checkpoint 3 with the
+docs).

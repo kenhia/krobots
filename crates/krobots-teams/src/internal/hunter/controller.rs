@@ -93,7 +93,7 @@ impl Plan {
                     waypoint: o.waypoint,
                 },
             },
-            Order::Scout(ScoutOrder::GoTo(p)) => Plan::Scout { waypoint: p },
+            Order::Scout(ScoutOrder::GoTo { point, .. }) => Plan::Scout { waypoint: point },
             Order::Scout(ScoutOrder::Recall) => Plan::Retreat {
                 waypoint: view.me.pad,
             },

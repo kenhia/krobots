@@ -19,6 +19,7 @@ use krobots_sim::reference;
 use krobots_sim::scoring::{whole, TeamScore};
 use krobots_sim::segment::EndReason;
 use krobots_sim::segment::Segment;
+use krobots_sim::unit::Rules;
 use krobots_teams::Program;
 
 fn the_match(seed: u64) -> Match {
@@ -308,6 +309,9 @@ fn results_are_labelled_unmetered() {
     let s = krobots_run::setup(&m, Shuffle::default()).unwrap();
     let r = report(&m, Shuffle::default(), &s);
     assert!(r.lines().any(|l| l == "compute: unmetered"), "{r}");
+    // ref-11 §8.1: the scout controller's version is recorded with every
+    // result.
+    assert!(r.lines().any(|l| l == "scout controller: scout-1"), "{r}");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_krobots-run"))
         .args(["--seed", "3"])
         .output()
@@ -363,8 +367,12 @@ fn the_scripted_demonstration_refuses_other_rosters() {
 /// B2 (korg:5560): a controller declares all persistent private state that
 /// can affect a future command (N8). Two matches that differ only in
 /// whether the test team holds fire, with empty scripts in both, differ in
-/// controller state and hash once the first units have deployed, before
-/// any unit can legally fire (every unit is protected on tick 0).
+/// controller state and hash once the first team-controlled units have
+/// deployed, before any unit can legally fire (every unit is protected on
+/// deployment). Since sprint 007 an XS spec scout runs the fixed
+/// controller, which has no firing mode, and Balanced's first four units
+/// are scouts, so the segment plays until its fifth unit, the Trooper, has
+/// deployed.
 #[test]
 fn the_firing_mode_is_declared_controller_state() {
     let run = |hold_fire: bool| {
@@ -373,7 +381,10 @@ fn the_firing_mode_is_declared_controller_state() {
             ..the_match(3)
         };
         let mut s = krobots_run::setup(&m, Shuffle::default()).unwrap();
-        s.step();
+        let trooper = Rules::ref9().params.deployment_tick(4);
+        while s.tick() <= trooper {
+            s.step();
+        }
         assert!(s.shots().is_empty());
         (s.controller_states(), s.state_hash())
     };
@@ -423,14 +434,17 @@ fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
 /// the same result and hash under every shuffle (teams, units, gate array,
 /// obstacle array)." S20: "A full segment means a segment played to its
 /// lawful end. Require a separate tick-limit fixture." Wanderer (Balanced)
-/// against Hunter (Scout net): seed 7 ends early, after the last of one
+/// against Hunter (Scout net): seed 4 ends early, after the last of one
 /// team's units is disabled (ruleset v10 §9.6); seed 3 plays to the tick
 /// limit. Both are scored, both teams earn hostile credit, and every
 /// reordering gives the same scores, ending, metrics and hash.
 #[test]
 fn scored_segments_between_the_fighting_teams_ignore_every_order() {
     for (seed, reason) in [
-        (7, EndReason::FiringClosed),
+        // Seed 7 ended early until sprint 007 gave scouts the fixed
+        // controller (checkpoint 1: they hold still); seed 4 is the early
+        // ending now. Re-chosen at checkpoint 2, when the scouts move.
+        (4, EndReason::FiringClosed),
         // Seed 20261219 played to the tick limit until sprint 006's exact
         // heading wrap (checkpoint 1, H4) moved a heading by an ulp and
         // the segment ended early; seed 3 is the tick-limit fixture now.
@@ -528,8 +542,8 @@ fn the_scripted_demonstration_is_labelled_unscored() {
 /// F3: ruleset v10 §10.3 [council]: "Record the configured segment tick
 /// limit separately from the number of ticks actually played. Record any
 /// override of a named configuration needed to reproduce the segment. A
-/// segment must have a positive configured tick limit." Seed 7 ends early
-/// after tick 4958 whatever the limit (5500 or 6000), but the limit sets
+/// segment must have a positive configured tick limit." Seed 4 ends early
+/// after tick 4197 whatever the limit (5500 or 6000), but the limit sets
 /// the broadcast schedule, so it is recorded, compared and hashed. A zero
 /// limit is refused by the engine, and `--ticks` allows 1 to 6000.
 #[test]
@@ -537,7 +551,7 @@ fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
     let fighting = |ticks| Match {
         programs: vec![Program::Wanderer, Program::Hunter],
         ticks,
-        ..the_match(7)
+        ..the_match(4)
     };
     let full = play(&fighting(None), Shuffle::default()).unwrap();
     let short = play(&fighting(Some(5500)), Shuffle::default()).unwrap();
@@ -549,12 +563,13 @@ fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
     let r = report(&fighting(Some(5500)), Shuffle::default(), &short);
     assert!(
         r.lines()
-            .any(|l| l == "segment tick limit: 5500 (override of ref-10's 6000)"),
+            .any(|l| l == "segment tick limit: 5500 (override of ref-11-scout's 6000)"),
         "{r}"
     );
     let r = report(&fighting(None), Shuffle::default(), &full);
     assert!(
-        r.lines().any(|l| l == "segment tick limit: 6000 (ref-10)"),
+        r.lines()
+            .any(|l| l == "segment tick limit: 6000 (ref-11-scout)"),
         "{r}"
     );
     assert!(setup(&fighting(Some(0)), Shuffle::default()).is_err());

@@ -66,11 +66,12 @@ impl OrderField {
 
 /// A unit's order before any coach has given it one (ref-10 §6 T6
 /// [council]): "each custom unit and Trooper has mode 0, its own pad centre
-/// as waypoint, no target and four zero words. Each XS spec scout has
-/// `GoTo` its own pad centre."
+/// as waypoint, no target and four zero words." And ref-11 §6 [agreed]:
+/// "Each XS spec scout has `GoTo { point: own pad centre, keep_away: true }`
+/// before the first coach call."
 pub fn default_order(kind: UnitKind, pad: Vec2) -> Order {
     match kind {
-        UnitKind::Scout => Order::Scout(ScoutOrder::GoTo(pad)),
+        UnitKind::Scout => Order::Scout(ScoutOrder::go_to(pad)),
         UnitKind::Trooper | UnitKind::Custom => Order::Unit(UnitOrder::new(mode::HOLD, pad)),
     }
 }
@@ -137,8 +138,10 @@ pub(crate) fn check(
             if !scout {
                 bad.push(OrderField::Kind);
             }
-            if let ScoutOrder::GoTo(p) = o {
-                if !point_ok(*p) {
+            // `keep_away` "is a required Boolean and accepts either value"
+            // (ref-11 §6): only the point can be invalid.
+            if let ScoutOrder::GoTo { point, .. } = o {
+                if !point_ok(*point) {
                     bad.push(OrderField::Destination);
                 }
             }
@@ -164,7 +167,10 @@ fn canonical(order: &Order) -> Order {
             }
             Order::Unit(o)
         }
-        Order::Scout(ScoutOrder::GoTo(p)) => Order::Scout(ScoutOrder::GoTo(z(p))),
+        Order::Scout(ScoutOrder::GoTo { point, keep_away }) => Order::Scout(ScoutOrder::GoTo {
+            point: z(point),
+            keep_away,
+        }),
         Order::Scout(ScoutOrder::Recall) => *order,
     }
 }
@@ -242,9 +248,10 @@ pub(crate) fn hash_order(h: &mut Fnv, order: &Order) {
             }
             o.data.iter().for_each(|&w| h.word(u64::from(w)));
         }
-        Order::Scout(ScoutOrder::GoTo(p)) => {
+        Order::Scout(ScoutOrder::GoTo { point, keep_away }) => {
             h.word(2);
-            h.vec(*p);
+            h.vec(*point);
+            h.word(u64::from(*keep_away));
         }
         Order::Scout(ScoutOrder::Recall) => h.word(3),
     }
@@ -270,9 +277,10 @@ fn order_words(order: &Order) -> Vec<u64> {
             }
             w.extend(o.data.iter().map(|&d| u64::from(d)));
         }
-        Order::Scout(ScoutOrder::GoTo(p)) => {
+        Order::Scout(ScoutOrder::GoTo { point, keep_away }) => {
             w.push(2);
-            w.extend(v(*p));
+            w.extend(v(*point));
+            w.push(u64::from(*keep_away));
         }
         Order::Scout(ScoutOrder::Recall) => w.push(3),
     }
@@ -412,7 +420,7 @@ mod tests {
         );
         assert_eq!(
             default_order(UnitKind::Scout, pad),
-            Order::Scout(ScoutOrder::GoTo(pad))
+            Order::Scout(ScoutOrder::go_to(pad))
         );
     }
 
@@ -437,7 +445,13 @@ mod tests {
         let s = cx(UnitKind::Scout, &p);
         for o in [
             Order::Scout(ScoutOrder::Recall),
-            Order::Scout(ScoutOrder::GoTo(Vec2::new(1400.0, 0.0))),
+            Order::Scout(ScoutOrder::go_to(Vec2::new(1400.0, 0.0))),
+            // ref-11 §6: "`keep_away` is a required Boolean and accepts
+            // either value."
+            Order::Scout(ScoutOrder::GoTo {
+                point: Vec2::new(1400.0, 0.0),
+                keep_away: false,
+            }),
         ] {
             assert_eq!(check(&o, &s), Ok(o));
         }
@@ -459,6 +473,18 @@ mod tests {
             panic!()
         };
         assert!(t.y.is_sign_positive());
+        // A scout destination likewise, and the flag comes through as given.
+        let go = Order::Scout(ScoutOrder::GoTo {
+            point: Vec2::new(-0.0, -0.0),
+            keep_away: false,
+        });
+        let Ok(Order::Scout(ScoutOrder::GoTo { point, keep_away })) =
+            check(&go, &cx(UnitKind::Scout, &p))
+        else {
+            panic!("accepted")
+        };
+        assert!(point.x.is_sign_positive() && point.y.is_sign_positive());
+        assert!(!keep_away);
     }
 
     /// T7: each reason alone, then the ruled order with several at once,
@@ -519,7 +545,10 @@ mod tests {
         let s = cx(UnitKind::Scout, &p);
         assert_eq!(
             check(
-                &Order::Scout(ScoutOrder::GoTo(Vec2::new(0.0, f64::NAN))),
+                &Order::Scout(ScoutOrder::GoTo {
+                    point: Vec2::new(0.0, f64::NAN),
+                    keep_away: false
+                }),
                 &s
             ),
             Err((OrderRefusal::InvalidPoint, vec![OrderField::Destination]))
@@ -571,7 +600,13 @@ mod tests {
             seen.push(h(&Order::Unit(v)));
         }
         seen.push(h(&Order::Scout(ScoutOrder::Recall)));
-        seen.push(h(&Order::Scout(ScoutOrder::GoTo(Vec2::new(0.0, 0.0)))));
+        // ref-11 §6: the keep-away flag is part of the standing order, so a
+        // flag-only change hashes differently.
+        seen.push(h(&Order::Scout(ScoutOrder::go_to(Vec2::new(0.0, 0.0)))));
+        seen.push(h(&Order::Scout(ScoutOrder::GoTo {
+            point: Vec2::new(0.0, 0.0),
+            keep_away: false,
+        })));
         let n = seen.len();
         seen.sort();
         seen.dedup();
@@ -632,9 +667,22 @@ mod tests {
             refused(with(nan_a), with(-0.0))
         );
         // A scout destination likewise.
-        let go = |x: f64| Order::Scout(ScoutOrder::GoTo(Vec2::new(x, 0.0)));
+        let go = |x: f64| Order::Scout(ScoutOrder::go_to(Vec2::new(x, 0.0)));
         assert_eq!(refused(go(nan_b), retained), refused(go(nan_b), retained));
         assert_ne!(refused(go(nan_a), retained), refused(go(nan_b), retained));
+        // And its keep-away flag (ref-11 §6).
+        let off = Order::Scout(ScoutOrder::GoTo {
+            point: Vec2::new(nan_b, 0.0),
+            keep_away: false,
+        });
+        assert_ne!(refused(go(nan_b), retained), refused(off, retained));
+        assert!(!same_bits(
+            &Order::Scout(ScoutOrder::go_to(Vec2::new(1.0, 2.0))),
+            &Order::Scout(ScoutOrder::GoTo {
+                point: Vec2::new(1.0, 2.0),
+                keep_away: false
+            })
+        ));
         // Ordinary order equality is untouched: floating-point.
         assert_eq!(with(0.0), with(-0.0));
         assert_ne!(with(nan_a), with(nan_a));

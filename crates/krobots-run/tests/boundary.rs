@@ -1,13 +1,13 @@
 //! The team boundary, checked against Cargo's own reading of the workspace
 //! (sprint 006 checkpoint 1, H3). `krobots-api` must have no dependencies
-//! of any kind, and `krobots-teams` exactly one: the workspace's own
-//! `krobots-api`, as an ordinary, non-optional, unrenamed dependency for
-//! every target. Cargo's parsed metadata sees every way a manifest can
+//! of any kind, and `krobots-teams` and `krobots-scout` (sprint 007)
+//! exactly one: the workspace's own `krobots-api`, as an ordinary,
+//! non-optional, unrenamed dependency for every target. Cargo's parsed metadata sees every way a manifest can
 //! declare a dependency (ordinary, optional, renamed, development, build,
 //! target-specific), so this is the authoritative check; the doc tests in
 //! `krobots-teams/src/boundary.rs` stay as independent regression checks.
-//! It lives here, outside the two protected crates, so that neither needs
-//! a dependency to test itself.
+//! It lives here, outside the protected crates, so that none needs a
+//! dependency to test itself.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -62,15 +62,29 @@ fn the_api_crate_has_no_dependencies_of_any_kind() {
 
 #[test]
 fn the_teams_crate_depends_on_the_workspace_api_alone() {
+    depends_on_the_workspace_api_alone("krobots-teams");
+}
+
+/// The XS spec scout's fixed controller is ordinary controller code
+/// "written against `krobots-api` alone" (scout controller specification
+/// `scout-1` §1; §11: "A separate `krobots-scout` crate depending on
+/// `krobots-api` alone, constructed by `krobots-sim`"), held to the same
+/// boundary as a team.
+#[test]
+fn the_scout_crate_depends_on_the_workspace_api_alone() {
+    depends_on_the_workspace_api_alone("krobots-scout");
+}
+
+fn depends_on_the_workspace_api_alone(krate: &str) {
     let meta = metadata();
-    let deps = package(&meta, "krobots-teams")["dependencies"]
+    let deps = package(&meta, krate)["dependencies"]
         .as_array()
         .expect("dependencies");
     let names: Vec<&str> = deps.iter().filter_map(|d| d["name"].as_str()).collect();
     assert_eq!(
         names,
         ["krobots-api"],
-        "krobots-teams may depend on krobots-api only"
+        "{krate} may depend on krobots-api only"
     );
     let d = &deps[0];
     // An ordinary dependency (`kind` null; not dev or build), for every
@@ -86,7 +100,7 @@ fn the_teams_crate_depends_on_the_workspace_api_alone() {
     assert_eq!(
         canonical(&path),
         canonical(&expected),
-        "krobots-teams must use the workspace's krobots-api"
+        "{krate} must use the workspace's krobots-api"
     );
 }
 

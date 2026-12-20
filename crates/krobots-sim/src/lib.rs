@@ -39,6 +39,13 @@ pub mod validity;
 
 pub use krobots_api::{CONFIG_VERSION, RULES_VERSION};
 
+/// The XS spec scout's fixed controller version, recorded with every
+/// result (ref-11 §8.1: "A team buys that behaviour with the unit, so its
+/// version is recorded with every result"). Every scout in every segment
+/// this build plays runs it (ruleset v11 §3.2, T17: "All teams in a match
+/// use the same version").
+pub const SCOUT_CONTROLLER_VERSION: &str = krobots_scout::VERSION;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -46,6 +53,9 @@ mod tests {
     #[test]
     fn rules_and_config_versions_are_named() {
         assert_eq!(RULES_VERSION, "draft-11");
-        assert_eq!(CONFIG_VERSION, "ref-10");
+        // Sprint 007 checkpoint 1: ref-11's scout order and fixed scout
+        // controller without ref-11's armed contention (WI 5600).
+        assert_eq!(CONFIG_VERSION, "ref-11-scout");
+        assert_eq!(SCOUT_CONTROLLER_VERSION, "scout-1");
     }
 }

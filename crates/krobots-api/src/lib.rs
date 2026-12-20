@@ -21,11 +21,14 @@
 //! - [`config`]: the match parameters and movement constants.
 //! - [`geom`], [`movement`] and [`helpers`]: geometry, the heading
 //!   convention, headings and turns, broadcast cells.
+//! - [`clearance`]: the distance from a point or segment to one discovered
+//!   obstacle block (scout controller specification `scout-1` §4.1).
 //!
 //! The rules are `sprints/planning/ruleset/ruleset.md` (draft v11) and the
 //! numbers `sprints/planning/reference-config/reference-config.md` (ref-10).
 
 pub mod catalogue;
+pub mod clearance;
 pub mod config;
 pub mod geom;
 pub mod helpers;

@@ -50,8 +50,10 @@ pub use krobots_api::sensing::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::{PI, TAU};
 
-/// Side of a discovery-grid square, metres (ref-7 §4.4).
-pub const DISCOVERY_CELL: f64 = 40.0;
+/// Side of a discovery-grid square, metres (ref-7 §4.4). Public in the api
+/// since sprint 007: the block-clearance helper needs the square a block's
+/// cell names.
+pub use krobots_api::sensing::DISCOVERY_CELL;
 
 /// How far a sight line must pass into an occluder's interior to be
 /// blocked, metres: through a polygon, the length of the chord; past a
@@ -236,14 +238,7 @@ fn blocks_of(shape: &Shape) -> Vec<Block> {
                         continue;
                     }
                     let pieces = arcs_in(circle, &cell);
-                    let arcs = pieces
-                        .iter()
-                        .map(|p| ArcPiece {
-                            from: p.point(0.0),
-                            mid: p.point(0.5),
-                            to: p.point(1.0),
-                        })
-                        .collect();
+                    let arcs = pieces.iter().flat_map(published_arcs).collect();
                     let chords = rect_pieces(&cell)
                         .iter()
                         .filter_map(|p| match *p {
@@ -261,6 +256,27 @@ fn blocks_of(shape: &Shape) -> Vec<Block> {
         }
     }
     out
+}
+
+/// One arc piece as the picture publishes it (scout controller
+/// specification `scout-1` §4.1, the observation representation): "Publish
+/// a whole circle, including one internally tangent to a discovery-square
+/// side, as two semicircles. Split any other arc spanning more than π into
+/// two equal angular parts before publishing its samples. An isolated
+/// tangency is published with three identical points." Every published arc
+/// then spans at most π, so its three samples reconstruct its circle
+/// (§4.1). Splitting is for publication only: sensing still looks for the
+/// whole piece.
+fn published_arcs(piece: &Piece) -> Vec<ArcPiece> {
+    let sample = |a: f64, b: f64| ArcPiece {
+        from: piece.point(a),
+        mid: piece.point((a + b) / 2.0),
+        to: piece.point(b),
+    };
+    match *piece {
+        Piece::Arc { span, .. } if span > PI => vec![sample(0.0, 0.5), sample(0.5, 1.0)],
+        _ => vec![sample(0.0, 1.0)],
+    }
 }
 
 /// The part of segment `ab` inside the closed disc, if it has length.
@@ -2243,6 +2259,76 @@ mod tests {
         for a in arcs {
             assert!(a.from.dist(a.to) > 19.999, "{a:?}");
             assert!(a.from.dist(a.mid) > 1.0 && a.to.dist(a.mid) > 1.0, "{a:?}");
+        }
+    }
+
+    /// Sprint 007 (scout-1 §4.1, the observation representation): no
+    /// published arc spans more than π. A circle internally tangent to a
+    /// square side comes out as two semicircles, and a nearly complete
+    /// circle (one just crossing a side) as two equal halves plus the short
+    /// arc. Every block's region, rebuilt by the public block-clearance
+    /// helper from what is published, is the true disc clipped to the
+    /// square.
+    #[test]
+    fn published_arcs_span_at_most_pi_and_rebuild_the_true_region() {
+        use krobots_api::clearance::{reconstruct, BlockRegion};
+        let cases = [
+            // Wholly inside one square.
+            (Vec2::new(100.0, 100.0), 10.0),
+            // Internally tangent to the left side of square (2, 2).
+            (Vec2::new(90.0, 100.0), 10.0),
+            // Internally tangent to two sides at once.
+            (Vec2::new(90.0, 90.0), 10.0),
+            // Nearly complete: just over the side at x = 80.
+            (Vec2::new(90.0 - 1e-3, 100.0), 10.0),
+            // A big circle cut into many blocks.
+            (Vec2::new(700.0, 700.0), 30.0),
+            (Vec2::new(523.0, 377.0), 47.5),
+        ];
+        for (centre, radius) in cases {
+            let circle = Circle { centre, radius };
+            for block in blocks_of(&Shape::Circle(circle)) {
+                let BlockShape::Round { arcs, .. } = &block.shape else {
+                    panic!()
+                };
+                for a in arcs {
+                    if a.from == a.mid && a.mid == a.to {
+                        continue; // an isolated tangency
+                    }
+                    let c = reconstruct(a).unwrap_or_else(|| panic!("{centre:?} {a:?}"));
+                    assert!(
+                        c.centre.dist(centre) < 1e-6 && (c.radius - radius).abs() < 1e-6,
+                        "{centre:?} {a:?} {c:?}"
+                    );
+                }
+                let published = BlockRegion::of(block.cell, &block.shape);
+                let truth = BlockRegion::Disc {
+                    circle,
+                    square: cell_rect(block.cell.0, block.cell.1),
+                };
+                let sq = cell_rect(block.cell.0, block.cell.1);
+                for k in 0..24 {
+                    let phi = f64::from(k) * TAU / 24.0;
+                    for reach in [5.0, 25.0, 60.0] {
+                        let p = sq.centre() + Vec2::new(phi.cos(), phi.sin()) * reach;
+                        let (got, want) = (published.dist_to_point(p), truth.dist_to_point(p));
+                        assert!((got - want).abs() < 1e-6, "{centre:?} {p:?}: {got} {want}");
+                    }
+                }
+            }
+        }
+        // The internally tangent circle: one block, two semicircles.
+        let tangent = blocks_of(&Shape::Circle(Circle {
+            centre: Vec2::new(90.0, 100.0),
+            radius: 10.0,
+        }));
+        assert_eq!(tangent.len(), 1);
+        let BlockShape::Round { arcs, .. } = &tangent[0].shape else {
+            panic!()
+        };
+        assert_eq!(arcs.len(), 2, "{arcs:?}");
+        for a in arcs {
+            assert!((a.from.dist(a.to) - 20.0).abs() < 1e-9, "{a:?}");
         }
     }
 
