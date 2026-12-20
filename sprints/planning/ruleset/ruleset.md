@@ -724,6 +724,9 @@ progressive broadcast is held for later testing]
 - A broadcast says, for each team with active units, which cells of a fixed
   4-by-4 grid they occupy. It gives no unit identities, counts, exact
   positions, headings or equipment. Ordinary contacts are unchanged.
+  v10 [Ken]: Stunned units count as well as active ones. A cell holding a
+  team's active units, stunned units or both is reported, and nothing in the
+  broadcast says which.
 - Teams with no hostile credit get no placement points from tying each other
   (§1).
 
@@ -743,10 +746,13 @@ before movement and before any coach or controller runs. It is delivered to
 every participating team's picture, including its own occupancy and including
 teams with no active units.
 
-For each team having at least one active unit, list the distinct grid cells
-containing the centres of its active units, protected units included. A cell
-occupied by several units of one team appears once for that team. Omit teams
-with no active units. Waiting, stunned and disabled units contribute no cells.
+v10 [Ken for stunned units; council for the rest]: For each team having at
+least one active or stunned unit, list the distinct grid cells containing the
+centres of its active and stunned units. Protected units are included.
+Stunned units are included whether or not they are still in grace and whether
+or not a reboot is scheduled. A cell occupied by several units of one team
+appears once for that team. Omit teams with no active or stunned units.
+Waiting and disabled units contribute no cells.
 
 A broadcast contains only its tick, the receiving team's local labels for the
 teams represented, and their occupied cells. Retain the broadcast history in
@@ -858,6 +864,8 @@ elimination, and record the credit earned on that elimination tick separately.
 An elimination on tick zero has zero preceding credit. A sole survivor loses
 on points if any other team has a strictly greater final raw score. Record
 ties separately.
+
+v10 [council]: For the sole-survivor statistic, record a tie for highest score when no other team has a greater raw score and at least one other team has an equal raw score. A survivor tied with another team below the highest score records a loss.
 
 ### 9.6 Segment end
 
@@ -1021,6 +1029,8 @@ histories and label assignments, scoring histories, effective IP
 contributions, deductions and awards, firing closure, termination state and
 collected metrics in the deterministic state comparison. Represent equal
 fractional quantities canonically.
+
+v10 [council]: Record the configured segment tick limit separately from the number of ticks actually played. Record any override of a named configuration needed to reproduce the segment. A segment must have a positive configured tick limit.
 
 ### 10.4 Reference configuration
 

@@ -542,9 +542,12 @@ fn observations_from_the_final_tick_stay_pending() {
     let ending = s.ending().expect("ended");
     assert_eq!((ending.reason, ending.last_tick), (EndReason::TickLimit, 9));
     assert_eq!(s.hits().iter().filter(|h| h.valid).count(), 1);
-    let pending = team(&s, 2).picture.pending_combat();
+    // F9: the result API reads them, apart from `Picture` and `View`.
+    let pending = s.pending_observations(2).expect("gate 2");
     assert_eq!(pending.0, &[reveal(9, 115.0, 95.0)][..]);
     assert_eq!(pending.1, &[report(0, 9, 2, 500.0, 300.0)][..]);
+    assert_eq!(pending, team(&s, 2).picture.pending_combat());
+    assert!(s.pending_observations(7).is_none());
     assert!(reveals(&s, 2).is_empty() && reports(&s, 2).is_empty());
     let summary = s.teams().into_iter().find(|t| t.gate == 2).unwrap();
     assert_eq!((summary.reveals, summary.hit_reports), (0, 0));
@@ -576,6 +579,21 @@ fn land(
     from: Vec2,
     at: Vec2,
 ) {
+    // The named emitter must really be a lob on that unit (E5, F6), and
+    // the shot has its power and blast.
+    let spec = &s
+        .teams
+        .iter()
+        .find(|t| t.id.0 == firer.0)
+        .expect("a team")
+        .roster
+        .units[firer.1];
+    let Emitter::Lob(_, l) = spec.emitters[firer.2] else {
+        panic!(
+            "({}, {}, {}) is not a lob emitter",
+            firer.0, firer.1, firer.2
+        );
+    };
     s.in_flight.push(LobShot {
         tick,
         lands_on,
@@ -586,8 +604,8 @@ fn land(
         aim: at,
         launch_distance: 300.0,
         impact: at,
-        power: 2,
-        blast_radius: 20.0,
+        power: l.power,
+        blast_radius: l.blast_radius,
     });
     s.in_flight.sort_by_key(LobShot::key);
 }
@@ -1138,10 +1156,12 @@ fn the_hash_covers_pending_and_delivered_combat_observations() {
     .unwrap();
     run_to(&mut s, 0);
     place(&mut s, 2, 0, Vec2::new(300.0, 95.0));
+    // The light mortar's (gate 1, roster 1, emitter 0) two shots, launched
+    // on distinct ticks so they are distinct sources (F6).
     land(
         &mut s,
         1,
-        (1, 0, 0),
+        (1, 1, 0),
         0,
         Vec2::new(1.0, 1.0),
         Vec2::new(300.0, 95.0),
@@ -1149,8 +1169,8 @@ fn the_hash_covers_pending_and_delivered_combat_observations() {
     land(
         &mut s,
         31,
-        (1, 0, 0),
-        0,
+        (1, 1, 0),
+        1,
         Vec2::new(2.0, 2.0),
         Vec2::new(300.0, 95.0),
     );

@@ -13,7 +13,9 @@
 //! Rosters are the reference rosters, by name; the team at gate 1 is
 //! entrant 1 and the team at gate 2 entrant 2. Programs are the test teams
 //! `wanderer` (gate 1's default) and `hunter` (gate 2's). `--ticks` plays a
-//! shorter segment than the configuration's 6000, for fixtures. `--shuffle` lists the teams
+//! shorter segment than the configuration's 6000, for fixtures: it must be
+//! between 1 and 6000, and the result records it as an override.
+//! `--shuffle` lists the teams
 //! in reverse and reorders the engine's units before every tick;
 //! `--reverse-gates` and `--reverse-obstacles` reverse the field's arrays.
 //! None of them may change the hash. `--scripted-hits` plays
@@ -57,7 +59,11 @@ fn run() -> Result<(), String> {
                     .ok_or(format!("{a}: no program named {name:?} (wanderer, hunter)"))?;
                 programs[usize::from(a == "--program2")] = p;
             }
-            "--ticks" => ticks = Some(value()?.parse().map_err(|e| format!("--ticks: {e}"))?),
+            "--ticks" => {
+                let n: u32 = value()?.parse().map_err(|e| format!("--ticks: {e}"))?;
+                krobots_run::check_ticks(n)?;
+                ticks = Some(n);
+            }
             "--shuffle" => {
                 let key = value()?.parse().map_err(|e| format!("--shuffle: {e}"))?;
                 shuffle.reverse_teams = true;

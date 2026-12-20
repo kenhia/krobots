@@ -9,7 +9,8 @@ use super::combat_tests::{beam, index, run_to};
 use super::tests::{duel_rules, hit};
 use super::*;
 use crate::field::{Gate, Inward};
-use crate::reference::minimum_armed;
+use crate::metrics::{AimRecord, UnitTally};
+use crate::reference::{minimum_armed, minimum_unit};
 use crate::scoring::{ratio, whole, Share};
 use crate::sensing::{Broadcast, TeamLabel};
 use crate::unit::UnitChoice;
@@ -169,6 +170,68 @@ fn score(s: &Segment, gate: u32) -> TeamScore {
         .expect("a team")
 }
 
+/// F1: the scoring record's signed totals reproduce every team's `H`, `F`
+/// and `Q` exactly, and no value went unpaid.
+fn assert_record_reproduces_scores(s: &Segment) {
+    let record = s.scoring_record();
+    for score in s.scores() {
+        assert_eq!(
+            record.totals(score.gate),
+            (score.gross(), score.friendly.clone(), score.fouls.clone()),
+            "gate {}",
+            score.gate
+        );
+    }
+    assert!(record.unpaid.is_zero());
+}
+
+/// F2: every roster position has a line, and each team's unit lines add up
+/// to its team counts.
+fn assert_units_reconcile(s: &Segment) {
+    let m = s.metrics();
+    for t in s.teams() {
+        let lines: Vec<&UnitTally> = (0..t.roster_units)
+            .map(|k| {
+                m.units
+                    .get(&(t.gate, k))
+                    .expect("a line for every position")
+            })
+            .collect();
+        let team = &m.teams[&t.gate];
+        let sum = |f: fn(&UnitTally) -> u64| lines.iter().map(|u| f(u)).sum::<u64>();
+        assert_eq!(sum(|u| u.requests), team.requests);
+        let mut refusals: BTreeMap<Refusal, u64> = BTreeMap::new();
+        for u in &lines {
+            for (r, n) in &u.refusals {
+                *refusals.entry(*r).or_insert(0) += n;
+            }
+        }
+        assert_eq!(refusals, team.refusals);
+        assert_eq!(sum(|u| u.beams.valid), team.beams.valid);
+        assert_eq!(sum(|u| u.beams.invalid), team.beams.invalid);
+        assert_eq!(sum(|u| u.beams.foul), team.beams.foul);
+        assert_eq!(sum(|u| u.beams.miss), team.beams.miss);
+        assert_eq!(sum(|u| u.beams.blocked()), team.beams.blocked());
+        assert_eq!(sum(|u| u.beams.edge), team.beams.edge);
+        assert_eq!(sum(|u| u.beams.expired), team.beams.expired);
+        assert_eq!(sum(|u| u.lobs_launched), team.lobs_launched);
+        assert_eq!(sum(|u| u.lob_valid_hits), team.lob_valid_hits);
+        assert_eq!(sum(|u| u.lob_invalid_hits), team.lob_invalid_hits);
+        assert_eq!(sum(|u| u.hostile_hits), team.hostile_hits);
+        assert_eq!(sum(|u| u.friendly_hits), team.friendly_hits);
+        assert_eq!(sum(|u| u.hits_received), team.hits_received);
+        let ip = lines.iter().fold(Credit::zero(), |a, u| a + &u.ip_removed);
+        assert_eq!(ip, team.ip_removed);
+        let credit = lines.iter().fold(Credit::zero(), |a, u| {
+            a + &u.credit.hostile - &u.credit.friendly - &u.credit.fouls
+        });
+        let by_weapon = team.by_weapon.values().fold(Credit::zero(), |a, c| {
+            a + &c.hostile - &c.friendly - &c.fouls
+        });
+        assert_eq!(credit, by_weapon);
+    }
+}
+
 fn pos(s: &Segment, gate: u32, k: usize) -> Vec2 {
     s.units()
         .into_iter()
@@ -253,6 +316,24 @@ fn three_teams_and_the_targets_own_share_one_overkill() {
             (6, Some("lob"), true)
         );
         assert_eq!(m.last_score_change, Some(6));
+        // F1: the record keeps each shot's share against the Trooper.
+        let target = (1, 0);
+        let c = &s.scoring_record().contributions[&(
+            Source {
+                gate: 1,
+                roster_index: 1,
+                emitter: 0,
+                launch_tick: 1,
+                weapon: Weapon::Lob,
+            },
+            target,
+        )];
+        assert_eq!(c.removed, ratio(4, 3));
+        assert_eq!(c.total(), ratio(137, 9));
+        assert_record_reproduces_scores(&s);
+        assert_units_reconcile(&s);
+        assert_eq!(m.units[&(2, 0)].ip_removed, ratio(10, 3));
+        assert_eq!(m.units[&(1, 0)].tags_received, Some((5, 6)));
         let got = (s.scores(), s.state_hash());
         match &first {
             None => first = Some(got),
@@ -389,6 +470,18 @@ fn two_fouls_and_a_real_hit_on_one_target() {
                 assert_eq!(ip, 6, "a foul changes nothing about the target");
             }
             assert_eq!(s.metrics().teams[&1].beams.foul, 2);
+            // F1: each offending beam's own deduction.
+            let fouls: Vec<Credit> = s.scoring_record().fouls.values().cloned().collect();
+            assert_eq!(fouls, vec![ratio(137 * p, 10); 2]);
+            assert!(s
+                .scoring_record()
+                .fouls
+                .keys()
+                .all(|(_, target)| *target == (1, 2)));
+            assert_record_reproduces_scores(&s);
+            assert_units_reconcile(&s);
+            assert_eq!(s.metrics().units[&(1, 0)].beams.foul, 1);
+            assert_eq!(s.metrics().units[&(1, 1)].beams.foul, 1);
             assert_eq!(
                 s.metrics().teams[&1].by_weapon[&Weapon::Beam].fouls,
                 ratio(137 * p, 5)
@@ -459,6 +552,7 @@ fn the_last_opponent_disabled_ends_the_segment_with_the_bonus() {
         &Ending {
             reason: EndReason::FiringClosed,
             last_tick: 65,
+            tick_limit: 6000,
             contenders: vec![1],
             bonus: Some((1, bonus.clone())),
         }
@@ -476,6 +570,20 @@ fn the_last_opponent_disabled_ends_the_segment_with_the_bonus() {
     );
     assert_eq!(m.stuns[0].end, Some(StunEnd::Disabled(65)));
     assert_eq!(log.borrow().iter().map(|c| c.tick).max(), Some(65));
+    // F1: the finishing hit on the stunned mortar removed no IP and has no
+    // place in the cumulative history, but the record keeps its share.
+    let finisher = Source {
+        gate: 1,
+        roster_index: 0,
+        emitter: 0,
+        launch_tick: 30,
+        weapon: Weapon::Lob,
+    };
+    let c = &s.scoring_record().contributions[&(finisher, (2, 0))];
+    assert!(c.removed.is_zero());
+    assert_eq!(c.shares[&Share::Finish], &v / whole(4));
+    assert_record_reproduces_scores(&s);
+    assert_units_reconcile(&s);
 }
 
 /// Ruleset v10 §9.6 [council]: "Lobs in flight still resolve even when
@@ -539,6 +647,58 @@ fn closure_refuses_new_shots_and_waits_for_lobs_in_flight() {
     assert_eq!(me.command_faults, 1);
     assert!(s.lobs().is_empty(), "no shot launched after closure");
     assert_eq!(s.metrics().teams[&1].refusals[&Refusal::FiringClosed], 2);
+    assert_eq!(
+        s.metrics().units[&(1, 0)].refusals[&Refusal::FiringClosed],
+        2
+    );
+    // F8: "This refusal [...] spends no energy and leaves readiness
+    // unchanged": the same as a twin that asked for nothing.
+    let mut quiet = mortars(holds, &log, 6000);
+    stun_and_finish(&mut quiet, 2, 1);
+    lob_at(&mut quiet, 80, (1, 0, 1), 40, Vec2::new(500.0, 500.0));
+    while !quiet.finished() {
+        quiet.step();
+    }
+    let (a, b) = (index(&s, 1, 0), index(&quiet, 1, 0));
+    assert_eq!(s.units[a].body.energy, quiet.units[b].body.energy);
+    assert_eq!(s.units[a].ready_on, quiet.units[b].ready_on);
+}
+
+/// F8 (checkpoint 2 review): an elimination on the final tick and a lob
+/// due exactly on tick `N`. A 66-tick segment: gate 2's mortar is finished
+/// on 65, the last tick, so the segment ends at its limit with gate 1 alone
+/// in contention and paid the bonus; gate 1's own lob due on 66 = `N`
+/// never lands, while one due on 65 does.
+#[test]
+fn an_elimination_on_the_last_tick_and_a_lob_due_on_tick_n() {
+    let log = Calls::default();
+    let mut s = mortars(holds, &log, 66);
+    stun_and_finish(&mut s, 2, 1);
+    let me = pos(&s, 1, 0);
+    lob_at(&mut s, 66, (1, 0, 1), 41, me);
+    lob_at(&mut s, 65, (1, 0, 1), 40, Vec2::new(500.0, 500.0));
+    let put = s.in_flight().len() as u64;
+    while !s.finished() {
+        s.step();
+    }
+    assert_eq!(s.tick(), 66);
+    assert_eq!(s.firing_closed(), Some(65));
+    let ending = s.ending().unwrap();
+    assert_eq!(
+        (ending.reason, ending.last_tick, ending.tick_limit),
+        (EndReason::TickLimit, 65, 66)
+    );
+    assert_eq!(ending.contenders, vec![1]);
+    assert_eq!(ending.bonus.as_ref().map(|b| b.0), Some(1));
+    assert_eq!(s.metrics().teams[&2].eliminated_on, Some(65));
+    assert_eq!(s.in_flight().len(), 1);
+    assert_eq!(s.in_flight()[0].lands_on, 66);
+    assert_eq!(
+        s.metrics().teams[&1].lobs_landed,
+        put - 1,
+        "all but the one due on N"
+    );
+    assert!(score(&s, 1).friendly.is_zero());
 }
 
 /// S11: "Lob due on tick 6000: No impact or credit." Ruleset v10 §9.6: "At
@@ -652,12 +812,27 @@ fn a_stunned_survivor_with_a_reboot_takes_the_bonus() {
     ));
 }
 
-/// S11: "Two unarmed teams remain: Play to limit, no bonus". Nobody fires;
-/// both teams contend to the limit.
+/// S11: "Two unarmed teams remain: Play to limit, no bonus". Two teams of
+/// genuinely unarmed units (F8) contend to the limit.
 #[test]
 fn two_contenders_at_the_limit_share_no_bonus() {
     let log = Calls::default();
-    let mut s = mortars(holds, &log, 30);
+    let mut rules = duel_rules();
+    rules.params.segment_ticks = 30;
+    let mut s = Segment::new_unvalidated(
+        rules,
+        arena(),
+        vec![
+            side(1, vec![(2, minimum_unit())], holds, &log),
+            side(2, vec![(1, minimum_unit())], holds, &log),
+        ],
+        4,
+    )
+    .unwrap();
+    assert!(s
+        .teams
+        .iter()
+        .all(|t| t.roster.units.iter().all(|u| u.emitters.is_empty())));
     while !s.finished() {
         s.step();
     }
@@ -670,6 +845,7 @@ fn two_contenders_at_the_limit_share_no_bonus() {
     assert_eq!(s.firing_closed(), None);
     assert_eq!(s.metrics().last_score_change, None);
     assert!(s.scores().iter().all(|x| x.raw().is_zero()));
+    assert_units_reconcile(&s);
 }
 
 // --------------------------------------------------- S13, S14, S15 ----
@@ -687,16 +863,17 @@ fn broadcast_rules() -> Rules {
 /// delivered in step 2 of its stated tick [...] before any coach or
 /// controller runs. It is delivered to every participating team's picture,
 /// including its own occupancy and including teams with no active units."
-/// "For each team having at least one active unit, list the distinct grid
-/// cells containing the centres of its active units [...] Omit teams with no
-/// active units." ref-9 §2: `column = min(3, floor(4x/W))`, `row = min(3,
+/// "v10 [Ken for stunned units; council for the rest]: For each team having
+/// at least one active or stunned unit, list the distinct grid cells
+/// containing the centres of its active and stunned units." ref-9 §2: `column = min(3, floor(4x/W))`, `row = min(3,
 /// floor(4y/H))`, row-major. Gate 1 sees nobody: its two units share
 /// cell (0, 0); gate 2's unit, moved to (915, 500), is in (3, 3); gate 3's
 /// are in (2, 3) and, moved to the bottom-right corner, (3, 3). Labels:
 /// "assign new labels in lexicographic order of their complete ordered
 /// lists of occupied cells", so to gate 1 gate 3 is 1 and gate 2 is 2,
 /// against the order of their gate numbers. Gate 2's only unit is stunned
-/// on 15: it is missing from the broadcast on 20, which it still receives.
+/// on 15: it still appears on 20 ("Stunned units count as well as active
+/// ones").
 #[test]
 fn broadcasts_are_made_and_labelled_from_disclosed_cells() {
     let log = Calls::default();
@@ -735,14 +912,17 @@ fn broadcasts_are_made_and_labelled_from_disclosed_cells() {
                 teams: vec![
                     (TeamLabel(0), vec![cell(0, 0)]),
                     (TeamLabel(1), vec![cell(2, 3), cell(3, 3)]),
+                    (TeamLabel(2), vec![cell(3, 3)]),
                 ],
             },
         ]
     );
-    // Gate 2, with no active unit, still receives the broadcast.
+    // Gate 2, with no active unit, still receives the broadcast, and its
+    // own stunned unit is in it.
     let p2 = s.picture(2).unwrap();
     assert_eq!(p2.broadcasts.len(), 2);
-    assert_eq!(p2.broadcasts[1].teams.len(), 2);
+    assert_eq!(p2.broadcasts[1].teams.len(), 3);
+    assert_eq!(p2.broadcasts[1].teams[0], (TeamLabel(0), vec![cell(3, 3)]));
     // Delivered before the controllers run on tick 10.
     let call = log
         .borrow()
@@ -761,13 +941,93 @@ fn broadcasts_are_made_and_labelled_from_disclosed_cells() {
     assert_eq!(s.teams().iter().map(|t| t.broadcasts).sum::<usize>(), 6);
 }
 
+/// Ken's ruling (ruleset v10 §9.3): "Stunned units are included whether or
+/// not they are still in grace and whether or not a reboot is scheduled. A
+/// cell occupied by several units of one team appears once for that team.
+/// Omit teams with no active or stunned units. Waiting and disabled units
+/// contribute no cells." A 120-tick segment broadcasting every 10 ticks to
+/// 80, then on 90. Gate 1's two Troopers share cell (0, 0) and one is
+/// stunned on 15: one entry. Gate 3's only Trooper is stunned on 5 and out
+/// of grace from 65: still listed on 70. Gate 2's only Trooper is stunned on
+/// 5 and disabled on 66: listed until 60 and omitted from 70, while it
+/// still receives every broadcast. Each team's own entry is its label 0.
+#[test]
+fn stunned_units_count_in_broadcasts_and_disabled_ones_do_not() {
+    let log = Calls::default();
+    let mut rules = duel_rules();
+    rules.params.segment_ticks = 120;
+    rules.params.broadcast_early_period = 10;
+    let mut s = Segment::new_unvalidated(
+        rules,
+        arena(),
+        vec![
+            side(1, vec![(2, UnitChoice::Trooper)], holds, &log),
+            side(2, vec![(1, UnitChoice::Trooper)], holds, &log),
+            side(3, vec![(1, UnitChoice::Trooper)], holds, &log),
+        ],
+        4,
+    )
+    .unwrap();
+    s.script_hits([
+        hit(15, 1, 0, 6),
+        hit(5, 2, 0, 6),
+        hit(66, 2, 0, 1),
+        hit(5, 3, 0, 6),
+    ]);
+    run_to(&mut s, 90);
+    let own = |gate: u32, tick: u32| -> Option<Vec<BroadcastCell>> {
+        s.picture(gate)
+            .unwrap()
+            .broadcasts
+            .iter()
+            .find(|b| b.tick == tick)
+            .expect("broadcast received")
+            .teams
+            .iter()
+            .find(|(l, _)| *l == TeamLabel(0))
+            .map(|(_, c)| c.clone())
+    };
+    let cell = |row, column| BroadcastCell { row, column };
+    assert_eq!(
+        own(1, 20),
+        Some(vec![cell(0, 0)]),
+        "active and stunned, once"
+    );
+    assert!(matches!(
+        s.units()
+            .into_iter()
+            .find(|u| u.gate == 1 && u.roster_index == 0)
+            .unwrap()
+            .life,
+        Life::Stunned { since: 15 }
+    ));
+    for t in [10, 60] {
+        assert_eq!(own(2, t), Some(vec![cell(0, 3)]), "stunned in grace, {t}");
+    }
+    assert_eq!(own(3, 70), Some(vec![cell(2, 3)]), "stunned after grace");
+    assert_eq!(own(2, 70), None, "disabled");
+    assert_eq!(own(2, 90), None);
+    let p1 = s.picture(1).unwrap();
+    let count = |t: u32| {
+        p1.broadcasts
+            .iter()
+            .find(|b| b.tick == t)
+            .unwrap()
+            .teams
+            .len()
+    };
+    assert_eq!((count(60), count(70), count(90)), (3, 2, 2));
+    assert_eq!(s.picture(2).unwrap().broadcasts.len(), 9);
+}
+
 /// S15's test: "Two previously unknown teams occupying identical sets of
 /// cells but having different numbers of units. Vary their true positions
 /// within those cells without changing the disclosed sets. The label
 /// assignment must not use those variations." Gates 2 and 3 each occupy
 /// cells (1, 2) and (2, 2), gate 2 with three units, gate 3 with two; the
 /// positions vary between runs, and which team has its least-x unit first
-/// is swapped. Gate 1's labels for them are the same in every run.
+/// is swapped. F8: the unit counts are exchanged too, gate 2 with two and
+/// gate 3 with three. Gate 1's labels for them are the same in every run.
 #[test]
 fn identical_broadcast_cells_label_by_the_local_tie_break_alone() {
     let layouts: [[(f64, f64); 5]; 3] = [
@@ -794,15 +1054,16 @@ fn identical_broadcast_cells_label_by_the_local_tie_break_alone() {
         ],
     ];
     let mut first: Option<(BTreeMap<TeamId, TeamLabel>, Vec<Broadcast>)> = None;
-    for layout in layouts {
+    for (layout, big) in layouts.into_iter().flat_map(|l| [(l, 2u32), (l, 3)]) {
+        let small = 5 - big;
         let log = Calls::default();
         let mut s = Segment::new_unvalidated(
             broadcast_rules(),
             arena(),
             vec![
                 side(1, vec![(1, UnitChoice::Trooper)], holds, &log),
-                side(2, vec![(3, minimum_armed())], holds, &log),
-                side(3, vec![(2, minimum_armed())], holds, &log),
+                side(big, vec![(3, minimum_armed())], holds, &log),
+                side(small, vec![(2, minimum_armed())], holds, &log),
             ],
             4,
         )
@@ -811,7 +1072,7 @@ fn identical_broadcast_cells_label_by_the_local_tie_break_alone() {
         // Out of every sensor: gate 1 faces east from (115, 95) with 160 m
         // of front sensor; gates 2 and 3 face west from beyond x = 500.
         for (n, &(x, y)) in layout.iter().enumerate() {
-            let (gate, k) = if n < 3 { (2, n) } else { (3, n - 3) };
+            let (gate, k) = if n < 3 { (big, n) } else { (small, n - 3) };
             place(&mut s, gate, k, Vec2::new(x, y));
         }
         run_to(&mut s, 10);
@@ -892,6 +1153,41 @@ fn the_hash_covers_scores_broadcasts_closure_and_metrics() {
             let i = index(s, 2, 0);
             s.units[i].ledger.reboot(1);
         }),
+        // F8: one contribution-map entry alone, the life map and the total.
+        Box::new(|s| {
+            let i = index(s, 2, 0);
+            *s.units[i].ledger.maps_mut().0.values_mut().next().unwrap() += ratio(1, 7);
+        }),
+        Box::new(|s| {
+            let i = index(s, 2, 0);
+            *s.units[i].ledger.maps_mut().1.values_mut().next().unwrap() += ratio(1, 7);
+        }),
+        // F1, F2, F3: the scoring record, a unit line, the tick limit.
+        Box::new(|s| {
+            let c = s.scoring.contributions.values_mut().next().unwrap();
+            *c.shares.get_mut(&Share::Hit).unwrap() += ratio(1, 7);
+        }),
+        Box::new(|s| {
+            s.scoring.contributions.values_mut().next().unwrap().removed += ratio(1, 7);
+        }),
+        Box::new(|s| {
+            let source = *s
+                .scoring
+                .contributions
+                .keys()
+                .next()
+                .map(|(k, _)| k)
+                .unwrap();
+            s.scoring.fouls.insert((source, (2, 0)), Credit::zero());
+        }),
+        Box::new(|s| {
+            *s.metrics
+                .unit(1, 0)
+                .refusals
+                .entry(Refusal::NotReady)
+                .or_insert(0) += 1;
+        }),
+        Box::new(|s| s.rules.params.segment_ticks = 6001),
         Box::new(|s| s.scores.get_mut(&1).unwrap().fouls += ratio(1, 3)),
         Box::new(|s| s.scores.get_mut(&2).unwrap().friendly += ratio(1, 3)),
         Box::new(|s| s.firing_closed = Some(5)),
@@ -899,6 +1195,7 @@ fn the_hash_covers_scores_broadcasts_closure_and_metrics() {
             s.ending = Some(Ending {
                 reason: EndReason::TickLimit,
                 last_tick: 5,
+                tick_limit: 6000,
                 contenders: vec![1, 2],
                 bonus: None,
             })
@@ -973,6 +1270,69 @@ fn c5_scored_counterpart_with_prior_contributions() {
     assert_eq!(score(&s, 2).gross(), ratio(685, 12));
     assert_eq!(score(&s, 3).gross(), ratio(137, 12));
     assert_eq!(s.metrics().teams[&2].ip_removed, whole(5));
+    assert_record_reproduces_scores(&s);
+}
+
+/// F8: C5's scored counterpart with a real beam alongside a landing lob.
+/// Gate 1's Trooper (6 IP, V = 137) loses 4 to gate 2's lobs on tick 3; on
+/// tick 6 gate 3's minimum armed unit, 50 m west of it, hits it with its B1
+/// (power 1) while a gate 2 lob of 2 lands: `P = 3` on its last 2, so `q =
+/// 2/3` for the beam and `4/3` for the lob, and it is stunned by both
+/// weapons. The stun is classed "mixed"; gate 3's credit is all beam
+/// credit and gate 2's all lob credit.
+#[test]
+fn c5_with_a_beam_and_a_lob_on_the_stunning_tick() {
+    fn shoot(_: usize, v: &View) -> Vec<FireRequest> {
+        if v.tick == 6 {
+            vec![beam(0, 0.0)]
+        } else {
+            Vec::new()
+        }
+    }
+    let log = Calls::default();
+    let mut s = Segment::new_unvalidated(
+        duel_rules(),
+        arena(),
+        vec![
+            side(1, vec![(1, UnitChoice::Trooper)], holds, &log),
+            side(2, vec![(1, twin_mortar())], holds, &log),
+            side(3, vec![(1, minimum_armed())], shoot, &log),
+        ],
+        4,
+    )
+    .unwrap();
+    run_to(&mut s, 0);
+    let target = Vec2::new(500.0, 300.0);
+    place(&mut s, 1, 0, target);
+    place(&mut s, 3, 0, Vec2::new(450.0, 300.0));
+    volley(&mut s, 3, (2, 0), target, 4);
+    lob_at(&mut s, 6, (2, 0, 0), 4, target);
+    run_to(&mut s, 6);
+    assert!(
+        matches!(s.shots()[0].outcome, BeamOutcome::Hit { gate: 1, .. }),
+        "{:?}",
+        s.shots()
+    );
+    assert_eq!(
+        s.events().last().map(|e| (e.tick, e.change)),
+        Some((6, Change::Stunned))
+    );
+    let m = s.metrics();
+    assert_eq!(m.stuns[0].cause(), Some("mixed"));
+    // Hit shares 0.4 × 137 × q / 6; the stun pot 13.7 by 4 + 4/3 and 2/3.
+    let beam_credit =
+        ratio(2, 5) * whole(137) * ratio(2, 3) / whole(6) + ratio(137, 10) * ratio(2, 3) / whole(6);
+    assert_eq!(m.teams[&3].by_weapon[&Weapon::Beam].hostile, beam_credit);
+    assert!(!m.teams[&3].by_weapon.contains_key(&Weapon::Lob));
+    assert_eq!(
+        m.teams[&2].by_weapon[&Weapon::Lob].hostile,
+        score(&s, 2).gross()
+    );
+    assert!(!m.teams[&2].by_weapon.contains_key(&Weapon::Beam));
+    assert_eq!(m.units[&(3, 0)].beams.valid, 1);
+    assert_eq!(m.units[&(3, 0)].ip_removed, ratio(2, 3));
+    assert_record_reproduces_scores(&s);
+    assert_units_reconcile(&s);
 }
 
 // ------------------------------------------------------------------ S19 ----
@@ -980,12 +1340,16 @@ fn c5_scored_counterpart_with_prior_contributions() {
 /// ref-9 §9.6 [council]: "For every accepted lob, record whether the team's
 /// ordinary picture on the launch tick contained a current observation of
 /// a non-disabled enemy whose observed centre was within one blast radius
-/// of the accepted aim point [...] Also record whether any such enemy
-/// contact was present only as a stale observation." Gate 1's Trooper sees
-/// gate 2's unit 100 m ahead of it; gate 1's twin mortar, out of sight at
-/// (60, 300), lobs at that unit and at empty ground on tick 2. The unit is
-/// then moved out of every sensor, and on tick 90 the mortar lobs again at
-/// where it was: a stale contact only.
+/// of the accepted aim point [...]" and "Independently record whether the
+/// same neighbourhood contains at least one non-disabled enemy contact last
+/// observed before the launch tick. A launch may have both a current
+/// contact and a stale contact at aim. Count it as stale-only when the
+/// latter is present and the former is absent." Gate 1's Trooper sees gate
+/// 2's two units at (215, 95) and (215, 125); gate 1's twin mortar, out of
+/// sight at (60, 300), lobs at the first and at empty ground on tick 2. The
+/// second unit is then moved out of every sensor, and on tick 90 the mortar
+/// lobs between the two (current and stale, F5's fourth case) and just
+/// beyond the second's last place (stale only).
 #[test]
 fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
     fn lobs(k: usize, v: &View) -> Vec<FireRequest> {
@@ -994,8 +1358,8 @@ fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
             aim: Aim::Point(Vec2::new(x, y)),
         };
         match (k, v.tick) {
-            (1, 2) => vec![at(0, 215.0, 95.0), at(1, 215.0, 400.0)],
-            (1, 90) => vec![at(0, 215.0, 95.0)],
+            (1, 2) => vec![at(0, 215.0, 90.0), at(1, 215.0, 400.0)],
+            (1, 90) => vec![at(0, 215.0, 110.0), at(1, 215.0, 140.0)],
             _ => Vec::new(),
         }
     }
@@ -1010,7 +1374,7 @@ fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
                 lobs,
                 &log,
             ),
-            side(2, vec![(1, UnitChoice::Trooper)], holds, &log),
+            side(2, vec![(2, UnitChoice::Trooper)], holds, &log),
         ],
         4,
     )
@@ -1018,8 +1382,9 @@ fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
     run_to(&mut s, 0);
     place(&mut s, 1, 1, Vec2::new(60.0, 300.0));
     place(&mut s, 2, 0, Vec2::new(215.0, 95.0));
+    place(&mut s, 2, 1, Vec2::new(215.0, 125.0));
     run_to(&mut s, 2);
-    place(&mut s, 2, 0, Vec2::new(900.0, 550.0));
+    place(&mut s, 2, 1, Vec2::new(900.0, 550.0));
     run_to(&mut s, 90);
     let class = |emitter, launch_tick| {
         s.metrics().aim[&Source {
@@ -1030,10 +1395,177 @@ fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
             weapon: Weapon::Lob,
         }]
     };
-    assert_eq!(class(0, 2), AimContact::Current);
-    assert_eq!(class(1, 2), AimContact::None);
-    assert_eq!(class(0, 90), AimContact::StaleOnly);
+    let aim = |current, stale| AimRecord { current, stale };
+    assert_eq!(class(0, 2), aim(true, false));
+    assert_eq!(class(1, 2), aim(false, false));
+    assert_eq!(class(0, 90), aim(true, true));
+    assert_eq!(class(1, 90), aim(false, true));
+    assert_eq!(class(0, 90).class(), AimContact::Current);
+    assert_eq!(class(1, 90).class(), AimContact::StaleOnly);
+    assert_eq!(class(1, 2).class(), AimContact::None);
     let blind = &s.metrics().teams[&1].blind;
-    assert_eq!((blind.current, blind.launches, blind.stale_only), (1, 2, 1));
-    assert_eq!(s.metrics().teams[&1].lobs_launched, 3);
+    assert_eq!(
+        (
+            blind.current,
+            blind.launches,
+            blind.stale_only,
+            blind.with_stale
+        ),
+        (2, 2, 1, 2)
+    );
+    assert_eq!(s.metrics().teams[&1].lobs_launched, 4);
+    assert_eq!(s.metrics().units[&(1, 1)].lobs_launched, 4);
+}
+
+/// F2: one line for every roster position, with requests and refusals by
+/// reason kept per unit. Gate 1's three minimum armed units: the first
+/// asks for an emitter it does not have, the second names its B1 twice on
+/// one tick (the second request is refused as a duplicate), and the third
+/// does nothing. The lines differ, and they add up to the team's.
+#[test]
+fn every_unit_keeps_its_own_requests_and_refusals() {
+    fn ask(k: usize, v: &View) -> Vec<FireRequest> {
+        match (k, v.tick) {
+            (0, 50) => vec![beam(7, 0.0)],
+            (1, 50) => vec![beam(0, PI), beam(0, PI)],
+            _ => Vec::new(),
+        }
+    }
+    let log = Calls::default();
+    let mut s = Segment::new_unvalidated(
+        duel_rules(),
+        arena(),
+        vec![
+            side(1, vec![(3, minimum_armed())], ask, &log),
+            side(2, vec![(1, minimum_unit())], holds, &log),
+        ],
+        4,
+    )
+    .unwrap();
+    run_to(&mut s, 50);
+    let m = s.metrics();
+    assert_eq!(m.units.len(), 4, "every roster position, from the start");
+    let u = |k: usize| &m.units[&(1, k)];
+    assert_eq!(u(0).requests, 1);
+    assert_eq!(u(0).refusals, BTreeMap::from([(Refusal::NoSuchEmitter, 1)]));
+    assert_eq!(u(1).requests, 2);
+    assert_eq!(u(1).refusals, BTreeMap::from([(Refusal::Duplicate, 1)]));
+    assert_eq!(
+        u(1).beams.blocked() + u(1).beams.edge + u(1).beams.expired,
+        1
+    );
+    assert_eq!(u(2), &UnitTally::default(), "the third did nothing");
+    assert_eq!(m.units[&(2, 0)], UnitTally::default());
+    assert_ne!(u(0).refusals, u(1).refusals);
+    assert_units_reconcile(&s);
+}
+
+/// F8: ref-9 §2's grid on Crossroads (1400 × 900): `column = min(3,
+/// floor(4x/W))`, `row = min(3, floor(4y/H))`. A centre exactly on a grid
+/// line belongs to the cell above and to the right of it; one a hair short
+/// belongs to the one before; the far edges stay in the last cell.
+#[test]
+fn crossroads_grid_lines_fall_in_the_higher_cell() {
+    let f = Field::crossroads();
+    let cell = |x: f64, y: f64| BroadcastCell::of(Vec2::new(x, y), f.width, f.height);
+    let at = |row, column| BroadcastCell { row, column };
+    let below = |v: f64| v - v * f64::EPSILON * 4.0;
+    assert_eq!((f.width, f.height), (1400.0, 900.0));
+    assert_eq!(cell(350.0, 225.0), at(1, 1));
+    assert_eq!(cell(below(350.0), below(225.0)), at(0, 0));
+    assert_eq!(cell(350.0, below(225.0)), at(0, 1));
+    assert_eq!(cell(700.0, 450.0), at(2, 2));
+    assert_eq!(cell(below(700.0), below(450.0)), at(1, 1));
+    assert_eq!(cell(1050.0, 675.0), at(3, 3));
+    assert_eq!(cell(1400.0, 900.0), at(3, 3));
+    assert_eq!(cell(0.0, 0.0), at(0, 0));
+}
+
+/// F7: S7's zero-cost case through a real segment. Ruleset v10 §9.2
+/// [council]: "If stun grace would prevent the corresponding friendly lob
+/// from producing a valid hit, the foul's deduction is zero." Gate 1's
+/// minimum armed unit at (300, 250) fires its B1 (power 1) down into its
+/// teammate, a Trooper at (300, 300), on tick 5 (active), 40 (stunned on 10
+/// by gate 2's lobs, in grace to 69) and 75 (after grace). On 5 the
+/// hypothetical friendly lob would earn `0.4 × 137 / 6`, so `Q` rises by
+/// 1.5 times that, 137/10. On 40 `Q` is unchanged. On 75 the hypothetical
+/// lob would disable the stunned Trooper: its remaining `D = 68.5`, half as
+/// gate 1's finishing share (gate 2 holds every cumulative contribution),
+/// so `Q` rises by `1.5 × 34.25`. The real Trooper's ledger is untouched by
+/// every foul.
+#[test]
+fn a_foul_in_grace_costs_nothing_and_one_after_grace_costs_the_finish() {
+    fn down(k: usize, v: &View) -> Vec<FireRequest> {
+        if k == 1 && [5, 40, 75].contains(&v.tick) {
+            vec![beam(0, -PI / 2.0)]
+        } else {
+            Vec::new()
+        }
+    }
+    let log = Calls::default();
+    let mut s = Segment::new_unvalidated(
+        duel_rules(),
+        arena(),
+        vec![
+            side(
+                1,
+                vec![(1, UnitChoice::Trooper), (1, minimum_armed())],
+                down,
+                &log,
+            ),
+            side(2, vec![(1, twin_mortar())], holds, &log),
+        ],
+        4,
+    )
+    .unwrap();
+    run_to(&mut s, 0);
+    let target = Vec2::new(300.0, 300.0);
+    place(&mut s, 1, 0, target);
+    place(&mut s, 1, 1, Vec2::new(300.0, 250.0));
+    volley(&mut s, 10, (2, 0), target, 6);
+    let q = |s: &Segment| score(s, 1).fouls;
+    let ledger = |s: &Segment| s.units[index(s, 1, 0)].ledger.clone();
+    let mut expected = Credit::zero();
+    for (tick, rise) in [
+        (5, ratio(137, 10)),
+        (40, Credit::zero()),
+        (75, ratio(3, 2) * ratio(137, 4)),
+    ] {
+        run_to(&mut s, tick - 1);
+        assert_eq!(q(&s), expected, "before {tick}");
+        let before = ledger(&s);
+        run_to(&mut s, tick);
+        expected += &rise;
+        assert_eq!(q(&s), expected, "after {tick}");
+        assert_eq!(ledger(&s), before, "the real target's ledger, {tick}");
+    }
+    let outcomes: Vec<(u32, bool)> = s
+        .shots()
+        .iter()
+        .map(|x| match x.outcome {
+            BeamOutcome::Foul {
+                roster_index: 0,
+                in_grace,
+                ..
+            } => (x.tick, in_grace),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(outcomes, vec![(5, false), (40, true), (75, false)]);
+    assert_eq!(
+        s.units()
+            .into_iter()
+            .find(|u| u.gate == 1 && u.roster_index == 0)
+            .unwrap()
+            .life,
+        Life::Stunned { since: 10 }
+    );
+    let costs: Vec<Credit> = s.scoring_record().fouls.values().cloned().collect();
+    assert_eq!(
+        costs,
+        vec![ratio(137, 10), Credit::zero(), ratio(411, 8)],
+        "each offending beam's deduction, zero included"
+    );
+    assert_record_reproduces_scores(&s);
+    assert_units_reconcile(&s);
 }

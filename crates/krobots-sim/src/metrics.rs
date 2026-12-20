@@ -73,6 +73,33 @@ pub enum AimContact {
     None,
 }
 
+/// What an accepted lob's aim neighbourhood held in the team's step-2
+/// picture (ref-9 §9.6 [council]): "Independently record whether the same
+/// neighbourhood contains at least one non-disabled enemy contact last
+/// observed before the launch tick. A launch may have both a current
+/// contact and a stale contact at aim."
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AimRecord {
+    /// A current observation of a non-disabled enemy within one blast
+    /// radius of the aim point.
+    pub current: bool,
+    /// A non-disabled enemy contact last observed before the launch tick,
+    /// within the same radius.
+    pub stale: bool,
+}
+
+impl AimRecord {
+    /// The three-way class: "Count it as stale-only when the latter is
+    /// present and the former is absent."
+    pub fn class(&self) -> AimContact {
+        match (self.current, self.stale) {
+            (true, _) => AimContact::Current,
+            (false, true) => AimContact::StaleOnly,
+            (false, false) => AimContact::None,
+        }
+    }
+}
+
 /// The initial blind-fire statistic (ref-9 §9.6 [council]): lobs with no
 /// current contact at aim, and what they earned.
 #[derive(Clone, Debug, PartialEq)]
@@ -83,6 +110,9 @@ pub struct BlindTally {
     pub stale_only: u64,
     /// Accepted lobs with no current contact at aim (stale-only included).
     pub launches: u64,
+    /// Accepted lobs with a stale contact at aim, whether or not a current
+    /// one was there too.
+    pub with_stale: u64,
     /// Their valid hits on enemy units.
     pub valid_hostile_hits: u64,
     /// Their hostile credit.
@@ -97,6 +127,7 @@ impl Default for BlindTally {
             current: 0,
             stale_only: 0,
             launches: 0,
+            with_stale: 0,
             valid_hostile_hits: 0,
             hostile_credit: Credit::zero(),
             friendly_deductions: Credit::zero(),
@@ -109,6 +140,7 @@ impl BlindTally {
         h.word(self.current);
         h.word(self.stale_only);
         h.word(self.launches);
+        h.word(self.with_stale);
         h.word(self.valid_hostile_hits);
         hash_credit(h, &self.hostile_credit);
         hash_credit(h, &self.friendly_deductions);
@@ -166,7 +198,9 @@ pub struct TeamTally {
     pub lobs_with_valid_hit: u64,
     /// Valid lob hits it landed (victims; one lob may earn several).
     pub lob_valid_hits: u64,
-    /// Lob hits it landed that were not valid (stun grace or protection).
+    /// Lob hits it landed that were not valid: hits on stunned units inside
+    /// grace. A protected unit inside a blast generates no hit record and
+    /// contributes nothing here (ref-9 §4.6).
     pub lob_invalid_hits: u64,
     /// Valid hits it landed on enemy units (hostile tags).
     pub hostile_hits: u64,
@@ -273,25 +307,92 @@ impl TeamTally {
     }
 }
 
-/// One unit's line (ruleset §9.5: "per-unit and per-team lines").
-#[derive(Clone, Debug, Default, PartialEq)]
+/// One unit's line (ruleset §9.5: "per-unit and per-team lines"; korg
+/// 5553: "collected per team and per unit"). Every roster position has one
+/// from the start, whether or not it ever deploys or does anything. Each
+/// count is the unit's share of the team count of the same name, so the
+/// lines of a team add up to its [`TeamTally`].
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnitTally {
     /// The tick it first observed an enemy unit itself.
     pub first_contact: Option<u32>,
-    /// Credit attributed to its shots.
-    pub credit: CreditTally,
-    /// Valid hits it landed.
+    /// Firing requests its controller issued.
+    pub requests: u64,
+    /// Refusals, by reason.
+    pub refusals: BTreeMap<Refusal, u64>,
+    /// Beams it fired, by how they ended (fouls included).
+    pub beams: BeamTally,
+    /// Lobs it launched.
+    pub lobs_launched: u64,
+    /// Valid lob hits it landed.
+    pub lob_valid_hits: u64,
+    /// Its lob hits on stunned units inside grace.
+    pub lob_invalid_hits: u64,
+    /// Valid hits it landed, beam and lob.
     pub valid_hits: u64,
+    /// Valid hits it landed on enemy units.
+    pub hostile_hits: u64,
+    /// Valid lob hits it landed on its own team's units.
+    pub friendly_hits: u64,
     /// Valid hits it received.
     pub hits_received: u64,
+    /// Effective IP its hits removed, friendly included.
+    pub ip_removed: Credit,
+    /// Credit attributed to its shots.
+    pub credit: CreditTally,
+    /// First and last ticks it tagged an enemy.
+    pub tags_inflicted: Option<(u32, u32)>,
+    /// First and last ticks an enemy tagged it.
+    pub tags_received: Option<(u32, u32)>,
+}
+
+impl Default for UnitTally {
+    fn default() -> Self {
+        Self {
+            first_contact: None,
+            requests: 0,
+            refusals: BTreeMap::new(),
+            beams: BeamTally::default(),
+            lobs_launched: 0,
+            lob_valid_hits: 0,
+            lob_invalid_hits: 0,
+            valid_hits: 0,
+            hostile_hits: 0,
+            friendly_hits: 0,
+            hits_received: 0,
+            ip_removed: Credit::zero(),
+            credit: CreditTally::default(),
+            tags_inflicted: None,
+            tags_received: None,
+        }
+    }
 }
 
 impl UnitTally {
     fn hash_into(&self, h: &mut Fnv) {
         hash_opt(h, self.first_contact);
+        h.word(self.requests);
+        h.len(self.refusals.len());
+        for (r, n) in &self.refusals {
+            h.word(*r as u64);
+            h.word(*n);
+        }
+        self.beams.hash_into(h);
+        for n in [
+            self.lobs_launched,
+            self.lob_valid_hits,
+            self.lob_invalid_hits,
+            self.valid_hits,
+            self.hostile_hits,
+            self.friendly_hits,
+            self.hits_received,
+        ] {
+            h.word(n);
+        }
+        hash_credit(h, &self.ip_removed);
         self.credit.hash_into(h);
-        h.word(self.valid_hits);
-        h.word(self.hits_received);
+        hash_span(h, self.tags_inflicted);
+        hash_span(h, self.tags_received);
     }
 }
 
@@ -388,8 +489,8 @@ pub struct Metrics {
     /// Each team's gross hostile credit through the tick before the first
     /// elimination, and what it earned on that tick (ruleset v10 §9.5).
     pub credit_at_first_elimination: BTreeMap<u32, (Credit, Credit)>,
-    /// Each accepted lob's aim-contact class, by source.
-    pub aim: BTreeMap<Source, AimContact>,
+    /// Each accepted lob's aim neighbourhood, by source.
+    pub aim: BTreeMap<Source, AimRecord>,
 }
 
 impl Metrics {
@@ -445,7 +546,8 @@ impl Metrics {
         h.len(self.aim.len());
         for (s, a) in &self.aim {
             s.hash_into(h);
-            h.word(*a as u64);
+            h.word(u64::from(a.current));
+            h.word(u64::from(a.stale));
         }
     }
 }

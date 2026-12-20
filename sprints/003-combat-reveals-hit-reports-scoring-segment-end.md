@@ -348,9 +348,7 @@ Hashes compare within one build only.
 
 Readings taken where the text left a narrow choice; none changes a score:
 
-- A lob hit on a protected unit is counted with the grace-invalid hits as
-  "invalid" in the lob tally (beams never meet a protected unit, so the
-  beam tally's grace-invalid count is exact).
+- A protected unit inside a lob blast generates no hit record and contributes nothing to the hit tally. An invalid lob hit is a hit on a stunned unit inside grace.
 - A share whose weights are all zero (possible only after scripted hits,
   which never enter a ledger) is not paid; the value is still used up.
   Such a segment is unscored anyway.
@@ -362,6 +360,67 @@ Readings taken where the text left a narrow choice; none changes a score:
 - The optional targeting annotation (ref-9 §9.6) and the tournament-level
   measures (results by gate assignment, the 0/2/5/10-scout series) are not
   built: they need the tournament interface.
+
+### Checkpoint 2 review (handoff korg:5571)
+
+Astra's review (`sprint-003-cp2-astra.md`, with its brief) judged the
+scoring arithmetic and segment end correct and found three blocking
+record-keeping faults and seven smaller ones. All ten are done in one
+round, with three council passages and one ruling of Ken's applied word for
+word.
+
+| Finding | What was done |
+|---|---|
+| F1 (blocking) | `scoring::ScoringRecord`: every valid hit's effective IP removed and its exact amount under each share kind, keyed by source and target, and every offending beam's deduction, zero included. `Segment::scoring_record()`, hashed. `ScoringRecord::totals` reproduces each team's `H`, `F` and `Q` exactly, asserted in the scoring tests and on both scored runner segments; `L` stays team-only. Also `unpaid`: a nonzero award meeting a zero total weight, asserted zero in competitive segments (Astra's suggested invariant). |
+| F2 (blocking) | `UnitTally` holds requests, refusals by reason, beams by outcome (fouls included), lobs launched, valid and grace-invalid lob hits, valid, hostile and friendly hits, hits received, effective IP removed, credit and both tag spans. One line for every roster position from setup. Hashed. Fixture: one unit refused for a missing emitter, one for a duplicate request, a third idle; a helper checks every team's unit lines add up to its tallies, used across the scoring tests and the runner. |
+| F3 (blocking) | `Rules::check` refuses a zero `segment_ticks`. `Ending::tick_limit` and `Segment::tick_limit()` record the configured limit apart from `tick()`; the limit is in the state hash and the replay comparison. The result prints `segment tick limit: N (ref-9)` or `(override of ref-9's 6000)`. **Runner decision:** `--ticks` accepts 1 to 6000 only; the override is for shorter fixtures (`check_ticks`). |
+| F4 | Sprint-record bullet replaced with Astra's sentence (above); the `lob_invalid_hits` comment fixed; the protected-plus-grace fixture now requires exactly one invalid lob hit and no record for the protected unit. |
+| F5 | `metrics::AimRecord { current, stale }`, both flags independent; `class()` gives the three-way class. Blind tallies unchanged, plus `with_stale`. The aim test gained the fourth case (current and stale together). |
+| F6 | The hash fixture names the light mortar `(1, 1, 0)` with distinct launch ticks, and `reveal_tests::land` now refuses an emitter that is not a lob and takes the emitter's real power and blast. |
+| F7 | New segment test: the stun from attributed lob hits, `Q` checked immediately before and after each interception (active +137/10, in grace unchanged, after grace +411/8), the real target's ledger unchanged by each foul, and the record holding all three deductions, the zero one included. |
+| F8 | Genuinely unarmed teams for "two contenders at the limit"; elimination on the final tick with a lob due on tick `N`; `FiringClosed` leaves energy and readiness equal to a twin that asked for nothing; Crossroads grid lines `(350, 225)` and `(700, 450)` and positions a hair short; the identical-cell fixture with the unit counts exchanged; hash mutations of one life-map entry and one total-map entry alone (and of the record, a unit line and the tick limit); C5 with a real beam and a landing lob, a "mixed" stun and credit split by weapon. |
+| F9 | `Segment::pending_observations(gate)`: the final tick's undelivered reveals and reports, read-only, apart from `Picture` and `View`. In the E1 fixture and the replay comparison. |
+| F10 | `Rules::check` refuses zero broadcast periods and hit plus stun percentages above 100 (summed in `u64`); `broadcasts_on` no longer reads a zero period as one tick. |
+| Ken: stunned units in broadcasts | Ruleset §9.3 text applied as given. Occupancy now counts every deployed unit that is not disabled: active (protected included) and stunned, in grace or not. Tests: a team with only a stunned unit appears; a stunned unit in grace and one out of grace appear; an active and a stunned unit in one cell give one entry; a disabled unit gives none, while its team still receives. `Broadcast` docs updated. Nothing else assumed active only (Hunter reads cells, not states). |
+
+Council text applied word for word: ruleset §10.3 (tick limit), §9.5
+(survivor ties, now `krobots_run::survivor_standing`, which never reports
+both a loss and a tie) and ref-9 §9.6 (independent stale flag); and Ken's
+§9.3 passage with its marked replacement paragraph.
+
+Mutation check (each fails at least one test, seen): broadcasting active
+units only; dropping contributions from the record; dropping zero-cost
+fouls from it; no per-unit refusals; a stale flag masked by a current
+contact; leaving the tick limit out of the hash.
+
+### Readings after the checkpoint 2 review
+
+Every hash changes, because the state hash now covers the tick limit, the
+scoring record and the larger unit lines. Play itself changes only where
+Ken's broadcast ruling reaches it: with occupancy restricted to active
+units again (a temporary edit, reverted), seed 20261219 and Mortar battery
+against Unarmed wall give the checkpoint 2 scores and endings exactly.
+Seed 7 and the scripted demonstration play as before.
+
+All hashes the same with `--shuffle 24301`, `--reverse-gates`,
+`--reverse-obstacles` and `--shuffle 88 --reverse-gates
+--reverse-obstacles`:
+
+- `cargo run -p krobots-run -- --seed 20261219`: tick limit, both in
+  contention. Gate 1 raw 708.8 (H 909.5, F 63, Q 137.7), gate 2 816. 89
+  contributions, 9 beam fouls (3 at no cost), nothing unpaid. Hash
+  `0x987ea08d31815b85`.
+- `cargo run -p krobots-run -- --seed 7`: early end after tick 2418, gate 1
+  raw 1888.867 with the 1000 bonus, gate 2 177.658 (unchanged). Hash
+  `0xe74e334496dfd69b`.
+- `cargo run -p krobots-run -- --seed 7 --gate1 "Mortar battery" --gate2
+  "Unarmed wall"`: firing closed and ended after 2801. Gate 1 raw 1730.8
+  (H 912, F 181.2, bonus 1000). Hash `0xbaf19b177d0fc692`.
+- `cargo run -p krobots-run -- --seed 20261219 --scripted-hits`: unscored.
+  Hash `0xe221d742068a0b83`.
+- `cargo run -p krobots-run -- --seed 7 --ticks 3000`: the same play and
+  scores as the full limit, recorded as an override; hash
+  `0x0b7a52f905d74b0c`. `--ticks 0` and `--ticks 6001` are refused.
 
 ### Repaired in passing
 

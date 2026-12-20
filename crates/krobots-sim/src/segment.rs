@@ -99,11 +99,12 @@ use crate::geom::{Circle, Rect, Vec2};
 use crate::hash::Fnv;
 use crate::life::{Change, Life, Vitals};
 use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draws};
-use crate::metrics::{mark, AimContact, Metrics, StunEnd, StunRecord};
+use crate::metrics::{mark, AimContact, AimRecord, Metrics, StunEnd, StunRecord};
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::scoring::{
-    paid_to, ratio, survivor_bonus, Credit, Ledger, Resolution, Shares, Source, TeamScore,
+    paid_to, ratio, survivor_bonus, Credit, Ledger, Resolution, ScoringRecord, Shares, Source,
+    Target, TeamScore,
 };
 use crate::sensing::{
     sense_with, survey, BroadcastCell, FieldBlocks, FiringReveal, HitReport, PadState, Picture,
@@ -756,6 +757,10 @@ pub struct Ending {
     pub reason: EndReason,
     /// The last tick played.
     pub last_tick: u32,
+    /// The configured tick limit, recorded apart from the ticks played
+    /// (ruleset v10 §10.3 [council]: "Record the configured segment tick
+    /// limit separately from the number of ticks actually played").
+    pub tick_limit: u32,
     /// The teams in contention at the end, by gate.
     pub contenders: Vec<u32>,
     /// The last-team-standing bonus, if one team alone was in contention:
@@ -800,6 +805,7 @@ pub struct Segment {
     ending: Option<Ending>,
     /// The box-score metrics (ruleset v10 §9.5).
     metrics: Metrics,
+    scoring: ScoringRecord,
 }
 
 impl Segment {
@@ -919,13 +925,6 @@ impl Segment {
             team.view = team.picture.view();
         }
         Ok(Self {
-            rules,
-            field,
-            blocks,
-            gate_teams,
-            seed,
-            tick: 0,
-            teams,
             units: Vec::new(),
             scripted: Vec::new(),
             events: Vec::new(),
@@ -945,8 +944,23 @@ impl Segment {
                     .iter()
                     .map(|&g| (g, Default::default()))
                     .collect(),
+                // One line for every roster position from the start (F2).
+                units: teams
+                    .iter()
+                    .flat_map(|t| {
+                        (0..t.roster.units.len()).map(move |k| ((t.id.0, k), Default::default()))
+                    })
+                    .collect(),
                 ..Metrics::default()
             },
+            scoring: ScoringRecord::default(),
+            rules,
+            field,
+            blocks,
+            gate_teams,
+            seed,
+            tick: 0,
+            teams,
         })
     }
 
@@ -994,6 +1008,29 @@ impl Segment {
     /// The box-score metrics so far.
     pub fn metrics(&self) -> &Metrics {
         &self.metrics
+    }
+
+    /// The scoring record so far: every contribution and foul deduction by
+    /// source and target. For the result and replay tools only.
+    pub fn scoring_record(&self) -> &ScoringRecord {
+        &self.scoring
+    }
+
+    /// The configured tick limit (ruleset v10 §10.3 [council]), which may
+    /// differ from the ticks played ([`Segment::tick`]).
+    pub fn tick_limit(&self) -> u32 {
+        self.rules.params.segment_ticks
+    }
+
+    /// The firing reveals and hit reports recorded for `gate` and not yet
+    /// delivered: after the segment ends, those from its final tick, which
+    /// no observation step ever delivers (§10.1). For the result and replay
+    /// tools; a controller never sees them (checkpoint 2 review F9).
+    pub fn pending_observations(&self, gate: u32) -> Option<(&[FiringReveal], &[HitReport])> {
+        self.teams
+            .iter()
+            .find(|t| t.id.0 == gate)
+            .map(|t| t.picture.pending_combat())
     }
 
     /// The gates of the teams in contention now (ruleset v10 §9.6
@@ -1119,12 +1156,15 @@ impl Segment {
         // same step, whether or not any receiving unit is still active
         // (ruleset v10 §6.1 [council]).
         // A scheduled arena broadcast is made from the same state (ruleset
-        // v10 §9.3 [council]): each team with an active unit, protected
-        // included, and the distinct cells holding those units' centres.
+        // v10 §9.3): each team with an active or stunned unit, protected
+        // units and stunned ones in grace included, and the distinct cells
+        // holding those units' centres. "v10 [Ken]: Stunned units count as
+        // well as active ones." Waiting units are not deployed yet and
+        // disabled ones contribute nothing.
         let occupancy: Option<Vec<(TeamId, Vec<BroadcastCell>)>> =
             params.broadcasts_on(t).then(|| {
                 let mut cells: BTreeMap<TeamId, BTreeSet<BroadcastCell>> = BTreeMap::new();
-                for u in self.units.iter().filter(|u| u.vitals.is_active()) {
+                for u in self.units.iter().filter(|u| !u.vitals.is_disabled()) {
                     cells.entry(u.team).or_default().insert(BroadcastCell::of(
                         u.body.pos,
                         self.field.width,
@@ -1370,11 +1410,19 @@ impl Segment {
             let spec = spec_of_unit(&self.teams, &self.units[i]);
             let (accepted, results) =
                 take_requests(&mut self.units[i], spec, reqs, t, &self.field, closed_now);
-            let tally = self.metrics.team(self.units[i].team.0);
+            let (gate, k) = (self.units[i].team.0, self.units[i].roster_index);
+            let tally = self.metrics.team(gate);
             tally.requests += results.len() as u64;
             for r in &results {
                 if let FireResult::Refused(why) = r {
                     *tally.refusals.entry(*why).or_insert(0) += 1;
+                }
+            }
+            let unit = self.metrics.unit(gate, k);
+            unit.requests += results.len() as u64;
+            for r in &results {
+                if let FireResult::Refused(why) = r {
+                    *unit.refusals.entry(*why).or_insert(0) += 1;
                 }
             }
             self.units[i].pending = results;
@@ -1415,12 +1463,11 @@ impl Segment {
                             !matches!(o.state, crate::sensing::UnitState::Disabled)
                                 && in_blast(aim, lob.blast_radius, o.pos)
                         };
-                        let class = if view.contacts.iter().filter(near).any(|o| o.tick == t) {
-                            AimContact::Current
-                        } else if view.contacts.iter().filter(near).any(|o| o.tick < t) {
-                            AimContact::StaleOnly
-                        } else {
-                            AimContact::None
+                        // Both flags independently: a launch may have a
+                        // current and a stale contact at aim.
+                        let class = AimRecord {
+                            current: view.contacts.iter().filter(near).any(|o| o.tick == t),
+                            stale: view.contacts.iter().filter(near).any(|o| o.tick < t),
                         };
                         self.metrics.aim.insert(
                             Source {
@@ -1555,8 +1602,7 @@ impl Segment {
         }
         shots.sort_by_key(|s| (s.gate, s.roster_index, s.emitter));
         for shot in &shots {
-            let b = &mut self.metrics.team(shot.gate).beams;
-            match shot.outcome {
+            let count = |b: &mut crate::metrics::BeamTally| match shot.outcome {
                 BeamOutcome::Nothing => b.expired += 1,
                 BeamOutcome::Obstacle { .. } => b.obstacle += 1,
                 BeamOutcome::Edge { .. } => b.edge += 1,
@@ -1565,7 +1611,9 @@ impl Segment {
                 BeamOutcome::Miss { .. } => b.miss += 1,
                 // Valid or not is settled in step 6.
                 BeamOutcome::Hit { .. } => {}
-            }
+            };
+            count(&mut self.metrics.team(shot.gate).beams);
+            count(&mut self.metrics.unit(shot.gate, shot.roster_index).beams);
         }
         self.shots.extend(shots);
         launched.sort_by_key(|l| (l.gate, l.roster_index, l.emitter));
@@ -1577,17 +1625,22 @@ impl Segment {
                 launch_tick: l.tick,
                 weapon: Weapon::Lob,
             };
-            let class = self.metrics.aim.get(&source).copied();
+            let aim = self.metrics.aim.get(&source).copied();
+            self.metrics.unit(l.gate, l.roster_index).lobs_launched += 1;
             let tally = self.metrics.team(l.gate);
             tally.lobs_launched += 1;
-            match class {
-                Some(AimContact::Current) => tally.blind.current += 1,
-                Some(AimContact::StaleOnly) => {
-                    tally.blind.stale_only += 1;
-                    tally.blind.launches += 1;
+            if let Some(aim) = aim {
+                if aim.stale {
+                    tally.blind.with_stale += 1;
                 }
-                Some(AimContact::None) => tally.blind.launches += 1,
-                None => {}
+                match aim.class() {
+                    AimContact::Current => tally.blind.current += 1,
+                    AimContact::StaleOnly => {
+                        tally.blind.stale_only += 1;
+                        tally.blind.launches += 1;
+                    }
+                    AimContact::None => tally.blind.launches += 1,
+                }
             }
         }
         self.lobs.extend(launched.iter().copied());
@@ -1610,10 +1663,11 @@ impl Segment {
         let mut records: Vec<HitRecord> = Vec::new();
         let shares = Shares::percent(params.hit_share_percent, params.stun_share_percent);
         let foul_factor = ratio(i64::from(params.beam_foul_percent), 100);
-        // (target gate, resolution) and (beam, cost) for this tick, combined
-        // after every target has been resolved from its pre-combat state.
-        let mut resolutions: Vec<(u32, Resolution)> = Vec::new();
-        let mut foul_costs: Vec<(Source, Credit)> = Vec::new();
+        // (target, resolution) and (beam, teammate, cost) for this tick,
+        // combined after every target has been resolved from its pre-combat
+        // state.
+        let mut resolutions: Vec<(Target, Resolution)> = Vec::new();
+        let mut foul_costs: Vec<(Source, Target, Credit)> = Vec::new();
         let mut stuns: Vec<StunRecord> = Vec::new();
         let mut stun_ends: Vec<(u32, usize, StunEnd)> = Vec::new();
         for (i, u) in self.units.iter_mut().enumerate() {
@@ -1656,7 +1710,11 @@ impl Segment {
                     Vec::new()
                 };
                 let hypo = ledger.resolve(ip_before, life_before, &valid, r.change, &shares);
-                foul_costs.push((source, paid_to(&hypo, source.gate) * &foul_factor));
+                foul_costs.push((
+                    source,
+                    (u.team.0, u.roster_index),
+                    paid_to(&hypo, source.gate) * &foul_factor,
+                ));
             }
             if powers.is_empty() {
                 continue;
@@ -1673,7 +1731,7 @@ impl Segment {
             let resolution =
                 u.ledger
                     .resolve(ip_before, life_before, &valid, result.change, &shares);
-            resolutions.push((u.team.0, resolution));
+            resolutions.push(((u.team.0, u.roster_index), resolution));
             match result.change {
                 Some(Change::Stunned) => stuns.push(StunRecord {
                     tick: t,
@@ -1810,6 +1868,7 @@ impl Segment {
                     EndReason::FiringClosed
                 },
                 last_tick: t,
+                tick_limit: self.rules.params.segment_ticks,
                 contenders,
                 bonus,
             });
@@ -1827,20 +1886,24 @@ impl Segment {
         t: u32,
         records: &[HitRecord],
         landing_lobs: &[Source],
-        resolutions: Vec<(u32, Resolution)>,
-        foul_costs: Vec<(Source, Credit)>,
+        resolutions: Vec<(Target, Resolution)>,
+        foul_costs: Vec<(Source, Target, Credit)>,
     ) {
         let before: BTreeMap<u32, Credit> = self
             .scores
             .iter()
             .map(|(g, s)| (*g, s.net_of_combat()))
             .collect();
-        for (target_gate, r) in &resolutions {
+        for (target, r) in &resolutions {
+            self.scoring.add(*target, r);
             for (source, q) in &r.removed {
                 self.metrics.team(source.gate).ip_removed += q;
+                self.metrics
+                    .unit(source.gate, source.roster_index)
+                    .ip_removed += q;
             }
             for p in &r.payouts {
-                let friendly = p.source.gate == *target_gate;
+                let friendly = p.source.gate == target.0;
                 let score = self.scores.get_mut(&p.source.gate).expect("known team");
                 if friendly {
                     score.friendly += &p.amount;
@@ -1848,10 +1911,11 @@ impl Segment {
                     *score.hostile.get_mut(&p.share).expect("every share") += &p.amount;
                 }
                 let blind = p.source.weapon == Weapon::Lob
-                    && matches!(
-                        self.metrics.aim.get(&p.source),
-                        Some(AimContact::None | AimContact::StaleOnly)
-                    );
+                    && self
+                        .metrics
+                        .aim
+                        .get(&p.source)
+                        .is_some_and(|a| a.class() != AimContact::Current);
                 let team = self.metrics.team(p.source.gate);
                 let by_weapon = team.by_weapon.entry(p.source.weapon).or_default();
                 if friendly {
@@ -1874,7 +1938,8 @@ impl Segment {
                 }
             }
         }
-        for (source, cost) in foul_costs {
+        for (source, target, cost) in foul_costs {
+            self.scoring.fouls.insert((source, target), cost.clone());
             self.scores.get_mut(&source.gate).expect("known team").fouls += &cost;
             let team = self.metrics.team(source.gate);
             team.by_weapon.entry(Weapon::Beam).or_default().fouls += &cost;
@@ -1887,9 +1952,16 @@ impl Segment {
         for h in records {
             let friendly = h.firer_gate == h.target_gate;
             if !h.valid {
+                let unit = (h.firer_gate, h.firer_roster_index);
                 match h.weapon {
-                    Weapon::Beam => self.metrics.team(h.firer_gate).beams.invalid += 1,
-                    Weapon::Lob => self.metrics.team(h.firer_gate).lob_invalid_hits += 1,
+                    Weapon::Beam => {
+                        self.metrics.team(h.firer_gate).beams.invalid += 1;
+                        self.metrics.unit(unit.0, unit.1).beams.invalid += 1;
+                    }
+                    Weapon::Lob => {
+                        self.metrics.team(h.firer_gate).lob_invalid_hits += 1;
+                        self.metrics.unit(unit.0, unit.1).lob_invalid_hits += 1;
+                    }
                 }
                 continue;
             }
@@ -1897,10 +1969,11 @@ impl Segment {
                 lobs_hit.insert(h.source());
             }
             let blind = h.weapon == Weapon::Lob
-                && matches!(
-                    self.metrics.aim.get(&h.source()),
-                    Some(AimContact::None | AimContact::StaleOnly)
-                );
+                && self
+                    .metrics
+                    .aim
+                    .get(&h.source())
+                    .is_some_and(|a| a.class() != AimContact::Current);
             let firer = self.metrics.team(h.firer_gate);
             match h.weapon {
                 Weapon::Beam => firer.beams.valid += 1,
@@ -1915,17 +1988,28 @@ impl Segment {
                     firer.blind.valid_hostile_hits += 1;
                 }
             }
-            self.metrics
-                .unit(h.firer_gate, h.firer_roster_index)
-                .valid_hits += 1;
+            let shooter = self.metrics.unit(h.firer_gate, h.firer_roster_index);
+            shooter.valid_hits += 1;
+            match h.weapon {
+                Weapon::Beam => shooter.beams.valid += 1,
+                Weapon::Lob => shooter.lob_valid_hits += 1,
+            }
+            if friendly {
+                shooter.friendly_hits += 1;
+            } else {
+                shooter.hostile_hits += 1;
+                mark(&mut shooter.tags_inflicted, t);
+            }
             let target = self.metrics.team(h.target_gate);
             target.hits_received += 1;
             if !friendly {
                 mark(&mut target.tags_received, t);
             }
-            self.metrics
-                .unit(h.target_gate, h.target_roster_index)
-                .hits_received += 1;
+            let struck = self.metrics.unit(h.target_gate, h.target_roster_index);
+            struck.hits_received += 1;
+            if !friendly {
+                mark(&mut struck.tags_received, t);
+            }
         }
         for lob in landing_lobs.iter().filter(|l| lobs_hit.contains(l)) {
             self.metrics.team(lob.gate).lobs_with_valid_hit += 1;
@@ -2074,6 +2158,9 @@ impl Segment {
     pub fn state_hash(&self) -> u64 {
         let mut h = Fnv::new();
         h.word(u64::from(self.tick));
+        // The configured limit, which sets the broadcast schedule and can
+        // change play (ruleset v10 §10.3 [council]).
+        h.word(u64::from(self.rules.params.segment_ticks));
         h.word(self.seed);
         let mut teams: Vec<&TeamRun> = self.teams.iter().collect();
         teams.sort_by_key(|t| t.id);
@@ -2153,6 +2240,7 @@ impl Segment {
             Some(e) => {
                 h.word(1 + e.reason as u64);
                 h.word(u64::from(e.last_tick));
+                h.word(u64::from(e.tick_limit));
                 h.len(e.contenders.len());
                 e.contenders.iter().for_each(|&g| h.word(u64::from(g)));
                 match &e.bonus {
@@ -2166,6 +2254,7 @@ impl Segment {
             }
         }
         self.metrics.hash_into(&mut h);
+        self.scoring.hash_into(&mut h);
         h.finish()
     }
 }

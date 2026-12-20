@@ -13,8 +13,9 @@
 //! unit and team summary, and each team's whole controller-visible picture
 //! and every controller's state (N8).
 
-use krobots_run::{play, report, Match, Program, Shuffle};
+use krobots_run::{check_ticks, play, report, setup, survivor_standing, Match, Program, Shuffle};
 use krobots_sim::reference;
+use krobots_sim::scoring::{whole, TeamScore};
 use krobots_sim::segment::EndReason;
 use krobots_sim::segment::Segment;
 
@@ -52,7 +53,74 @@ fn assert_same(a: &Segment, b: &Segment, what: &str) {
     assert_eq!(a.ending(), b.ending(), "{what}: ending");
     assert_eq!(a.firing_closed(), b.firing_closed(), "{what}: closure");
     assert_eq!(a.metrics(), b.metrics(), "{what}: metrics");
+    assert_eq!(
+        a.scoring_record(),
+        b.scoring_record(),
+        "{what}: scoring record"
+    );
+    assert_eq!(a.tick_limit(), b.tick_limit(), "{what}: tick limit");
+    for gate in [1, 2] {
+        assert_eq!(
+            a.pending_observations(gate),
+            b.pending_observations(gate),
+            "{what}: pending {gate}"
+        );
+    }
     assert_eq!(a.state_hash(), b.state_hash(), "{what}: hash");
+}
+
+/// Checkpoint 2 review F1 and F2 on a played segment: the scoring record's
+/// signed totals reproduce every `H`, `F` and `Q`, no value goes unpaid in a
+/// competitive segment (Astra's invariant), and each team's unit lines add
+/// up to its counts.
+fn assert_records_reconcile(s: &Segment) {
+    let record = s.scoring_record();
+    for sc in s.scores() {
+        assert_eq!(
+            record.totals(sc.gate),
+            (sc.gross(), sc.friendly.clone(), sc.fouls.clone()),
+            "gate {}",
+            sc.gate
+        );
+    }
+    assert_eq!(record.unpaid, whole(0), "a nonzero award met a zero weight");
+    let m = s.metrics();
+    for t in s.teams() {
+        let lines: Vec<_> = (0..t.roster_units)
+            .map(|k| &m.units[&(t.gate, k)])
+            .collect();
+        let team = &m.teams[&t.gate];
+        assert_eq!(lines.iter().map(|u| u.requests).sum::<u64>(), team.requests);
+        assert_eq!(
+            lines
+                .iter()
+                .map(|u| u.refusals.values().sum::<u64>())
+                .sum::<u64>(),
+            team.refusals.values().sum::<u64>()
+        );
+        assert_eq!(
+            lines.iter().map(|u| u.beams.foul).sum::<u64>(),
+            team.beams.foul
+        );
+        assert_eq!(
+            lines.iter().map(|u| u.beams.valid).sum::<u64>(),
+            team.beams.valid
+        );
+        assert_eq!(
+            lines.iter().map(|u| u.lobs_launched).sum::<u64>(),
+            team.lobs_launched
+        );
+        assert_eq!(
+            lines.iter().map(|u| u.hits_received).sum::<u64>(),
+            team.hits_received
+        );
+        let ip = lines.iter().fold(whole(0), |a, u| a + &u.ip_removed);
+        assert_eq!(ip, team.ip_removed);
+    }
+    assert_eq!(
+        record.fouls.len() as u64,
+        m.teams.values().map(|t| t.beams.foul).sum::<u64>()
+    );
 }
 
 #[test]
@@ -374,8 +442,10 @@ fn scored_segments_between_the_fighting_teams_ignore_every_order() {
             }
         }
         for sc in first.scores() {
-            assert!(sc.gross() > Default::default(), "seed {seed}: {sc:?}");
+            assert!(sc.gross() > whole(0), "seed {seed}: {sc:?}");
         }
+        assert_records_reconcile(&first);
+        assert_eq!(first.ending().unwrap().tick_limit, 6000);
         assert!(first.teams().iter().all(|t| t.broadcasts > 0));
         let r = report(&m, Shuffle::default(), &first);
         assert!(r.lines().any(|l| l.starts_with("score gate 1: raw")), "{r}");
@@ -418,4 +488,59 @@ fn the_scripted_demonstration_is_labelled_unscored() {
     assert!(!s.scored());
     let r = report(&m, Shuffle::default(), &s);
     assert!(r.lines().any(|l| l.starts_with("score: unscored")), "{r}");
+}
+
+/// F3: ruleset v10 §10.3 [council]: "Record the configured segment tick
+/// limit separately from the number of ticks actually played. Record any
+/// override of a named configuration needed to reproduce the segment. A
+/// segment must have a positive configured tick limit." Seed 7 ends early
+/// after tick 2418 whatever the limit, but the limit sets the broadcast
+/// schedule, so it is recorded, compared and hashed. A zero limit is
+/// refused by the engine, and `--ticks` allows 1 to 6000.
+#[test]
+fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
+    let fighting = |ticks| Match {
+        programs: vec![Program::Wanderer, Program::Hunter],
+        ticks,
+        ..the_match(7)
+    };
+    let full = play(&fighting(None), Shuffle::default()).unwrap();
+    let short = play(&fighting(Some(3000)), Shuffle::default()).unwrap();
+    assert_eq!((full.tick_limit(), short.tick_limit()), (6000, 3000));
+    assert_eq!(full.tick(), short.tick(), "both end after the same tick");
+    assert_eq!(short.ending().unwrap().tick_limit, 3000);
+    assert_ne!(full.teams()[0].broadcasts, short.teams()[0].broadcasts);
+    assert_ne!(full.state_hash(), short.state_hash());
+    let r = report(&fighting(Some(3000)), Shuffle::default(), &short);
+    assert!(
+        r.lines()
+            .any(|l| l == "segment tick limit: 3000 (override of ref-9's 6000)"),
+        "{r}"
+    );
+    let r = report(&fighting(None), Shuffle::default(), &full);
+    assert!(
+        r.lines().any(|l| l == "segment tick limit: 6000 (ref-9)"),
+        "{r}"
+    );
+    assert!(setup(&fighting(Some(0)), Shuffle::default()).is_err());
+    assert!(check_ticks(0).is_err() && check_ticks(6001).is_err());
+    assert!(check_ticks(1).is_ok() && check_ticks(6000).is_ok());
+}
+
+/// Ruleset v10 §9.5 [council]: "For the sole-survivor statistic, record a
+/// tie for highest score when no other team has a greater raw score and at
+/// least one other team has an equal raw score. A survivor tied with
+/// another team below the highest score records a loss."
+#[test]
+fn a_survivor_tied_below_the_top_score_loses() {
+    let team = |gate: u32, h: i64| {
+        let mut t = TeamScore::new(gate);
+        t.bonus = whole(h);
+        t
+    };
+    let three = |a, b, c| vec![team(1, a), team(2, b), team(3, c)];
+    assert_eq!(survivor_standing(&three(10, 10, 20), 1), (true, false));
+    assert_eq!(survivor_standing(&three(20, 20, 10), 1), (false, true));
+    assert_eq!(survivor_standing(&three(20, 10, 10), 1), (false, false));
+    assert_eq!(survivor_standing(&three(5, 10, 20), 1), (true, false));
 }

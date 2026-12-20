@@ -129,7 +129,7 @@ pub struct Payout {
 }
 
 /// One tick's resolution against one unit.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Resolution {
     /// Each valid hit's effective IP removal `q` (zero for a finishing hit
     /// on a stunned unit), in source order.
@@ -137,6 +137,21 @@ pub struct Resolution {
     /// Every share paid, in a fixed order: hit shares by source, then stun,
     /// finishing and cumulative shares by source.
     pub payouts: Vec<Payout>,
+    /// Value used up with nobody to pay it to: a non-zero pot whose weights
+    /// were all zero. Only scripted hits can cause it (they change IP
+    /// without a source); in a competitive segment it is always zero, and
+    /// a non-zero amount would be an engine inconsistency.
+    pub unpaid: Credit,
+}
+
+impl Default for Resolution {
+    fn default() -> Self {
+        Self {
+            removed: Vec::new(),
+            payouts: Vec::new(),
+            unpaid: Credit::zero(),
+        }
+    }
 }
 
 /// The fractions of a life's value hits and stun pay (ref-9 §2: "Hit / stun
@@ -259,10 +274,10 @@ impl Ledger {
                     Some(Change::Stunned) => {
                         let pot = &shares.stun * &r0;
                         self.value -= &pot;
-                        distribute(&mut out.payouts, &pot, &self.life, Share::Stun);
+                        out.unpaid += distribute(&mut out.payouts, &pot, &self.life, Share::Stun);
                     }
                     Some(Change::Disabled { .. }) => {
-                        self.disable(&mut out.payouts, &tick_weights);
+                        out.unpaid += self.disable(&mut out.payouts, &tick_weights);
                     }
                     _ => {}
                 }
@@ -290,7 +305,7 @@ impl Ledger {
                 for &(source, _) in &hits {
                     out.removed.push((source, Credit::zero()));
                 }
-                self.disable(&mut out.payouts, &weights);
+                out.unpaid += self.disable(&mut out.payouts, &weights);
             }
             Life::Disabled { .. } => {}
         }
@@ -300,11 +315,26 @@ impl Ledger {
     /// "Let D be all unawarded value then remaining. Distribute D/2 as
     /// finishing credit and D/2 as cumulative contribution credit, then set
     /// the unit's unawarded value to zero."
-    fn disable(&mut self, payouts: &mut Vec<Payout>, finishing: &BTreeMap<Source, Credit>) {
+    /// Returns what could not be paid.
+    fn disable(
+        &mut self,
+        payouts: &mut Vec<Payout>,
+        finishing: &BTreeMap<Source, Credit>,
+    ) -> Credit {
         let half = &self.value / whole(2);
-        distribute(payouts, &half, finishing, Share::Finish);
-        distribute(payouts, &half, &self.total, Share::Cumulative);
+        let unpaid = distribute(payouts, &half, finishing, Share::Finish)
+            + distribute(payouts, &half, &self.total, Share::Cumulative);
         self.value = Credit::zero();
+        unpaid
+    }
+
+    /// For the hash-coverage tests: the current-life and segment
+    /// contribution maps.
+    #[cfg(test)]
+    pub(crate) fn maps_mut(
+        &mut self,
+    ) -> (&mut BTreeMap<Source, Credit>, &mut BTreeMap<Source, Credit>) {
+        (&mut self.life, &mut self.total)
     }
 
     pub(crate) fn hash_into(&self, h: &mut Fnv) {
@@ -322,16 +352,19 @@ impl Ledger {
 }
 
 /// Pays `pot` out in proportion to `weights`, in source order. Nothing is
-/// paid if every weight is zero.
+/// paid if every weight is zero; then the whole pot is returned as unpaid.
 fn distribute(
     payouts: &mut Vec<Payout>,
     pot: &Credit,
     weights: &BTreeMap<Source, Credit>,
     share: Share,
-) {
+) -> Credit {
     let sum: Credit = weights.values().fold(Credit::zero(), |a, w| a + w);
-    if sum.is_zero() || pot.is_zero() {
-        return;
+    if pot.is_zero() {
+        return Credit::zero();
+    }
+    if sum.is_zero() {
+        return pot.clone();
     }
     for (source, w) in weights {
         if w.is_zero() {
@@ -343,6 +376,7 @@ fn distribute(
             amount: pot * w / &sum,
         });
     }
+    Credit::zero()
 }
 
 /// The sum of a resolution's payouts to `gate`.
@@ -351,6 +385,133 @@ pub fn paid_to(r: &Resolution, gate: u32) -> Credit {
         .iter()
         .filter(|p| p.source.gate == gate)
         .fold(Credit::zero(), |a, p| a + &p.amount)
+}
+
+/// A target unit: its gate and roster index.
+pub type Target = (u32, usize);
+
+/// What one shot did to one target over the segment (ruleset v10 §9.5
+/// [council]: "Retain each scoring contribution's originating shot, firing
+/// unit, team, emitter and weapon type"; checkpoint 2 review F1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Contribution {
+    /// Effective IP removed, `q` (zero for a finishing hit on a stunned
+    /// unit).
+    pub removed: Credit,
+    /// The exact amount attributed under each share kind, unsigned. Every
+    /// kind is present.
+    pub shares: BTreeMap<Share, Credit>,
+}
+
+impl Default for Contribution {
+    fn default() -> Self {
+        Self {
+            removed: Credit::zero(),
+            shares: Share::ALL.iter().map(|&s| (s, Credit::zero())).collect(),
+        }
+    }
+}
+
+impl Contribution {
+    /// The sum of its shares.
+    pub fn total(&self) -> Credit {
+        self.shares.values().fold(Credit::zero(), |a, c| a + c)
+    }
+}
+
+/// The segment's engine-only scoring record (checkpoint 2 review F1):
+/// every valid weapon hit's contribution and every beam foul's deduction,
+/// by source and target. Its signed totals reproduce each team's `H`, `F`
+/// and `Q` exactly; the bonus `L` is team-only. Available to the result
+/// and replay tools, never to a controller or coach (ruleset §6.2).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScoringRecord {
+    /// Valid weapon hits, by source and target.
+    pub contributions: BTreeMap<(Source, Target), Contribution>,
+    /// Each offending beam's deduction (the foul multiplier applied), zero
+    /// included, by source and the teammate it met.
+    pub fouls: BTreeMap<(Source, Target), Credit>,
+    /// Value used up with nobody to pay it to (see [`Resolution::unpaid`]).
+    pub unpaid: Credit,
+}
+
+impl Default for ScoringRecord {
+    fn default() -> Self {
+        Self {
+            contributions: BTreeMap::new(),
+            fouls: BTreeMap::new(),
+            unpaid: Credit::zero(),
+        }
+    }
+}
+
+impl ScoringRecord {
+    /// Adds one target's resolution.
+    pub(crate) fn add(&mut self, target: Target, r: &Resolution) {
+        for (source, q) in &r.removed {
+            self.contributions
+                .entry((*source, target))
+                .or_default()
+                .removed += q;
+        }
+        for p in &r.payouts {
+            *self
+                .contributions
+                .entry((p.source, target))
+                .or_default()
+                .shares
+                .get_mut(&p.share)
+                .expect("every share") += &p.amount;
+        }
+        self.unpaid += &r.unpaid;
+    }
+
+    /// `(H, F, Q)` for `gate` from the record alone: shares to another
+    /// team's unit are hostile, shares to its own are friendly deductions,
+    /// and fouls are its beams' deductions.
+    pub fn totals(&self, gate: u32) -> (Credit, Credit, Credit) {
+        let mut h = Credit::zero();
+        let mut f = Credit::zero();
+        for ((source, target), c) in &self.contributions {
+            if source.gate != gate {
+                continue;
+            }
+            if target.0 == gate {
+                f += c.total();
+            } else {
+                h += c.total();
+            }
+        }
+        let q = self
+            .fouls
+            .iter()
+            .filter(|((s, _), _)| s.gate == gate)
+            .fold(Credit::zero(), |a, (_, c)| a + c);
+        (h, f, q)
+    }
+
+    pub(crate) fn hash_into(&self, h: &mut Fnv) {
+        h.len(self.contributions.len());
+        for ((source, target), c) in &self.contributions {
+            source.hash_into(h);
+            h.word(u64::from(target.0));
+            h.len(target.1);
+            hash_credit(h, &c.removed);
+            h.len(c.shares.len());
+            for (s, a) in &c.shares {
+                h.word(*s as u64);
+                hash_credit(h, a);
+            }
+        }
+        h.len(self.fouls.len());
+        for ((source, target), c) in &self.fouls {
+            source.hash_into(h);
+            h.word(u64::from(target.0));
+            h.len(target.1);
+            hash_credit(h, c);
+        }
+        hash_credit(h, &self.unpaid);
+    }
 }
 
 /// One team's score so far (ruleset v10 §9.2 [council]): gross hostile
@@ -426,6 +587,11 @@ pub fn survivor_bonus(budget: u32, multiplier: u32, h: &Credit) -> Credit {
 /// `1` as a credit, for callers that need it.
 pub fn one() -> Credit {
     Credit::one()
+}
+
+/// `0` as a credit, for callers that need it.
+pub fn zero() -> Credit {
+    Credit::zero()
 }
 
 #[cfg(test)]

@@ -983,8 +983,9 @@ impl BroadcastCell {
 pub struct Broadcast {
     /// The tick it was made and delivered on.
     pub tick: u32,
-    /// Each team with an active unit: its label and the distinct cells
-    /// holding the centres of its active units.
+    /// Each team with an active or stunned unit (ruleset v10 §9.3 [Ken]):
+    /// its label and the distinct cells holding the centres of its active
+    /// and stunned units, with nothing to say which.
     pub teams: Vec<(TeamLabel, Vec<BroadcastCell>)>,
 }
 
@@ -1203,7 +1204,6 @@ impl TeamPicture {
     }
 
     /// Combat observations recorded and not yet delivered.
-    #[cfg(test)]
     pub(crate) fn pending_combat(&self) -> (&[FiringReveal], &[HitReport]) {
         (&self.pending_reveals, &self.pending_reports)
     }

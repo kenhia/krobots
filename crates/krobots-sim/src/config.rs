@@ -106,12 +106,14 @@ impl MatchParams {
         if t64 >= n {
             return false;
         }
+        // A zero period is refused by `Rules::check`; unchecked, it makes
+        // no broadcast rather than being silently read as one tick.
         let q = (3 * n).div_ceil(4);
         if t64 < q {
-            let early = u64::from(self.broadcast_early_period.max(1));
-            t64 > 0 && t64 % early == 0
+            let early = u64::from(self.broadcast_early_period);
+            t64 > 0 && t64.checked_rem(early) == Some(0)
         } else {
-            (t64 - q) % u64::from(self.broadcast_late_period.max(1)) == 0
+            (t64 - q).checked_rem(u64::from(self.broadcast_late_period)) == Some(0)
         }
     }
 
@@ -213,6 +215,12 @@ mod tests {
         odd.segment_ticks = 1001;
         let ticks: Vec<u32> = (0..=1001).filter(|&t| odd.broadcasts_on(t)).collect();
         assert_eq!(ticks, vec![600, 751, 851, 951]);
+        // F10: an unchecked zero period is not read as one tick; it gives
+        // no broadcast (and `Rules::check` refuses it).
+        let mut zero = p.clone();
+        zero.broadcast_early_period = 0;
+        zero.broadcast_late_period = 0;
+        assert!((0..=6000).all(|t| !zero.broadcasts_on(t)));
     }
 
     #[test]

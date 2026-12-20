@@ -34,7 +34,7 @@ use krobots_sim::geom::Vec2;
 use krobots_sim::metrics::BeamTally;
 use krobots_sim::movement::{wrap_heading, MoveCommand};
 use krobots_sim::roster::Roster;
-use krobots_sim::scoring::{show, Credit, Share};
+use krobots_sim::scoring::{show, zero, Credit, Share, TeamScore};
 use krobots_sim::segment::{
     Aim, Controller, FireRequest, FriendStatus, ScriptedHit, Segment, SetupError, TeamEntry,
     TeamProgram, View, Weapon,
@@ -457,8 +457,23 @@ pub struct Match {
     /// Each team's program, in the order of `teams`; a team without one
     /// plays [`Wanderer`].
     pub programs: Vec<Program>,
-    /// A shorter segment than the configuration's, for fixtures.
+    /// A shorter segment than the configuration's, for fixtures (see
+    /// [`check_ticks`]). Recorded in the result as an override.
     pub ticks: Option<u32>,
+}
+
+/// Whether `n` is an allowed `--ticks`: the override exists for shorter
+/// fixtures, so it must be positive (ruleset v10 §10.3 [council]: "A
+/// segment must have a positive configured tick limit") and no longer than
+/// the reference configuration's segment.
+pub fn check_ticks(n: u32) -> Result<(), String> {
+    let max = Rules::ref9().params.segment_ticks;
+    if n == 0 || n > max {
+        return Err(format!(
+            "--ticks: {n} is outside 1 to {max} (the override is for shorter fixtures)"
+        ));
+    }
+    Ok(())
 }
 
 /// The scripted life-cycle demonstration for Balanced at gate 1 against
@@ -589,6 +604,18 @@ fn sorted_teams<'a>(
         .collect()
 }
 
+/// Whether the survivor at `gate` loses on points, and whether it ties for
+/// the highest score; never both (ruleset v10 §9.5 [council]).
+pub fn survivor_standing(scores: &[TeamScore], gate: u32) -> (bool, bool) {
+    let Some(mine) = scores.iter().find(|x| x.gate == gate).map(|x| x.raw()) else {
+        return (false, false);
+    };
+    let others = || scores.iter().filter(|x| x.gate != gate).map(|x| x.raw());
+    let beaten = others().any(|r| r > mine);
+    let tied = !beaten && others().any(|r| r == mine);
+    (beaten, tied)
+}
+
 /// The result record for a played segment (ruleset §10.3, S20): build,
 /// rules and configuration versions, field, seeds, the compute label, each
 /// team's entrant, roster, prices and program, how the segment ended, the
@@ -602,6 +629,19 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     line(format!("build: {BUILD}"));
     line(format!(
         "rules: {RULES_VERSION}, configuration: {CONFIG_VERSION}"
+    ));
+    // Ruleset v10 §10.3 [council]: "Record the configured segment tick
+    // limit separately from the number of ticks actually played. Record any
+    // override of a named configuration needed to reproduce the segment."
+    let named = Rules::ref9().params.segment_ticks;
+    line(format!(
+        "segment tick limit: {}{}",
+        s.tick_limit(),
+        if s.tick_limit() == named {
+            format!(" ({CONFIG_VERSION})")
+        } else {
+            format!(" (override of {CONFIG_VERSION}'s {named})")
+        }
     ));
     line("compute: unmetered".to_string());
     line("field: Crossroads".to_string());
@@ -742,21 +782,11 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         rate(resolved)
     ));
     if let Some((gate, _)) = s.ending().and_then(|e| e.bonus.clone()) {
-        let raw = |g: u32| {
-            s.scores()
-                .into_iter()
-                .find(|x| x.gate == g)
-                .map(|x| x.raw())
-        };
-        let mine = raw(gate);
-        let beaten = s
-            .scores()
-            .iter()
-            .any(|x| x.gate != gate && Some(x.raw()) > mine);
-        let tied = s
-            .scores()
-            .iter()
-            .any(|x| x.gate != gate && Some(x.raw()) == mine);
+        // Ruleset v10 §9.5 [council]: "record a tie for highest score when
+        // no other team has a greater raw score and at least one other team
+        // has an equal raw score. A survivor tied with another team below
+        // the highest score records a loss."
+        let (beaten, tied) = survivor_standing(&s.scores(), gate);
         let before = metrics
             .credit_at_first_elimination
             .get(&gate)
@@ -795,6 +825,14 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         s.in_flight().len(),
         hits(Weapon::Lob).count(),
         hits(Weapon::Lob).filter(|h| h.valid).count()
+    ));
+    let record = s.scoring_record();
+    let zero_fouls = record.fouls.values().filter(|c| **c == zero()).count();
+    line(format!(
+        "scoring record: {} contributions by shot and target, {} beam fouls ({zero_fouls} at no cost), unpaid {}",
+        record.contributions.len(),
+        record.fouls.len(),
+        show(&record.unpaid, 3)
     ));
     let faults: u64 = units.iter().map(|u| u.command_faults).sum();
     line(format!("ticks: {}, controller faults: {faults}", s.tick()));

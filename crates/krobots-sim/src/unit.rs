@@ -302,6 +302,27 @@ impl Rules {
         if self.params.max_roster_units == 0 {
             out.push(RulesProblem::NotPositive("max_roster_units"));
         }
+        // "A segment must have a positive configured tick limit" (ruleset
+        // v10 §10.3 [council], checkpoint 2 review F3).
+        if self.params.segment_ticks == 0 {
+            out.push(RulesProblem::NotPositive("segment_ticks"));
+        }
+        // The broadcast schedule divides by both periods, and the hit and
+        // stun shares together may not exceed a life's value, or unawarded
+        // value could go negative (checkpoint 2 review F10).
+        if self.params.broadcast_early_period == 0 {
+            out.push(RulesProblem::NotPositive("broadcast_early_period"));
+        }
+        if self.params.broadcast_late_period == 0 {
+            out.push(RulesProblem::NotPositive("broadcast_late_period"));
+        }
+        if u64::from(self.params.hit_share_percent) + u64::from(self.params.stun_share_percent)
+            > 100
+        {
+            out.push(RulesProblem::TooLarge(
+                "hit_share_percent + stun_share_percent",
+            ));
+        }
         // Derived figures the validator divides by or counts in ticks (M4).
         let accel = mv.max_acceleration();
         let inputs_ok = [mv.speed_cap, mv.accel_divisor]
@@ -769,6 +790,42 @@ mod tests {
         assert!(p.contains(&RulesProblem::DuplicateRow(
             crate::catalogue::DuplicateRow::Component(D1)
         )));
+    }
+
+    /// Checkpoint 2 review F3 and F10. Ruleset v10 §10.3 [council]: "A
+    /// segment must have a positive configured tick limit." A zero
+    /// broadcast period and hit and stun shares above a life's whole value
+    /// are refused too, the sum taken without overflow.
+    #[test]
+    fn a_zero_segment_period_or_oversized_shares_are_refused() {
+        let mut r = Rules::ref9();
+        r.params.segment_ticks = 0;
+        r.params.broadcast_early_period = 0;
+        r.params.broadcast_late_period = 0;
+        r.params.hit_share_percent = u32::MAX;
+        r.params.stun_share_percent = u32::MAX;
+        let p = r.check();
+        for name in [
+            "segment_ticks",
+            "broadcast_early_period",
+            "broadcast_late_period",
+        ] {
+            assert!(p.contains(&RulesProblem::NotPositive(name)), "{name}");
+        }
+        assert!(p.contains(&RulesProblem::TooLarge(
+            "hit_share_percent + stun_share_percent"
+        )));
+        let mut r = Rules::ref9();
+        r.params.hit_share_percent = 90;
+        r.params.stun_share_percent = 10;
+        assert_eq!(r.check(), vec![], "exactly 100 is allowed");
+        r.params.stun_share_percent = 11;
+        assert_eq!(
+            r.check(),
+            vec![RulesProblem::TooLarge(
+                "hit_share_percent + stun_share_percent"
+            )]
+        );
     }
 
     /// B6 (korg:5560): a beam or lob row with a malformed figure is refused.
