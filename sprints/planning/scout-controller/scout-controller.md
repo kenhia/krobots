@@ -245,6 +245,10 @@ them. In travelling mode every tested segment must also be cold. The aim
 point `A` is the last point of the longest prefix `P1 … Pk` whose segments
 all pass. A direct route's aim point is `D`.
 
+[council] (sprint 007 checkpoint 1, ruling 1): A grid route includes its
+start node `S` as `P1`, including when `S = T`. A direct route consists of
+`D` alone.
+
 **Arrival.** The scout has *arrived* when `A` is the route's last point,
 its centre is at most `ARRIVE` from `A`, its reported speed is zero, and
 either its centre is cold or it is in escape mode with no cold node in
@@ -343,6 +347,12 @@ keep-away setting or target node. The first eligible call establishes the curren
 as the low. A strictly smaller cost replaces both. With no improvement at
 `t − low_tick ≥ STALL_TICKS`, trigger a stall and clear the tracker. A
 direct route has no tracker; the obstruction rule still applies to it.
+
+[council] (sprint 007 checkpoint 1, ruling 2): When a gap or a change of
+destination, effective keep-away setting or target node clears the tracker,
+the current call establishes the new low if eligible. A call on which a stall
+triggers leaves the tracker clear, including after any second plan. The next
+eligible call establishes a new low.
 
 ## 9. Private state and caching
 

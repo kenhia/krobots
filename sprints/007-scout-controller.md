@@ -150,3 +150,54 @@ commit is a contract, not a playable build; Hunter's controller still has
 a branch for scout orders, now unreachable, and the Hunter and Wanderer
 READMEs still describe driving scouts (both go at checkpoint 3 with the
 docs).
+
+### Checkpoint 1 review and fixes
+
+The overseer and Astra reviewed checkpoint 1 (handoff korg:5603; Astra's
+reply and the brief are now `planning/scout-controller/reviews/s007-cp1-astra.md`
+and `s007-cp1-brief.md`). The order contract, crate boundary, state
+declaration, helper surface and version strings were accepted. Seven fixes,
+in one commit before the controller:
+
+- **A1** A whole circle inside its closed square, tangent to any number of
+  sides, is now published as exactly two semicircles. Before, a circle
+  tangent to two adjacent sides came out as three arcs (90°, 135°, 135°)
+  and an inscribed one as four quadrants: every arc reconstructed, so the
+  checkpoint 1 test passed, but §4.1 says two semicircles. The published
+  arcs are chosen by containment before any splitting; sensing is
+  unchanged.
+- **A2** Hull edges are measured with their ends in increasing `(x, y)`
+  order (§2), not winding order; Astra's triangle flips a `6 − 1e−9`
+  clearance decision otherwise. Pinned for point and segment queries.
+- **A3** Ruling 3 below: the fixed controller's construction, execution and
+  both declarations are guarded, and a failure is recorded against
+  `scout-1` as a league failure (`Failure::league`, and the report says
+  "league failure: no team fault"). A scout's failed construction does not
+  stop its team's or another team's other attempts in the phase; the
+  lowest gate and roster position is reported whichever kind failed.
+- **A4** Signed zeros are made positive before the hull sort.
+- **A5** The records test sends an invalid destination to a scout holding
+  its default `GoTo` (attempted flag false, retained flag true) and a
+  flag-only replacement at one point.
+- **A6** No scout has a stream position (checked in the coach test and the
+  new `segment/scout_tests.rs`). The "scout acted on its tick-0 order"
+  assertion returns at checkpoint 2.
+- **A7** The viewer's fight test requires a lob and the firer's current
+  separation over `FIGHT_REACH`; the footprint test recognises a pad
+  outline by centre, radius and pen.
+
+**Council rulings added to the planning documents during sprint 007,
+awaiting Ken's review** (all three marked [council]; Claude and Astra
+agree, Ken has not ruled):
+
+1. Scout specification §6, *Aim point*: a grid route includes `S` as `P1`,
+   even when `S = T`; a direct route is `D` alone.
+2. Scout specification §8, *Stall*: a gap or a change of destination,
+   keep-away setting or target node clears the tracker and the same call
+   establishes the new low if eligible; a call on which a stall triggers
+   leaves the tracker clear.
+3. Ruleset §8, after K1 (`v12 [council]`): the fixed scout controller is a
+   league program, its failures are failed runs recorded against its
+   released version, with no team fault or penalty.
+
+`just check`: green, 464 tests.

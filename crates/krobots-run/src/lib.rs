@@ -267,8 +267,15 @@ pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&st
     // Ruleset v11 §8, T15 [agreed]: "Record the failure and, where
     // available, the program, operation, roster position and tick".
     if let Some(f) = s.failure() {
+        // Ruleset v12 §8 [council]: a fixed scout controller failure "is a
+        // league failure and incurs no team fault or penalty".
         line(format!(
-            "FAILED RUN: gate {} program {} failed in {:?}{} on tick {}: {}",
+            "FAILED RUN{}: gate {} program {} failed in {:?}{} on tick {}: {}",
+            if f.league {
+                " (league failure: no team fault)"
+            } else {
+                ""
+            },
             f.gate,
             f.program.as_deref().unwrap_or("(unidentified)"),
             f.operation,

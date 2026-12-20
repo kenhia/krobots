@@ -759,6 +759,13 @@ independent programs in the failing phase. Once a program instance has failed,
 do not invoke it again, including for another construction operation in that
 phase.
 
+v12 [council] (sprint 007 checkpoint 1, ruling 3): The fixed scout controller
+is a league program. Its construction, execution and replay-state declaration
+are subject to the same failed-run rules as team programs. Record a failure of
+that controller against its released controller version, with the gate,
+roster position, operation and tick. It is a league failure and incurs no team
+fault or penalty. The run supplies no competitive result or placement.
+
 ## 9. Scoring and conduct
 
 ### 9.1 The v0 game mode: skirmish

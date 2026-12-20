@@ -657,6 +657,17 @@ pub struct Segment {
     order_records: Vec<OrderRecord>,
     /// Why the run failed, if it did (ruleset v11 §8, T15).
     failure: Option<Failure>,
+    /// Builds the fixed scout controller: [`fixed_scout`], replaced only by
+    /// tests that need a league failure.
+    scout_factory: ScoutFactory,
+}
+
+/// How the simulator builds an XS spec scout's controller.
+pub(crate) type ScoutFactory = fn(&UnitSetup) -> Box<dyn Controller>;
+
+/// The league's fixed scout controller (ruleset v11 §3.2, T17).
+fn fixed_scout(setup: &UnitSetup) -> Box<dyn Controller> {
+    Box::new(krobots_scout::ScoutController::new(setup))
 }
 
 /// The program operation a failed run failed in.
@@ -694,8 +705,15 @@ pub struct Failure {
     pub tick: u32,
     /// The team's gate number.
     pub gate: u32,
-    /// The team program's name, if its identification succeeded.
+    /// The failed program's name: the team program's, if its
+    /// identification succeeded, or the fixed scout controller's released
+    /// version (`scout-1`) for a league failure.
     pub program: Option<String>,
+    /// A league failure: the fixed scout controller failed, not team code
+    /// (ruleset v12 §8 [council], sprint 007 checkpoint 1 ruling 3): "It is
+    /// a league failure and incurs no team fault or penalty. The run
+    /// supplies no competitive result or placement."
+    pub league: bool,
     /// The operation.
     pub operation: Operation,
     /// The unit's roster position, for a controller.
@@ -726,22 +744,6 @@ fn runs_team_code(kind: UnitKind) -> bool {
     match kind {
         UnitKind::Custom | UnitKind::Trooper => true,
         UnitKind::Scout => false,
-    }
-}
-
-/// The controller for a deploying unit: the league's fixed scout
-/// controller for an XS spec scout (T17: "The simulator selects and
-/// constructs the fixed controller for every XS spec scout, irrespective of
-/// the team program or roster in which it appears"), otherwise the team's
-/// factory, as a program operation.
-fn build_controller(
-    program: &dyn TeamProgram,
-    setup: &UnitSetup,
-) -> Result<Box<dyn Controller>, String> {
-    if runs_team_code(setup.spec.kind) {
-        guarded(|| program.controller(setup))
-    } else {
-        Ok(Box::new(krobots_scout::ScoutController::new(setup)))
     }
 }
 
@@ -943,6 +945,7 @@ impl Segment {
             coaches_built: false,
             order_records: Vec::new(),
             failure: None,
+            scout_factory: fixed_scout,
             rules,
             field,
             blocks,
@@ -989,15 +992,35 @@ impl Segment {
         roster_index: Option<usize>,
         message: String,
     ) {
-        let program = self
-            .teams
-            .iter()
-            .find(|x| x.id.0 == gate)
-            .and_then(|x| x.identity.as_ref().map(|(name, _)| name.clone()));
+        self.fail_as(gate, operation, roster_index, message, false);
+    }
+
+    /// Records the failure, against the team's program or, for a `league`
+    /// failure, against the fixed scout controller's released version
+    /// (ruleset v12 §8 [council]): "Record a failure of that controller
+    /// against its released controller version, with the gate, roster
+    /// position, operation and tick."
+    fn fail_as(
+        &mut self,
+        gate: u32,
+        operation: Operation,
+        roster_index: Option<usize>,
+        message: String,
+        league: bool,
+    ) {
+        let program = if league {
+            Some(krobots_scout::VERSION.to_string())
+        } else {
+            self.teams
+                .iter()
+                .find(|x| x.id.0 == gate)
+                .and_then(|x| x.identity.as_ref().map(|(name, _)| name.clone()))
+        };
         self.failure = Some(Failure {
             tick: self.tick,
             gate,
             program,
+            league,
             operation,
             roster_index,
             message,
@@ -1128,8 +1151,11 @@ impl Segment {
         // Step 1: deploy, complete due reboots, lapse protection, recharge.
         // Every deploying unit's controller is built before any unit is
         // placed, so a failed construction leaves the tick unplayed.
-        let mut failures: Vec<(u32, usize, Operation, String)> = Vec::new();
+        // Each failure: gate, roster position, operation, message, and
+        // whether it is the fixed scout controller's (a league failure).
+        let mut failures: Vec<(u32, usize, Operation, String, bool)> = Vec::new();
         let mut deployed: Vec<Unit> = Vec::new();
+        let scout_factory = self.scout_factory;
         for team in &self.teams {
             for slot in team.schedule.deploying_on(t) {
                 let spec = &team.roster.units[slot.index];
@@ -1140,10 +1166,35 @@ impl Segment {
                     arena: &team.arena,
                     mechanics: &self.mechanics,
                 };
-                let controller = match build_controller(team.program.as_ref(), &setup) {
+                // An XS spec scout's controller is the league's, built here
+                // whatever the team program (T17: "The simulator selects and
+                // constructs the fixed controller for every XS spec scout");
+                // the team's factory is never asked for one. Both are
+                // guarded: the fixed controller is a league program, "subject
+                // to the same failed-run rules as team programs" (ruleset v12
+                // §8 [council]).
+                let league = !runs_team_code(spec.kind);
+                let built = if league {
+                    guarded(|| scout_factory(&setup))
+                } else {
+                    guarded(|| team.program.controller(&setup))
+                };
+                let controller = match built {
                     Ok(c) => c,
                     Err(message) => {
-                        failures.push((team.id.0, slot.index, Operation::BuildController, message));
+                        failures.push((
+                            team.id.0,
+                            slot.index,
+                            Operation::BuildController,
+                            message,
+                            league,
+                        ));
+                        if league {
+                            // One scout's construction failing is not the
+                            // team's factory failing: its other attempts in
+                            // this phase are independent.
+                            continue;
+                        }
                         // A failed factory is never invoked again, not even
                         // for this team's next unit due on the same tick
                         // (ruleset 8, K1). Slots run in roster order, so
@@ -1160,6 +1211,7 @@ impl Segment {
                             slot.index,
                             Operation::DeclareController,
                             message,
+                            league,
                         ));
                         continue;
                     }
@@ -1183,9 +1235,10 @@ impl Segment {
                 });
             }
         }
-        if let Some((gate, k, operation, message)) = failures.into_iter().min_by_key(|f| (f.0, f.1))
+        if let Some((gate, k, operation, message, league)) =
+            failures.into_iter().min_by_key(|f| (f.0, f.1))
         {
-            self.fail(gate, operation, Some(k), message);
+            self.fail_as(gate, operation, Some(k), message, league);
             return;
         }
         self.units.extend(deployed);
@@ -1434,7 +1487,7 @@ impl Segment {
             .iter_mut()
             .map(|team| (team.id, std::mem::take(&mut team.streams)))
             .collect();
-        let mut failures: Vec<(u32, usize, Operation, String)> = Vec::new();
+        let mut failures: Vec<(u32, usize, Operation, String, bool)> = Vec::new();
         let teams = &self.teams;
         let mut commands: Vec<Option<MoveCommand>> = Vec::with_capacity(self.units.len());
         let mut requests: Vec<Vec<FireRequest>> = Vec::with_capacity(self.units.len());
@@ -1508,7 +1561,8 @@ impl Segment {
                     requests.push(f);
                 }
                 Err((operation, message)) => {
-                    failures.push((u.team.0, u.roster_index, operation, message));
+                    let league = !runs_team_code(team.roster.units[u.roster_index].kind);
+                    failures.push((u.team.0, u.roster_index, operation, message, league));
                     commands.push(None);
                     requests.push(Vec::new());
                 }
@@ -1519,9 +1573,10 @@ impl Segment {
         }
         // A failed controller fails the run, and nothing from this tick is
         // played (T15: "its partially produced commands are not played").
-        if let Some((gate, k, operation, message)) = failures.into_iter().min_by_key(|f| (f.0, f.1))
+        if let Some((gate, k, operation, message, league)) =
+            failures.into_iter().min_by_key(|f| (f.0, f.1))
         {
-            self.fail(gate, operation, Some(k), message);
+            self.fail_as(gate, operation, Some(k), message, league);
             return;
         }
 
@@ -3054,6 +3109,8 @@ mod program_tests;
 mod reveal_tests;
 #[cfg(test)]
 mod scoring_tests;
+#[cfg(test)]
+mod scout_tests;
 
 #[cfg(test)]
 mod tests {

@@ -591,6 +591,14 @@ fn the_tick_0_coach_sees_the_survey_and_first_deployment_and_its_order_is_used()
     );
     assert_eq!(team1.notices[0], None);
     assert!(ticks_of(&a.calls, 0).is_empty());
+    // And it has no random stream (A6): no scout roster position of either
+    // team appears among the stream positions.
+    for (entrant, role, _) in s.stream_positions() {
+        let team = s.teams.iter().find(|t| t.entrant == entrant).unwrap();
+        if let Role::Controller(k) = role {
+            assert_ne!(team.entries[k].spec.kind, UnitKind::Scout, "{k}");
+        }
+    }
     // The other unit's order stands until it deploys.
     let k = unscout(roster);
     let deploys = roster[k].deploys_on;

@@ -127,6 +127,7 @@ impl BlockRegion {
                         0.0
                     } else {
                         hull_edges(h)
+                            .map(|(a, b)| canonical(a, b))
                             .map(|(a, b)| point_segment_dist(p, a, b))
                             .fold(f64::INFINITY, f64::min)
                     }
@@ -154,11 +155,7 @@ impl BlockRegion {
     /// increasing `(x, y)` order (§2), so the result does not depend on
     /// which end is given first.
     pub fn dist_to_segment(&self, a: Vec2, b: Vec2) -> f64 {
-        let (a, b) = if (a.x, a.y) <= (b.x, b.y) {
-            (a, b)
-        } else {
-            (b, a)
-        };
+        let (a, b) = canonical(a, b);
         match self {
             BlockRegion::Hull(h) => match h.len() {
                 0 => f64::INFINITY,
@@ -169,6 +166,7 @@ impl BlockRegion {
                         0.0
                     } else {
                         hull_edges(h)
+                            .map(|(c, d)| canonical(c, d))
                             .map(|(c, d)| segment_segment_dist(a, b, c, d))
                             .fold(f64::INFINITY, f64::min)
                     }
@@ -220,6 +218,18 @@ pub fn block_dist_to_point(cell: Cell, shape: &BlockShape, p: Vec2) -> f64 {
 /// `cell`.
 pub fn block_dist_to_segment(cell: Cell, shape: &BlockShape, a: Vec2, b: Vec2) -> f64 {
     BlockRegion::of(cell, shape).dist_to_segment(a, b)
+}
+
+/// A segment's ends in increasing `(x, y)` order (§2: "Evaluate an
+/// undirected segment's distance with endpoints in increasing `(x, y)`
+/// order"), so a distance never depends on which end came first: not the
+/// query's, and not a hull edge's winding.
+fn canonical(a: Vec2, b: Vec2) -> (Vec2, Vec2) {
+    if (a.x, a.y) <= (b.x, b.y) {
+        (a, b)
+    } else {
+        (b, a)
+    }
 }
 
 /// The point of the circle nearest `p`, if `p` is not its centre.
@@ -289,7 +299,12 @@ fn clip_to_rect(a: Vec2, b: Vec2, r: &Rect) -> Option<(Vec2, Vec2)> {
 /// The convex hull (Andrew's monotone chain), anticlockwise in stored
 /// (x, y), with repeated and collinear points dropped.
 fn convex_hull(points: &[Vec2]) -> Vec<Vec2> {
-    let mut pts: Vec<Vec2> = points.to_vec();
+    // Zeros made positive first: `total_cmp` orders −0 before +0, which
+    // would split equal points and could drop a hull vertex (A4).
+    let mut pts: Vec<Vec2> = points
+        .iter()
+        .map(|p| Vec2::new(p.x + 0.0, p.y + 0.0))
+        .collect();
     pts.sort_by(|p, q| p.x.total_cmp(&q.x).then(p.y.total_cmp(&q.y)));
     pts.dedup();
     if pts.len() <= 2 {
@@ -562,6 +577,44 @@ mod tests {
             block_dist_to_segment((1, 0), &seg, Vec2::new(30.0, 5.0), Vec2::new(35.0, 5.0)),
             5.0
         );
+    }
+
+    /// A2 (sprint 007 checkpoint 1 review): hull edges are measured with
+    /// their ends in increasing `(x, y)` order, not in winding order. For
+    /// this triangle and point the two orders give distances either side of
+    /// `6 − 1e−9`; the canonical one is pinned for point and segment
+    /// queries alike.
+    #[test]
+    fn hull_edges_are_measured_in_canonical_order() {
+        let v = |x, y| Vec2::new(x, y);
+        let (a, b, c) = (v(0.0, 0.0), v(13.0, 0.0), v(0.0, 27.0));
+        let p = v(13.596010017653597, 12.592893712203583);
+        let want = point_segment_dist(p, c, b);
+        assert!((c.x, c.y) < (b.x, b.y));
+        for order in [vec![a, b, c], vec![c, b, a], vec![b, a, c]] {
+            let r = BlockRegion::of((0, 0), &BlockShape::Polygon(order));
+            assert_eq!(r.dist_to_point(p).to_bits(), want.to_bits());
+            assert_eq!(r.dist_to_segment(p, p).to_bits(), want.to_bits());
+        }
+        let r = BlockRegion::of((0, 0), &BlockShape::Polygon(vec![a, b, c]));
+        let q = v(20.0, 30.0);
+        assert_eq!(
+            r.dist_to_segment(p, q).to_bits(),
+            r.dist_to_segment(q, p).to_bits()
+        );
+    }
+
+    /// A4: signed zeros do not split equal points, so a collinear hull
+    /// keeps both its ends.
+    #[test]
+    fn signed_zeros_do_not_lose_a_hull_vertex() {
+        let v = |x, y| Vec2::new(x, y);
+        let shape = BlockShape::Polygon(vec![v(-0.0, 5.0), v(0.0, 0.0), v(0.0, 10.0)]);
+        let BlockRegion::Hull(h) = BlockRegion::of((0, 0), &shape) else {
+            panic!()
+        };
+        assert_eq!(h, vec![v(0.0, 0.0), v(0.0, 10.0)]);
+        assert_eq!(block_dist_to_point((0, 0), &shape, v(3.0, -4.0)), 5.0);
     }
 
     /// A clipped polygon with repeated and collinear vertices.

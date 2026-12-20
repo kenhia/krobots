@@ -238,7 +238,11 @@ fn blocks_of(shape: &Shape) -> Vec<Block> {
                         continue;
                     }
                     let pieces = arcs_in(circle, &cell);
-                    let arcs = pieces.iter().flat_map(published_arcs).collect();
+                    let arcs = if disc_in_closed_rect(circle, &cell) {
+                        whole_circle_arcs(circle)
+                    } else {
+                        pieces.iter().flat_map(published_arcs).collect()
+                    };
                     let chords = rect_pieces(&cell)
                         .iter()
                         .filter_map(|p| match *p {
@@ -277,6 +281,32 @@ fn published_arcs(piece: &Piece) -> Vec<ArcPiece> {
         Piece::Arc { span, .. } if span > PI => vec![sample(0.0, 0.5), sample(0.5, 1.0)],
         _ => vec![sample(0.0, 1.0)],
     }
+}
+
+/// Whether the whole closed disc lies in the closed rectangle, touching
+/// any number of its sides from inside.
+fn disc_in_closed_rect(c: &Circle, r: &Rect) -> bool {
+    c.centre.x - c.radius >= r.min.x
+        && c.centre.x + c.radius <= r.max.x
+        && c.centre.y - c.radius >= r.min.y
+        && c.centre.y + c.radius <= r.max.y
+}
+
+/// A whole circle as published (scout-1 §4.1): "Publish a whole circle,
+/// including one internally tangent to a discovery-square side, as two
+/// semicircles", whatever points of tangency sensing found on it: from
+/// angle 0 to π and from π to 2π.
+fn whole_circle_arcs(c: &Circle) -> Vec<ArcPiece> {
+    [0.0, PI]
+        .into_iter()
+        .map(|from| {
+            published_arcs(&Piece::Arc {
+                circle: *c,
+                from,
+                span: PI,
+            })[0]
+        })
+        .collect()
 }
 
 /// The part of segment `ab` inside the closed disc, if it has length.
@@ -2277,8 +2307,9 @@ mod tests {
             (Vec2::new(100.0, 100.0), 10.0),
             // Internally tangent to the left side of square (2, 2).
             (Vec2::new(90.0, 100.0), 10.0),
-            // Internally tangent to two sides at once.
+            // Internally tangent to two sides at once, and to all four.
             (Vec2::new(90.0, 90.0), 10.0),
+            (Vec2::new(100.0, 100.0), 20.0),
             // Nearly complete: just over the side at x = 80.
             (Vec2::new(90.0 - 1e-3, 100.0), 10.0),
             // A big circle cut into many blocks.
@@ -2317,18 +2348,35 @@ mod tests {
                 }
             }
         }
-        // The internally tangent circle: one block, two semicircles.
-        let tangent = blocks_of(&Shape::Circle(Circle {
-            centre: Vec2::new(90.0, 100.0),
-            radius: 10.0,
-        }));
-        assert_eq!(tangent.len(), 1);
-        let BlockShape::Round { arcs, .. } = &tangent[0].shape else {
-            panic!()
-        };
-        assert_eq!(arcs.len(), 2, "{arcs:?}");
-        for a in arcs {
-            assert!((a.from.dist(a.to) - 20.0).abs() < 1e-9, "{a:?}");
+        // A whole circle in its closed square, tangent to none, one, two
+        // adjacent, two opposite or all four sides (A1, sprint 007
+        // checkpoint 1 review): one block, exactly two semicircles, each
+        // chord a diameter.
+        for (centre, radius) in [
+            (Vec2::new(100.0, 100.0), 10.0),
+            (Vec2::new(90.0, 100.0), 10.0),
+            (Vec2::new(90.0, 90.0), 10.0),
+            (Vec2::new(110.0, 90.0), 10.0),
+            (Vec2::new(100.0, 100.0), 20.0),
+            (Vec2::new(100.0, 90.0), 10.0),
+            (Vec2::new(90.0, 110.0), 10.0),
+        ] {
+            let whole = blocks_of(&Shape::Circle(Circle { centre, radius }));
+            let inside: Vec<_> = whole
+                .iter()
+                .filter(|b| matches!(&b.shape, BlockShape::Round { arcs, .. } if !arcs.is_empty()))
+                .collect();
+            assert_eq!(inside.len(), 1, "{centre:?} r {radius}");
+            let BlockShape::Round { arcs, .. } = &inside[0].shape else {
+                panic!()
+            };
+            assert_eq!(arcs.len(), 2, "{centre:?} r {radius}: {arcs:?}");
+            for a in arcs {
+                assert!(
+                    (a.from.dist(a.to) - 2.0 * radius).abs() < 1e-9,
+                    "{centre:?}: {a:?}"
+                );
+            }
         }
     }
 

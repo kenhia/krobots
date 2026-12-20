@@ -54,7 +54,19 @@ impl Coach for Ordering {
                 data: [7, 0, 0, 9],
             }))
         };
+        // Both rosters start with at least three scouts (A5): scout 1
+        // keeps its default `GoTo` (keep-away on) and is sent an invalid
+        // destination with keep-away off on tick 20; scout 2 is sent a point
+        // with keep-away on at tick 0 and the same point with it off at
+        // tick 20, a flag-only replacement.
+        let flagged = |keep_away: bool| {
+            Some(Order::Scout(ScoutOrder::GoTo {
+                point: Vec2::new(321.0, 123.0),
+                keep_away,
+            }))
+        };
         if v.tick == 0 {
+            slots[2] = flagged(true);
             slots[0] = Some(Order::Scout(ScoutOrder::Recall));
             slots[units[0]] = Some(Order::Unit(UnitOrder {
                 mode: 16,
@@ -70,6 +82,11 @@ impl Coach for Ordering {
                 keep_away: false,
             }));
             slots[units[2]] = Some(Order::Scout(ScoutOrder::go_to(Vec2::new(-1.0, 5.0))));
+            slots[1] = Some(Order::Scout(ScoutOrder::GoTo {
+                point: Vec2::new(5.0, f64::INFINITY),
+                keep_away: false,
+            }));
+            slots[2] = flagged(false);
             if let Some(seen) = v.picture.contacts.first() {
                 slots[units[3]] = with(2, Target::Enemy(seen.contact));
             }
@@ -286,6 +303,42 @@ fn the_result_log_holds_every_draw_and_order_exactly() {
             scout_orders.iter().any(|o| o["keep_away"] == flag),
             "a GoTo with keep_away {flag}"
         );
+    }
+    // A5: a refused GoTo addressed to a scout records the attempted flag
+    // and the retained GoTo's flag independently.
+    let refused_go_to = orders
+        .iter()
+        .find(|o| {
+            o["outcome"] == "refused"
+                && o["order"]["kind"] == "scout"
+                && o["retained"]["kind"] == "scout"
+        })
+        .expect("a refused GoTo for a scout");
+    assert_eq!(refused_go_to["reason"], "InvalidPoint");
+    assert_eq!(refused_go_to["order"]["keep_away"], false);
+    assert_eq!(refused_go_to["retained"]["keep_away"], true);
+    // And an accepted flag-only replacement: the same scout, the same
+    // point, the flag on and then off.
+    let at = |o: &Value| o["order"]["go_to"]["x"] == "321.0";
+    let flag_only: Vec<&Value> = orders
+        .iter()
+        .filter(|o| o["outcome"] == "accepted" && at(o))
+        .copied()
+        .collect();
+    assert_eq!(flag_only.len(), 4, "scout 2 of each team, twice");
+    for gate in [1, 3] {
+        let mine: Vec<&Value> = flag_only
+            .iter()
+            .filter(|o| o["gate"] == gate)
+            .copied()
+            .collect();
+        assert_eq!(
+            mine.iter()
+                .map(|o| (o["tick"].as_u64(), o["order"]["keep_away"].as_bool()))
+                .collect::<Vec<_>>(),
+            vec![(Some(0), Some(true)), (Some(20), Some(false))]
+        );
+        assert_eq!(mine[0]["order"]["go_to"], mine[1]["order"]["go_to"]);
     }
     // Each record, rebuilt from its JSON alone, is the simulator's, field
     // for field and bit for bit (K3).
