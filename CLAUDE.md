@@ -73,7 +73,7 @@ boundary in `krobots-sim` that the compiler can hold (sprint 005's
 interface findings); alongside it, iterating the viewer's look with Ken,
 per-team fog-of-war views, the inset map, and the box score (work item
 5574).
-The ruleset is draft v10 and the numbers are ref-9, and the simulator
+The ruleset is draft v11 and the numbers are ref-10 (the simulator follows v10 and ref-9; v11 and ref-10 add the coach and orders text, not yet built), and the simulator
 follows both (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,

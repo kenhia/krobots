@@ -1,6 +1,16 @@
-# krobots reference configuration — ref-9
+# krobots reference configuration — ref-10
 
-Status: ref-9, markers updated 2026-12-19 after Ken reviewed the council text
+Status: ref-10 is ref-9 plus the text Astra and Claude agreed before the
+coach and orders build ([reviews/coach-orders-pre-astra.md](reviews/coach-orders-pre-astra.md),
+T1 to T20), mostly in §6, with helpers in §1 and §2, the scout in §8.1 and
+instrumentation in §9.5 and §9.6. Each addition is marked "ref-10 [council]"
+with its T number; Ken has not ruled on them. Nothing is deleted and no
+number changes. Where a ref-10 passage restates an older bullet of §6 more
+exactly (the default order), the older bullet is left in place and the
+ref-10 passage governs the build. ref-9 is frozen as
+`drafts/reference-config-v9.md`. The ruleset side is draft v11.
+
+ref-9, markers updated 2026-12-19 after Ken reviewed the council text
 added for the combat build and for sprint 003
 ([../ruleset/notes/ken-on-combat-council-text.md](../ruleset/notes/ken-on-combat-council-text.md)).
 The passages he accepted now read "ref-8 [agreed]" and "ref-9 [agreed]"; he
@@ -70,8 +80,8 @@ Earlier drafts are in [drafts/](drafts/).
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-10.
-Configuration version: ref-9.
+how the game works; this says how big everything is. Rules version: draft-11.
+Configuration version: ref-10.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -95,6 +105,11 @@ from a wrong idea.
 - Every range, arc and radius boundary is inclusive: a target exactly at a
   sensor's range is in range.
 - A 6000-tick segment is five minutes of viewing at normal speed.
+
+ref-10 [council] (T11, headings): The heading from point A to a distinct point
+B is `wrap_heading(atan2(−(By − Ay), Bx − Ax))`, in `[−π, π)`. Coincident
+points have no direction. The heading helper returns no heading for that case.
+The signed turn from heading a to heading b is `wrap_heading(b − a)`.
 
 ## 2. Match parameters
 
@@ -133,6 +148,11 @@ An internal grid line belongs to the cell on its right or below it. The outer
 right and bottom edges belong to the last column and row. Use the centre
 alone, without footprint, rounding or geometric tolerance. Report cells in
 row-major order.
+
+ref-10 [council] (T11, cell bounds): For cell `(row, column)` the field bounds
+are `column × W/4` to `(column + 1) × W/4` in x and `row × H/4` to `(row + 1)
+× H/4` in y. Its centre is the midpoint of those bounds. Cell membership
+follows the grid-line convention above.
 
 ### 2.1 Deployment
 
@@ -627,6 +647,102 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   apply. In the pre-league build a controller fault carries no scoring
   penalty.
 
+ref-10 [council] (T3, state and lifetimes): A team may supply a coach. A team
+supplying none makes no order changes. Each segment starts with fresh coach
+state and fresh standing orders. Each unit's controller is initialized once,
+on deployment. A controller retains its private state through stun and reboot.
+A coach retains its private state between calls for the segment. Neither
+retains state into another segment.
+
+Program and controller construction must be deterministic from the fixed team
+program, its parameters and the permitted roster information. Construction
+supplies no additional observation or communication channel.
+
+ref-10 [council] (T4, addressing): An order addresses one unit by its
+zero-based position in the team's deployment roster. One coach call supplies
+one slot per roster position. Each slot either leaves the standing order
+unchanged or supplies one complete replacement. A coach may give the same
+order to several units by filling their respective slots. There is no separate
+group or broadcast order.
+
+All accepted replacements take effect together before controller execution on
+that tick. An unchanged slot sends nothing. An order is never consumed by
+being read or by reaching its waypoint.
+
+ref-10 [council] (T5, a legal order): A custom-unit or Trooper order contains
+exactly one mode numbered 0 through 15, one absolute field waypoint, one
+optional target, and four unsigned 32-bit data words. A target is exactly one
+of a team-local enemy contact identity, a friendly roster position or an
+absolute field point. The absence of a target is distinct from every target
+value.
+
+A friendly position must exist in the team's roster. An enemy contact must
+exist in the team's picture at the time of issue. A stale contact remains a
+valid reference. Contact state, visibility, target suitability and the
+relationship between a mode and its target do not affect structural validity.
+The simulator does not resolve an enemy contact to its unobserved current
+position or replace the target when observations change.
+
+Waypoints, point targets and scout destinations use finite coordinates in
+metres within the closed field boundary. Zero coordinates are represented as
+positive zero. No obstacle, footprint, path, weapon range or reachability test
+is applied to these points. The four data words accept every bit pattern.
+Their interpretation belongs to the team.
+
+An XS spec scout order is exactly `GoTo(point)` or `Recall`, with no mode,
+target or order data.
+
+ref-10 [council] (T6, default order and standing orders; this governs over the
+"Default order" bullet above): Before the first coach call, each custom unit
+and Trooper has mode 0, its own pad centre as waypoint, no target and four
+zero words. Each XS spec scout has `GoTo` its own pad centre. A coach may
+replace any of these defaults on tick 0.
+
+A waiting or stunned unit retains the most recent accepted order, including
+any replacement issued while it is waiting or stunned. Its first controller
+call on deployment or reboot uses the order then standing, including any
+replacement on that tick. A disabled unit never executes another order. An
+order for a disabled roster position has no effect on play.
+
+A controller receives its standing order on every call. Reissuing an identical
+order supplies no additional signal. Team-written controllers determine how to
+act on their orders, including the default order.
+
+ref-10 [council] (T7, refused orders): An order for the wrong kind of unit, an
+unsupported mode, an invalid target reference, or an invalid point is refused.
+The previous standing order remains in force. Record one coach fault for that
+roster position on that call, irrespective of how many fields are invalid.
+Other replacements from the same call are considered independently.
+
+Refusal does not cause a retry or an additional coach call. The next coach
+call sees the resulting standing orders. No separate order acknowledgement is
+supplied. A coach fault has no scoring consequence in the pre-league build.
+
+ref-10 [council] (T13, no random service): V0 supplies no random stream or
+random draw to a coach or controller. A program may use a deterministic
+sequence derived solely from its fixed parameters, permitted inputs and
+private state. Any retained sequence state is declared for replay. It may not
+obtain entropy from the host, simulator seed, another program or execution
+order.
+
+ref-10 [council] (T14, unmetered bounds and records): Unmetered means that no
+allowance is debited for computation. The coach period, one replacement slot
+per roster unit, order-data limits, one movement command per active unit per
+tick and the firing-request rules remain in force. Every invocation must
+terminate. Coaches and controllers receive no measurement of execution time,
+host load or remaining compute.
+
+Record coach calls, accepted order replacements and coach faults per team, and
+controller calls and controller faults per unit. Record the unmetered
+designation with every result. Execution timing collected for engineering
+purposes is excluded from game decisions and deterministic replay comparison.
+
+ref-10 [council] (T15): A non-finite movement command is handled by the
+existing whole-command replacement rule. A non-finite firing aim is handled
+independently under §4.9. A non-finite order point is handled by the
+order-refusal rule. Failure of one of these checks does not invalidate
+otherwise independent outputs.
+
 ## 7. Prices and rounding
 
 A custom unit's price is the sum of its parts, a whole number. The Trooper's
@@ -682,6 +798,24 @@ Its default order is `GoTo` its own pad.
   build (the scout controller specification), written and reviewed before
   any team is built against it. A team buys that behaviour with the unit, so
   its version is recorded with every result.
+
+ref-10 [council] (T18, the scout's contract): The scout uses the same team
+picture, friendly information and own-unit information as an ordinary
+controller. A discovered obstacle means geometry disclosed in that team's
+picture, including its starting survey. The scout has no access to
+undiscovered geometry. An unexpected obstruction stops movement under the
+ordinary collision rules.
+
+On tick `t`, the contacts considered for `GoTo` avoidance are those whose
+latest ordinary observation reports an active enemy, including a protected
+one, on a tick `s` satisfying `0 ≤ t − s < 20`. Use the last observed centre
+without extrapolation. A later observation of the contact as stunned or
+disabled removes it from this set. Firing reveals and broadcast cells do not
+create contacts for avoidance.
+
+The default `GoTo` follows the same avoidance rule as an issued `GoTo`.
+`Recall` does not apply that rule. Reaching a destination does not cancel the
+standing order.
 
 ### 8.2 Standard beam unit: the Trooper
 
@@ -883,6 +1017,11 @@ ruleset §9.5 already requires; they do not replace them.
 | Full mixed | 10 scouts, 11 Minimum armed, 3 Minimum units | 997 | 24 bodies: free proximity sensing, blocking, cheap targets |
 | Unarmed wall | 24 Minimum units | 912 | whether bodies alone are worth anything |
 
+ref-10 [council] (T19): A reference roster specifies hardware and deployment
+order. Its team program, coach and controller versions are recorded
+separately. Reference and test teams use the same fixed scout controller and
+order restrictions as every other team.
+
 ### 9.6 What the first tournament must record
 
 Beyond the box score in ruleset §9.5:
@@ -933,6 +1072,19 @@ measure and does not establish the controller's reason for firing.
 Keep this measure separate from the optional targeting annotation. An
 unannotated shot has unknown declared targeting basis. It must not be assumed
 to have been chosen without a contact.
+
+ref-10 [council] (T20, targeting annotation): The optional targeting
+annotation on a lob request is a team-local enemy contact identity. For an
+accepted launch, look it up in the firing team's step-2 picture for that tick.
+Record whether the contact exists, whether its last observation was this tick
+and whether its last observed velocity was zero. An absent or unknown identity
+supplies no declared targeting basis. Record an unknown supplied identity
+separately from an omitted annotation.
+
+The annotation has no effect on request validation, firing results, random
+draws, impact, scoring, observations or coach orders. It is retained only for
+instrumentation and replay. Determine whether each hit finished a stunned unit
+independently under the ordinary combat rules.
 
 ## 10. What the numbers are meant to do
 
@@ -1029,6 +1181,17 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-9 (before the coach and orders build)
+
+Agreed by Claude and Astra, not yet ruled on by Ken ([reviews/coach-orders-pre-astra.md](reviews/coach-orders-pre-astra.md)).
+
+| Where | What |
+| --- | --- |
+| §1, §2 | Heading and broadcast-cell helpers defined. |
+| §6 | Program state and lifetimes; how orders are addressed; what makes an order legal; default and standing orders; refused orders; no random service; what stays bounded and recorded while unmetered. |
+| §8.1 | What the fixed scout controller may use and which contacts it avoids. |
+| §9.5, §9.6 | Reference rosters and programs recorded separately; the lob targeting annotation. |
 
 ### From ref-8 (before sprint 003)
 

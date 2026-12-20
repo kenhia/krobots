@@ -1,6 +1,17 @@
-# krobots ruleset — draft v10
+# krobots ruleset — draft v11
 
-Status: draft v10, 2026-12-19, markers updated 2026-12-19 after Ken reviewed
+Status: draft v11, 2026-12-19. This is v10 plus the text Astra and Claude
+agreed before the coach and orders build, so that build would not have to
+guess
+([../reference-config/reviews/coach-orders-pre-astra.md](../reference-config/reviews/coach-orders-pre-astra.md),
+T1 to T20). Each addition is marked "v11 [council]" with its T number; Ken
+has not ruled on any of them. Nothing is deleted except step 3 of §10.1,
+which was council text. Where a v11 passage makes an older sentence exact
+(the coach period in §8), the older sentence is left in place above it. v10
+is frozen as `drafts/ruleset-v10.md`. The simulator implements v10; the v11
+text is built in the coach and orders sprint.
+
+Draft v10, 2026-12-19, markers updated 2026-12-19 after Ken reviewed
 the council text added for the combat build and for sprint 003
 ([notes/ken-on-combat-council-text.md](notes/ken-on-combat-council-text.md)).
 He accepted every passage put to him; those now read "v9 [agreed]" and
@@ -255,6 +266,14 @@ spec engine in racing. [Ken]
   and gives opponents fewer points, so filling the cap could become
   compulsory. Record standard-unit spending and compare against a catalogue
   with no discount. [council]
+
+v11 [council] (T17, the fixed scout controller): The simulator selects and
+constructs the fixed controller for every XS spec scout, irrespective of the
+team program or roster in which it appears. A team cannot replace, wrap,
+initialize, parameterize or inspect that controller. Its only team-program
+input beyond the ordinary controller observations is its permitted scout
+order. Changes to the fixed controller are versioned league changes subject to
+council review. All teams in a match use the same version.
 
 ### 3.3 Standard package
 
@@ -553,6 +572,36 @@ protected unit cannot originate a sensing observation or receive a firing
 reveal directly, but its controller may read observations shared by its team.
 Private firing-request results remain private.
 
+v11 [council] (T2, inputs): The coach and every running controller receive the
+current segment tick, the field information permitted by §2, the team's
+complete roster in deployment order, each roster unit's built design, pad and
+scheduled deployment tick, the friendly reports specified in this section, and
+the same team picture. These are read-only inputs.
+
+The coach additionally receives the standing order for every roster unit, as
+it stood before this coach call. A controller additionally receives its own
+unit's current status, including signed speed, its own standing order and its
+private firing-request results. A controller receives no other unit's orders
+or private firing-request results. Neither program receives another program's
+private memory.
+
+Earlier friendly reports need not be supplied again. A program may remember
+information it received on an earlier call within the segment.
+
+v11 [council] (T10, what a team may know): A team may know the public rules
+and numerical mechanics in force, including the component catalogue, movement
+and weapon parameters, deployment and coach periods, broadcast schedule and
+grid, and configured segment tick limit. A configured override of a public
+parameter is supplied at its effective value. These inputs are identical for
+all teams in the segment.
+
+Field-specific information is limited to §2 and subsequent permitted
+observations. Team code receives no field identifier, field definition, gate
+number, entrant identifier, opposing program identity, segment index,
+competition or segment seed, or precomputed information about the undiscovered
+field. These restrictions apply to coaches and to program construction as well
+as to controllers.
+
 ## 7. Comms
 
 - v0: team comms are perfect, instant and free. Anything an active unit senses
@@ -564,6 +613,20 @@ Private firing-request results remain private.
   writable storage and no persistent opponent identity across contests.
   [Ken for no channel; council for the rest]
 - v1+ candidates: comms range with relaying, jamming.
+
+v11 [council] (T8, channels): In V0 the communication channels are the
+automatic sharing of observations and friendly reports specified in §6, and
+the coach's orders specified in §8. There is no additional unit-to-unit,
+unit-to-coach or coach-to-unit message channel. Programs cannot append data to
+an observation or friendly report.
+
+Shared observations and friendly reports are available without a transmission
+charge, bandwidth limit or additional delay at the steps specified by the
+rules. Orders are subject to the coach period and order format. A protected
+unit runs its controller and reads shared information normally, subject to its
+sensing and firing restrictions. Waiting, stunned and disabled units do not
+run controllers. The engine maintains their permitted reports and standing
+orders independently of controller execution.
 
 ## 8. The coach
 
@@ -589,6 +652,29 @@ been played. [Ken]
   metering, the spec scout included. Controllers and coaches are still
   deterministic and isolated, and results from that build are labelled
   unmetered. [Ken]
+
+v11 [council] (T1, when the coach runs; this makes the "every K ticks" bullet
+above exact): The coach runs once on tick 0 and once every K ticks thereafter,
+where K is the positive coach period in the reference configuration. It runs
+on each such tick played, irrespective of how many of its units are active or
+whether firing has closed. Deployment, a reboot, a new observation and a
+change of state do not cause an additional coach call.
+
+v11 [council] (T2): The coach's permitted inputs are specified in §6.2. Its
+only output affecting play is the set of orders specified in the reference
+configuration. It cannot command movement or firing directly.
+
+v11 [council] (T15, failed runs): In the pre-league build an invalid returned
+command or order is handled by the reference configuration. A failure to
+construct a program, a panic during a program operation, or failure to return
+from an operation is a failed simulation run. It supplies no competitive
+result or placement. A failed invocation is not retried within the segment and
+its partially produced commands are not played.
+
+An operator or external supervisor may abandon a failed or unresponsive run. A
+host-time limit does not determine a game outcome. Record the failure and,
+where available, the program, operation, roster position and tick at which it
+occurred.
 
 ## 9. Scoring and conduct
 
@@ -962,8 +1048,11 @@ Each tick resolves in this order: [council]
 2. v8 [agreed]: Build ordinary observations once, from the shared state
    after every team's step 1. Deliver reports and firing reveals due this
    tick and update each team's picture before any coach or controller runs.
-3. Run coaches that are due, then active unit controllers. Collect all
-   commands.
+3. v11 [council] (T1): Run all coaches due this tick on the completed step-2
+   observations. Apply their accepted orders. Then run every active unit's
+   controller on those same observations and its resulting standing order.
+   Collect all movement commands and firing requests before resolving any of
+   them.
 4. Resolve movement and collisions for all units together. A unit that
    leaves its deployment area loses protection here, before weapons resolve.
 5. Launch legal shots from the resulting positions. Resolve beams and all
@@ -1059,6 +1148,42 @@ collected metrics in the deterministic state comparison. Represent equal
 fractional quantities canonically.
 
 v10 [council]: Record the configured segment tick limit separately from the number of ticks actually played. Record any override of a named configuration needed to reproduce the segment. A segment must have a positive configured tick limit.
+
+v11 [council] (T12, independence): Coach calls, controller calls and program
+construction must give the same results under every permitted ordering of
+teams and units. No program observes call order, another program's incomplete
+output, or any intermediate application of an order or command.
+
+The movement and firing portions of one controller's command are obtained in
+that order from the same observation and standing order. They may use the same
+private controller state. Neither receives the result of this tick's movement
+or firing before both portions have been supplied.
+
+Each coach and controller declares all persistent private state capable of
+affecting a future output. Its replay-state operation is deterministic and
+side-effect-free. An empty declaration is valid only when there is no such
+state. Program factories retain no mutable state affecting later construction
+or play.
+
+v11 [council] (T16, record): Record the team program, coach and controller
+versions and fixed parameters required to reproduce each entry, identifying
+the absence of a coach where applicable. Record the version of the fixed scout
+controller with every result.
+
+Record each accepted order replacement with its tick, team, roster position
+and complete order, and each refused replacement with its tick, team, roster
+position and reason. Standing defaults are determined by the configuration.
+Keep these records available to the result, viewer and replay tools.
+
+Deterministic state comparison includes the coach period, every team's
+standing orders including those for undeployed units, declared coach and
+controller state, coach and controller call and fault counts, and the order
+record. Use stable team identity and roster position for comparison,
+independent of storage order. Include the order kind, optional-target kind and
+presence, all applicable coordinates and identities, and all four data words
+where applicable.
+
+The replay and result records do not enlarge the live observation interface.
 
 ### 10.4 Reference configuration
 
@@ -1217,6 +1342,13 @@ understood from the Team Ruleset alone. In the pre-league build, one
 team-writing session is given only the candidate Team Ruleset and reference
 configuration, and every question that needs the council document is
 recorded. [council]
+
+v11 [council] (T10): The configuration supplied with the Team Ruleset contains
+the public mechanics and parameters in force. It omits undisclosed field
+layouts and assignments, opposing entries, council test plans, balance
+rationale and proposed changes. A team may use information legitimately
+inferred from its observations. It may not incorporate a supplied or preloaded
+map of an unknown competition field.
 
 ### 14.2 V0 is pre-league
 
