@@ -1,6 +1,17 @@
 # krobots ruleset — draft v10
 
-Status: draft v10, 2026-12-19. This is v9 plus the text Astra and Claude
+Status: draft v10, 2026-12-19, markers updated 2026-12-19 after Ken reviewed
+the council text added for the combat build and for sprint 003
+([notes/ken-on-combat-council-text.md](notes/ken-on-combat-council-text.md)).
+He accepted every passage put to him; those now read "v9 [agreed]" and
+"v10 [agreed]". He changed one rule: stunned units count in arena broadcasts
+(§9.3, "v10 [Ken]"). Passages still marked "v10 [council]" were not put to
+him as decisions: the step-by-step scoring arithmetic and the segment-end
+sequence (which restate rules he had accepted), the result and replay
+record, and four passages that came out of the sprint 003 reviews. The
+simulator implements all of v10 as of sprint 003.
+
+As first written, v10 was v9 plus the text Astra and Claude
 agreed before sprint 003 so that the build of firing reveals, hit reports,
 scoring, arena broadcasts and segment end would not have to guess. Each
 addition is marked "v10 [council]"; Ken has not ruled on any of them. The
@@ -9,8 +20,7 @@ text is Astra's
 S1 to S21), which also says which are new decisions and which only make an
 existing rule exact. The first three bullets of §9.6, already [council], are
 replaced. No [Ken] or [agreed] sentence is changed. v9 is frozen as
-`drafts/ruleset-v9.md`. The simulator implements v9 as described below; the
-v10 text is built in sprint 003.
+`drafts/ruleset-v9.md`. (That was true when v10 was written; see above.)
 
 Draft v9, 2026-12-19. This is v8 after Ken reviewed every rule change
 sprint 001 made ([notes/ken-on-sprint-001-rulings.md](notes/ken-on-sprint-001-rulings.md),
@@ -78,7 +88,7 @@ playable build (the POC). "v1+" means later.
    Many light units and a few heavy ones must both be reasonable choices.
 4. **Information is a resource.** [Ken] Fog of war. A team knows only what its
    units have sensed and shared. v9: The starting survey and the other
-   explicit exceptions in §6.2 qualify this principle. [council]
+   explicit exceptions in §6.2 qualify this principle. [agreed]
 5. **Teams are optimized, not hand-coded.** [Ken] So a round must be cheap to
    simulate thousands of times and need no human judgement to resolve. Assume
    every loophole in the rules gets found.
@@ -139,7 +149,7 @@ playable build (the POC). "v1+" means later.
   its own gate area and inward heading, its own deployment pads and
   schedule, and the number of participating teams. [agreed] It knows the
   field boundary if the match provides it. [Ken] In V0 every match provides
-  it. [council] It receives no field identifier, other gate locations or
+  it. [agreed] It receives no field identifier, other gate locations or
   assignments, obstacle list or opposing roster information. Apart from
   obstacle blocks supplied by the starting survey, obstacles and other
   teams' gates must be scouted. [agreed]
@@ -297,14 +307,14 @@ not make reboots common by itself. What it buys is time for teammates to
 intervene and a cost to holding a firing position. Record the share of stuns
 that end in a reboot; if it is negligible, revisit.
 
-v9 [council]: A reboot consumes one remaining reboot and begins a new active
+v9 [agreed]: A reboot consumes one remaining reboot and begins a new active
 life. The unit retains its identity, position, heading, stored energy, emitter
 cooldowns, current order and private controller state. It returns with the
 specified reboot IP and zero speed. It receives no deployment protection. Its
 controller runs and it may sense, move and fire on the reboot tick under the
 ordinary rules. A stunned or disabled unit's controller does not run.
 
-v9 [council]: A stunned unit's footprint continues to block beams throughout
+v9 [agreed]: A stunned unit's footprint continues to block beams throughout
 stun grace. An enemy beam meeting it uses the ordinary accuracy rule. A
 successful roll or a lob blast during grace produces no valid hit, IP change,
 credit or hit report and does not restart either timer. Once grace ends, any
@@ -330,7 +340,7 @@ v0 has two. [council]
   in range always has some chance of being hit. Start with a simple bounded
   formula; the curves belong in the reference configuration. [council]
 
-- v9 [council]: A beam meeting a blocking teammate ends there without an
+- v9 [agreed]: A beam meeting a blocking teammate ends there without an
   accuracy roll. It records a beam foul even if the teammate is stunned. If
   stun grace would prevent the corresponding friendly lob from producing a
   valid hit, the foul's deduction is zero.
@@ -376,14 +386,14 @@ on the detail]
 The v1+ counter-battery sensor still has a job: it finds artillery before
 impact, from misses, and from shots aimed at someone else.
 
-v9 [council]: Firing reveals and hit reports are separate event observations.
+v9 [agreed]: Firing reveals and hit reports are separate event observations.
 They do not create, refresh, identify or otherwise modify ordinary unit
 contacts. A team may infer an association from information it already
 possesses. The simulator supplies no association. Ordinary observations of a
 previously identified unit continue to update its existing team-local contact
 under §6.1.
 
-v10 [council]: Every accepted shot generates one firing reveal for each
+v10 [agreed]: Every accepted shot generates one firing reveal for each
 opposing team with at least one eligible receiver. A receiver is an active,
 unprotected unit whose centre is within the emitter's reveal radius of the
 firing unit's centre. Use both centres and both units' states after movement
@@ -398,13 +408,13 @@ A miss, a blocked beam, a beam foul and a lob that eventually lands off the
 field all give the ordinary firing reveal. A refused request gives none. A lob
 gives its reveal at launch only.
 
-v10 [council]: A firing reveal contains exactly the firing tick and the firing
+v10 [agreed]: A firing reveal contains exactly the firing tick and the firing
 unit's centre at launch. It contains no team, unit or contact identity, weapon
 or emitter identification, heading, aim point, impact position, result,
 receiver identity or receiver count. Its delivery does not discover an enemy
 team or allocate a team label.
 
-v10 [council]: Each valid weapon hit generates one hit report for the team of
+v10 [agreed]: Each valid weapon hit generates one hit report for the team of
 the unit hit. The report contains exactly that unit's friendly roster
 position, the impact tick, the shot's launch tick and the firing unit's centre
 at launch. It contains no firing-team or firing-unit identity, weapon or
@@ -450,7 +460,7 @@ either does not suppress, replace or link the other.
   distinctive. The first sighting records them, and every unit on the
   team can match a later sighting against that record.)
 
-- v9 [council]: When newly observed units have identical centre coordinates,
+- v9 [agreed]: When newly observed units have identical centre coordinates,
   distinguish them first by their observable state, chassis size and any
   already established team label. Where otherwise indistinguishable
   observations still require separate identities, use a reproducible,
@@ -458,7 +468,7 @@ either does not suppress, replace or link the other.
   underlying engine identity is disclosed. The same applies to identical
   first-discovery keys for enemy teams.
 
-v10 [council]: A broadcast uses the receiving team's ordinary team labels. On
+v10 [agreed]: A broadcast uses the receiving team's ordinary team labels. On
 a broadcast tick complete ordinary team discovery and label assignment first.
 For any remaining unlabelled teams represented in the broadcast, assign new
 labels in lexicographic order of their complete ordered lists of occupied
@@ -471,7 +481,7 @@ or gates is subsequently observed. A broadcast allocates no unit contact
 identity and changes no existing contact's last observation. Publish broadcast
 entries in increasing local-label order.
 
-v10 [council]: The team picture also contains separate histories of firing
+v10 [agreed]: The team picture also contains separate histories of firing
 reveals and hit reports (§5.3). Events from tick `t` become available together
 in step 2 of tick `t + 1`, before any coach or controller runs, and remain in
 the picture for the rest of the segment. Delivery does not depend on whether a
@@ -499,11 +509,11 @@ tie-break, engine ordering or association between histories is supplied.
   return. A disabled unit reports its final change of state. Earlier reports
   may be retained with their observation ticks. Hit reports remain subject to
   §5.3.
-- v9 [council]: An active unit, including a protected one, also reports the
+- v9 [agreed]: An active unit, including a protected one, also reports the
   ready tick of each of its emitters, in emitter order. Its own controller,
   its teammates and its coach receive this information at the observation
   step. The reports of waiting, stunned and disabled units are unchanged.
-- v9 [council]: A unit's controller alone receives the result of each firing
+- v9 [agreed]: A unit's controller alone receives the result of each firing
   request it issued, in request order. Each result says whether the request
   fired or was refused and, if refused, why. Results become available at the
   next observation step and are supplied once, on the controller's next call.
@@ -522,7 +532,7 @@ tie-break, engine ordering or association between histories is supplied.
 - The viewer may show everything. The controller interface is a separately
   defined data structure.
 
-v10 [council]: Every running controller and the coach may read the same team
+v10 [agreed]: Every running controller and the coach may read the same team
 picture, including its combat observation histories and arena broadcasts. A
 protected unit cannot originate a sensing observation or receive a firing
 reveal directly, but its controller may read observations shared by its team.
@@ -692,7 +702,7 @@ and awards.
 The foul is recorded even when its cost is zero. It cannot generate a hit
 report, hostile credit, IP contribution or change to the real target.
 
-v10 [council]: Scoring uses exact fractional quantities. Do not round
+v10 [agreed]: Scoring uses exact fractional quantities. Do not round
 effective IP removals, contributions, awards, deductions, bonuses or raw
 totals. Compare scores and test for zero hostile credit using their exact
 values. A displayed score may be rounded for presentation only. Equivalent
@@ -740,13 +750,13 @@ broadcast, where the first broadcast names large areas (10% to 25% of the
 field) and each later one splits them finer; then a shrinking field or an
 objective. [Ken for the progressive form]
 
-v10 [council]: A scheduled broadcast is constructed and delivered in step 2 of
+v10 [agreed]: A scheduled broadcast is constructed and delivered in step 2 of
 its stated tick, using the same post-step-1 state as ordinary observations,
 before movement and before any coach or controller runs. It is delivered to
 every participating team's picture, including its own occupancy and including
 teams with no active units.
 
-v10 [Ken for stunned units; council for the rest]: For each team having at
+v10 [Ken for stunned units; agreed for the rest]: For each team having at
 least one active or stunned unit, list the distinct grid cells containing the
 centres of its active and stunned units. Protected units are included.
 Stunned units are included whether or not they are still in grace and whether
@@ -806,7 +816,7 @@ From the first build: [council]
   the metrics above plus per-unit and per-team lines. Expect several rounds
   of tuning what goes in it. [Ken]
 
-v10 [council]: Record ticks using the segment's zero-based tick numbers. An
+v10 [agreed]: Record ticks using the segment's zero-based tick numbers. An
 event that never occurred has an absent tick. If the last tick played is `T`,
 the number of ticks remaining after an event on tick `t` is `T − t`.
 
@@ -828,7 +838,7 @@ A scoreless segment is one in which no team earned hostile credit. Record
 separately whether every final raw score was zero. A segment containing only
 friendly-fire deductions can be scoreless under the first measure.
 
-v10 [council]: Retain each scoring contribution's originating shot, firing
+v10 [agreed]: Retain each scoring contribution's originating shot, firing
 unit, team, emitter and weapon type in the engine record. Attribute hit credit
 to the hit that earned it. Attribute stun credit and the cumulative disable
 half to the contributing hits in proportion to their effective IP removals.
@@ -848,7 +858,7 @@ accuracy misses, beam fouls, grace-invalid hits, valid hits, effective IP
 removed, hostile credit and deductions separately. Count shots by launch and
 hits by target. One lob may earn several hits.
 
-v10 [council]: Record each stun once, with its starting tick, target chassis,
+v10 [agreed]: Record each stun once, with its starting tick, target chassis,
 fitted recovery group, and the weapon types of the valid hits on the stunning
 tick. Classify its cause as beam only, lob only or mixed. Record friendly
 involvement separately.

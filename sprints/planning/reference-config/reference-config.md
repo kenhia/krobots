@@ -1,6 +1,15 @@
 # krobots reference configuration — ref-9
 
-Status: ref-9 is ref-8 plus the text Astra and Claude agreed before sprint
+Status: ref-9, markers updated 2026-12-19 after Ken reviewed the council text
+added for the combat build and for sprint 003
+([../ruleset/notes/ken-on-combat-council-text.md](../ruleset/notes/ken-on-combat-council-text.md)).
+The passages he accepted now read "ref-8 [agreed]" and "ref-9 [agreed]"; he
+added that a gate is a vector (§9). Still "ref-9 [council]": the
+firing-closed refusal and the reveal-radius tolerance (§4.9) and the
+stale-contact flag (§9.6). No number changed. The simulator follows ref-9 as
+of sprint 003.
+
+As first written, ref-9 was ref-8 plus the text Astra and Claude agreed before sprint
 003 (broadcast schedule and grid in §2, the firing-closed refusal and the
 reveal-radius tolerance in §4.9, scoring and pricing in §7, instrumentation
 in §9.6). Each addition is marked "ref-9 [council]"; Ken has not ruled on
@@ -107,12 +116,12 @@ from a wrong idea.
 | Arena broadcast | 4 × 4 grid; ticks 600, 1200 … 4200; then every 100 from tick 4500 |
 | Starting survey radius | 200 m (§2.2) ref-8 |
 
-ref-9 [council]: For a segment of `N` ticks, let `Q = ceil(3N/4)`. Broadcast
+ref-9 [agreed]: For a segment of `N` ticks, let `Q = ceil(3N/4)`. Broadcast
 at positive multiples of 600 strictly before `Q`, then at `Q + 100k` for
 integers `k ≥ 0`, while the tick is less than `N`. A segment that ends early
 has no later broadcasts.
 
-ref-9 [council]: The broadcast grid divides field width `W` and height `H`
+ref-9 [agreed]: The broadcast grid divides field width `W` and height `H`
 into four equal columns and four equal rows. Number both from zero, increasing
 rightward and downward. A centre `(x,y)` occupies
 
@@ -188,32 +197,32 @@ ref-8. [Ken] Every team receives a starting survey before tick 0, looking all
 round from the centre of its starting positions out to a short distance. The
 distance is a starting value to tune in testing.
 
-[council] The survey may discover no obstacle blocks.
+[agreed] The survey may discover no obstacle blocks.
 
 - The survey is one observation by a notional sensor at the gate area's
   centre with a 360° arc and a range of 200 m (the XS scout's sensor range,
   §8.1), so it reads as what a scout standing there would see. [agreed for
-  200 m; council for the gate area's centre as the origin]
+  200 m and for the gate area's centre as the origin]
 - The survey discovers static obstacle blocks only, using the ordinary
   discovery and visibility rules in §4.4. Static obstacles occlude its
   sight lines. It ignores all units, launch pads and gate markings, both as
   observations and as occluders. [agreed for static obstacles only and for
-  ignoring the team's own pads and waiting units; council for the rest]
+  ignoring the team's own pads and waiting units, and for the rest]
 - A discovered block supplies exactly the geometry an ordinary observation
   would reveal. No other block is supplied merely because it belongs to the
-  same obstacle. [council]
+  same obstacle. [agreed]
 - The survey is not a unit: it cannot be seen, tagged or blocked, and it
-  happens once. Nothing is surveyed after tick 0. [council]
+  happens once. Nothing is surveyed after tick 0. [agreed]
 - The survey initializes the team's permanent obstacle discoveries before
   step 1 of tick 0. Its discoveries have observation tick 0. Allocate
   team-local obstacle identities using the same ordering and identity store
   as ordinary discovery. Later observations of the same obstacle retain its
   identity and add newly discovered blocks without duplicating existing
   ones. The survey does not repeat or count as an ordinary sensing pass
-  under ruleset §10.1. [council]
+  under ruleset §10.1. [agreed]
 - The simulator never manufactures a discovery or enlarges the radius to
   fill a picture. The result does not depend on the roster, on the other
-  teams' gate assignments or on the order of the field's arrays. [council]
+  teams' gate assignments or on the order of the field's arrays. [agreed]
 - Every team gets the same kind of survey whatever its roster, so a team
   with no long sensors still starts knowing its own doorstep. A protected
   unit cannot sense (§2.1), so without the survey a team's picture would be
@@ -358,14 +367,14 @@ p is then held between 0.05 and 0.95
 | S chassis, crossing at 3 m/tick | 15.8% |
 | XS scout, crossing at 3.5 m/tick | 8.6% |
 
-ref-8 [council]: A beam meets a footprint or obstacle at its first boundary
+ref-8 [agreed]: A beam meets a footprint or obstacle at its first boundary
 contact, including a tangent contact or a contact exactly at maximum range. A
 closed launch pad counts as an obstacle. A protected unit or disabled marker
 is ignored. The firing unit's own footprint is ignored. An enemy selected by
 the first-contact rule is hit when a uniform draw `u` in `[0,1)` satisfies
 `u < p`.
 
-ref-8 [council]: In V0 beam geometry, a spatial discrepancy of at most
+ref-8 [agreed]: In V0 beam geometry, a spatial discrepancy of at most
 `1e-9 m` is treated as equality when testing boundary contact, maximum range
 and contact ties. A ray within this tolerance of tangency is treated as
 tangent. For a tie, compare every candidate with the least contact distance,
@@ -399,7 +408,7 @@ tolerance must not make the result depend on collection order.
 - Every unit whose centre is within the blast radius of the impact point
   takes the full power. There is no roll.
 
-ref-8 [council]: In V0 lob geometry, a spatial discrepancy of at most
+ref-8 [agreed]: In V0 lob geometry, a spatial discrepancy of at most
 `1e-9 m` is treated as equality when testing the field boundary, either
 limit of the emitter's range, and the blast radius. Test the field boundary
 first. An aim coordinate within this tolerance of a field boundary is set
@@ -410,7 +419,7 @@ scatter. A unit whose centre is within this tolerance of the blast boundary
 is inside the blast. These conventions do not clamp or move the scattered
 impact point.
 
-ref-8 [council]: A lob blast is tested against the centres of deployed,
+ref-8 [agreed]: A lob blast is tested against the centres of deployed,
 unprotected active and stunned units, including the firing unit and its
 teammates. Waiting units, protected units and disabled markers are ignored
 and generate no hit record. A stunned unit inside grace generates an
@@ -461,14 +470,14 @@ Two different parts, not two grades of one part. A unit may fit both.
 - Cooldowns keep running while a unit is stunned.
 
 
-ref-8 [council]: Emitters are numbered from zero in the order they occur in
+ref-8 [agreed]: Emitters are numbered from zero in the order they occur in
 the unit's declared component list, counting emitters only. A beam request
 supplies an absolute field heading using §1. A lob request supplies an
 absolute field point. Both are interpreted from the firing unit's position
 after movement. The field boundary is a legal aim point. Obstacles and units
 do not restrict the choice of lob aim point.
 
-ref-8 [council]: A request for a nonexistent emitter, a request of the wrong
+ref-8 [agreed]: A request for a nonexistent emitter, a request of the wrong
 kind, a non-finite aim or a second request for the same emitter in one tick
 is refused and records one controller fault. Only the first request naming an
 existing emitter is considered for that emitter, even if refused. Other
@@ -476,19 +485,19 @@ requests remain in their original order. A request refused for range,
 readiness, protection or insufficient energy is an ordinary refusal and incurs
 no fault. No refusal spends energy or starts a cooldown.
 
-ref-8 [council]: A shot's random draws are derived from the segment seed,
+ref-8 [agreed]: A shot's random draws are derived from the segment seed,
 launch tick, stable firing-unit identity, emitter number and draw purpose.
 Beam accuracy, lob scatter radius and lob scatter direction have distinct draw
 purposes. The order of firing requests, the number of other accepted shots and
 the order of impact resolution do not affect those draws.
 
-ref-8 [council]: An emitter's ready tick is initially its unit's deployment
+ref-8 [agreed]: An emitter's ready tick is initially its unit's deployment
 tick. An accepted shot on tick `t` sets that emitter's ready tick to
 `t + C`. The emitter is ready whenever the current tick is at least its
 ready tick. A refusal leaves the ready tick unchanged. Readiness alone does
 not establish that a request is legal or affordable.
 
-ref-8 [council]: A firing request returns `Fired` or one refusal reason. Where
+ref-8 [agreed]: A firing request returns `Fired` or one refusal reason. Where
 several reasons apply, use the first applicable reason in this order:
 nonexistent emitter, duplicate request, wrong aim kind, non-finite aim, firing
 closed, protected unit, emitter not ready, lob aim outside the field, lob aim
@@ -624,7 +633,7 @@ A custom unit's price is the sum of its parts, a whole number. The Trooper's
 catalogue price is fixed at **137 cr** (95% of 144 is 136.8, rounded to the
 nearest credit). A future discounted design rounds the same way, halves up.
 
-ref-9 [council]: Whole-credit pricing and purchase-price rounding apply to
+ref-9 [agreed]: Whole-credit pricing and purchase-price rounding apply to
 roster construction and budgets. Segment and round scores are fractional under
 ruleset §9.2.
 
@@ -714,6 +723,11 @@ In V0, gate areas are axis-aligned rectangles and their inward headings are
 one of `+x`, `−x`, `+y` or `−y`. Deployment pads are ordered furthest along
 that heading first, then by the other coordinate ascending. [agreed]
 
+[Ken, 2026-12-19] A gate is a vector: an origin (the gate area's centre) and
+a direction (its inward heading). The starting survey uses the origin. Pad
+placement uses the direction, and so will starting formations if they are
+allowed later.
+
 A two-team segment uses gates 1 and 2.
 
 **Obstacles:**
@@ -768,7 +782,7 @@ positive radius, and polygons are simple, convex and of positive area.
    narrow or poorly aligned for that search may require the field author to
    widen or reposition it. [agreed]
 
-   [council] For V0 route certification, a clearance shortfall of at most
+   [agreed] For V0 route certification, a clearance shortfall of at most
    `1e-9 m` is treated as tangential contact. This numerical tolerance
    applies to the test disc's clearance from static obstacles and the field
    boundary, including pad-to-centre sweeps. It does not change the test
@@ -898,14 +912,14 @@ What to try first if a reference opponent dominates across fields:
 | Every team buys ten scouts | scout price 40, then 50 |
 | R2 does worse than no recovery part | a fixed 60-tick grace for both reboot lengths |
 
-ref-9 [council]: For beam statistics, distinguish obstacle or closed-pad
+ref-9 [agreed]: For beam statistics, distinguish obstacle or closed-pad
 termination, field-edge termination, an unresolved footprint tie, friendly
 interception, enemy accuracy miss, successful but grace-invalid contact, valid
 hit and expiry at maximum range. Report blocked beams as obstacle or
 closed-pad terminations, friendly interceptions and unresolved footprint ties,
 retaining the separate counts.
 
-ref-9 [council]: For every accepted lob, record whether the team's ordinary
+ref-9 [agreed]: For every accepted lob, record whether the team's ordinary
 picture on the launch tick contained a current observation of a non-disabled
 enemy whose observed centre was within one blast radius of the accepted aim
 point. Use the step-2 observation and the aim point before scatter.
