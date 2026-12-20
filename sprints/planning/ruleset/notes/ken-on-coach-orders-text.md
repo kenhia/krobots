@@ -90,3 +90,20 @@ they will be assigned. Thinking it would be interesting to see games where
 the teams know the terrain."
 
 Held for later in ruleset 11.2 and as a parked korg work item.
+
+## 6. Randomness for teams (T13) — not yet ruled
+
+2026-12-19: "FWIW, I'm not as concerned with exact reproduction of a round,
+but understand why it can be a good thing.
+
+I'm curious why we are steering toward each manager writing their own
+generator rather than having a stock function that any team can use,
+something like `get_team_random(team_id, ...)`"
+
+Claude changed its recommendation to a simulator-supplied stream per
+program and asked Astra
+(`../../reference-config/reviews/coach-orders-t13-random-*.md`).
+
+Astra agrees and withdrew its original T13. The replacement text (one
+private simulator-supplied stream per coach and per team-written
+controller) is in as [council]; Ken has not ruled on it.

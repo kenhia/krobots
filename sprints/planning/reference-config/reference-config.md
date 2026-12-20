@@ -739,12 +739,39 @@ order kind for the unit, unsupported mode, invalid target reference, invalid
 point. Additional invalid fields may be identified in the diagnostic record.
 The replacement incurs exactly one coach fault.
 
-ref-10 [council] (T13, no random service): V0 supplies no random stream or
-random draw to a coach or controller. A program may use a deterministic
-sequence derived solely from its fixed parameters, permitted inputs and
-private state. Any retained sequence state is declared for replay. It may not
-obtain entropy from the host, simulator seed, another program or execution
+ref-10 [council] (random streams, after Ken's question on T13); replaces T13:
+**Randomness for team programs.** The simulator supplies one private
+deterministic random stream to each coach and each team-written unit
+controller. Programs may use their streams from their first execution,
+including tick 0. Use is optional.
+
+Each stream is derived independently from the segment's seed material, a
+distinct team-randomness domain, the team's stable entrant identity and the
+program's role. A controller's stream additionally uses its zero-based
+deployment roster position. A coach has its own role distinct from every
+controller. The stream identity is independent of storage order and execution
 order.
+
+A program may draw a uniform unsigned 64-bit integer or a value in `[0, 1)`
+obtained by taking the upper 53 bits of one such integer and dividing by
+`2^53`. Each operation consumes exactly one draw from that program's stream.
+No operation selects a team or another program's stream.
+
+Only draws advance a stream. The passage of ticks, waiting for deployment,
+stun and reboot do not advance or reset it. A rebooted controller continues
+its existing stream. Each segment begins with fresh streams.
+
+The simulator owns the streams and makes them available only during the
+corresponding program's ordinary execution. Their seeds, keys and internal
+state are inaccessible to team code. The streams are independent of the random
+draws used for combat, scatter and observation tie-breaking. The current XS
+spec scout controller uses no random stream.
+
+A program may also generate a deterministic sequence from its fixed
+parameters, permitted inputs, supplied random draws and private state. Any
+retained state of its own generator is declared for replay. It may not obtain
+randomness from the host, another program's private stream, execution order or
+any other external source.
 
 ref-10 [council] (T14, unmetered bounds and records): Unmetered means that no
 allowance is debited for computation. The coach period, one replacement slot

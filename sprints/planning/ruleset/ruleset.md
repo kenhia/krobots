@@ -601,6 +601,13 @@ replace its standing order and that the replacement was refused. It gives the
 tick of the refusal only. It supplies neither the refused order nor the reason
 for refusal.
 
+v11 [council] (random streams, after Ken's question on T13): In addition to
+their observations, coaches and team-written controllers may draw from their
+own simulator-supplied random streams as specified in the reference
+configuration. A random draw is private to the program drawing it. It is not
+an observation, a friendly report or an entry in the team picture. A program
+may use a draw in any decision it is otherwise permitted to make.
+
 Earlier friendly reports need not be supplied again. A program may remember
 information it received on an earlier call within the segment.
 
@@ -617,6 +624,12 @@ number, entrant identifier, opposing program identity, segment index,
 competition or segment seed, or precomputed information about the undiscovered
 field. These restrictions apply to coaches and to program construction as well
 as to controllers.
+
+v11 [council] (random streams, after Ken's question on T13): Access to a
+private random stream supplies draw values only. It does not disclose a
+competition seed, segment seed, stream key, engine identity or the state of
+any simulator random generator. The prohibition on receiving random state does
+not prohibit the private draws specified above.
 
 ## 7. Comms
 
@@ -1181,6 +1194,22 @@ side-effect-free. An empty declaration is valid only when there is no such
 state. Program factories retain no mutable state affecting later construction
 or play.
 
+v11 [council] (random streams, after Ken's question on T13); generalizes the
+random-outcome bullet of this section: Simulator random outcomes are derived
+from the segment's seed material and stable identities appropriate to their
+purpose. Combat draws use the shot and draw identities specified in the
+reference configuration. A team program's draws use its private stream
+identity and successive draw numbers. Observation tie-breaking, combat
+outcomes and team programs use distinct randomness domains. No shared sequence
+of draws determines outcomes across programs or purposes.
+
+v11 [council] (random streams, after Ken's question on T13): Drawing from one
+program's stream cannot advance or alter any other program's stream or change
+the random value assigned to a given simulator event. The movement and firing
+portions of a controller's command use the same private stream, in that order.
+Program construction, replay-state inspection, result collection and rendering
+consume no team-program draws.
+
 v11 [council] (T16, record): Record the team program, coach and controller
 versions and fixed parameters required to reproduce each entry, identifying
 the absence of a coach where applicable. Record the version of the fixed scout
@@ -1210,6 +1239,19 @@ where applicable.
 v11 [council] (refusal notice, after Ken's note on T7): Include the presence
 and refusal tick of each pending order-refusal notice, including those for
 waiting and stunned units.
+
+v11 [council] (random streams, after Ken's question on T13): Record the
+random-service version and the seed material required to reproduce the segment
+in the engine's replay record. Deterministic state comparison includes each
+program's stream identity and current draw position, and any additional
+generator state required to reproduce its next draw. Compare streams in stable
+entrant and program order. Team programs remain responsible for declaring any
+private state they retain from their draws.
+
+The random service uses a versioned keyed derivation with separate program
+identities and draw counters. Its construction, input encoding and conversion
+to returned values are fixed for a build and covered by reproducibility tests.
+Replay records containing seed material are outside the live team interface.
 
 The replay and result records do not enlarge the live observation interface.
 
