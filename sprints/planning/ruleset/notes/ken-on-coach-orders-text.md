@@ -107,3 +107,40 @@ program and asked Astra
 Astra agrees and withdrew its original T13. The replacement text (one
 private simulator-supplied stream per coach and per team-written
 controller) is in as [council]; Ken has not ruled on it.
+
+## 6 (revised) and 7. Random streams (T13) and failed runs (T15)
+
+2026-12-19: "Accept both.
+
+Some notes from reading:
+
+* "The spec scout gets no stream." not sure we need this statement as if it
+  has a stream or not, we own the code and will not have the scout request a
+  random number from the stream. Might be better to word it as "spec units
+  will not include random decisions in their code"
+* "An opponent who has read its code knows the odds but not this game's
+  choice." - agents should be instructed not to read other team's code (and
+  we could probably write a validator tool to scan transcripts to see if
+  this has been violated). As a future thing, I could see having an "open
+  league" where some/all code from opponents is allowed, but I think the
+  more interesting twist would be a Season N+1 that is allowed to see the
+  previous opponent's code from Season N...analogous to a team feeding all
+  the data into computers and using AI/datamining/etc. to determine all they
+  can about a team (without the expense of doing deep analysis of the
+  previous season...we get, more or less, the result for cheap)"
+
+Recorded: spec units make no random decisions (ref 8.1, [Ken]); managers do
+not read other managers' team code (ruleset 9.4, [Ken]); the transcript
+validator, the open league and the season N+1 idea are korg work items and
+ruleset 11.2 entries.
+
+## Still [council], not put to Ken as decisions
+
+T1 (when the coach runs), T3 (program state and lifetimes), T6 (default and
+standing orders), T8 (no other message channel), T11 (heading and cell
+helpers), T12 (independence of calls), T14 (what stays bounded and recorded
+while unmetered), T16 (the record, apart from the refused-order and
+random-stream parts Ken accepted), T17 (the simulator builds the scout's
+controller; Claude's reading of "inspect"), T18 (the scout's contract), T19
+(reference rosters and programs recorded separately), T20 (lob targeting
+annotation).

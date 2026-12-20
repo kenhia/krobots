@@ -581,13 +581,13 @@ protected unit cannot originate a sensing observation or receive a firing
 reveal directly, but its controller may read observations shared by its team.
 Private firing-request results remain private.
 
-v11 [council] (T2, inputs): The coach and every running controller receive the
+v11 [agreed] (T2, inputs): The coach and every running controller receive the
 current segment tick, the field information permitted by §2, the team's
 complete roster in deployment order, each roster unit's built design, pad and
 scheduled deployment tick, the friendly reports specified in this section, and
 the same team picture. These are read-only inputs.
 
-v11 [council] (refusal notice, after Ken's note on T7); amends T2: The coach
+v11 [agreed] (refusal notice, after Ken's note on T7); amends T2: The coach
 additionally receives the standing order for every roster unit, as it stood
 before this coach call. A controller additionally receives its own unit's
 current status, including signed speed, its own standing order, any pending
@@ -601,7 +601,7 @@ replace its standing order and that the replacement was refused. It gives the
 tick of the refusal only. It supplies neither the refused order nor the reason
 for refusal.
 
-v11 [council] (random streams, after Ken's question on T13): In addition to
+v11 [agreed] (random streams, after Ken's question on T13): In addition to
 their observations, coaches and team-written controllers may draw from their
 own simulator-supplied random streams as specified in the reference
 configuration. A random draw is private to the program drawing it. It is not
@@ -611,7 +611,7 @@ may use a draw in any decision it is otherwise permitted to make.
 Earlier friendly reports need not be supplied again. A program may remember
 information it received on an earlier call within the segment.
 
-v11 [council] (T10, what a team may know): A team may know the public rules
+v11 [agreed] (T10, what a team may know): A team may know the public rules
 and numerical mechanics in force, including the component catalogue, movement
 and weapon parameters, deployment and coach periods, broadcast schedule and
 grid, and configured segment tick limit. A configured override of a public
@@ -625,7 +625,7 @@ competition or segment seed, or precomputed information about the undiscovered
 field. These restrictions apply to coaches and to program construction as well
 as to controllers.
 
-v11 [council] (random streams, after Ken's question on T13): Access to a
+v11 [agreed] (random streams, after Ken's question on T13): Access to a
 private random stream supplies draw values only. It does not disclose a
 competition seed, segment seed, stream key, engine identity or the state of
 any simulator random generator. The prohibition on receiving random state does
@@ -689,11 +689,11 @@ on each such tick played, irrespective of how many of its units are active or
 whether firing has closed. Deployment, a reboot, a new observation and a
 change of state do not cause an additional coach call.
 
-v11 [council] (T2): The coach's permitted inputs are specified in §6.2. Its
+v11 [agreed] (T2): The coach's permitted inputs are specified in §6.2. Its
 only output affecting play is the set of orders specified in the reference
 configuration. It cannot command movement or firing directly.
 
-v11 [council] (T15, failed runs): In the pre-league build an invalid returned
+v11 [agreed] (T15, failed runs): In the pre-league build an invalid returned
 command or order is handled by the reference configuration. A failure to
 construct a program, a panic during a program operation, or failure to return
 from an operation is a failed simulation run. It supplies no competitive
@@ -923,6 +923,11 @@ broadcast.
   trained teams can learn to leave each other alone. [council]
 - v0 enforces interface isolation (§7) and keeps replays. Detection tooling
   waits. [council]
+
+v11 [Ken, 2026-12-19]: A manager does not read another manager's team code.
+The council's reference teams and the spec units are open to every manager
+(§3.2). Agents acting as managers are instructed accordingly, and their
+transcripts may be checked for it.
 
 ### 9.5 Watching the game's health
 
@@ -1194,7 +1199,7 @@ side-effect-free. An empty declaration is valid only when there is no such
 state. Program factories retain no mutable state affecting later construction
 or play.
 
-v11 [council] (random streams, after Ken's question on T13); generalizes the
+v11 [agreed] (random streams, after Ken's question on T13); generalizes the
 random-outcome bullet of this section: Simulator random outcomes are derived
 from the segment's seed material and stable identities appropriate to their
 purpose. Combat draws use the shot and draw identities specified in the
@@ -1203,7 +1208,7 @@ identity and successive draw numbers. Observation tie-breaking, combat
 outcomes and team programs use distinct randomness domains. No shared sequence
 of draws determines outcomes across programs or purposes.
 
-v11 [council] (random streams, after Ken's question on T13): Drawing from one
+v11 [agreed] (random streams, after Ken's question on T13): Drawing from one
 program's stream cannot advance or alter any other program's stream or change
 the random value assigned to a given simulator event. The movement and firing
 portions of a controller's command use the same private stream, in that order.
@@ -1215,7 +1220,7 @@ versions and fixed parameters required to reproduce each entry, identifying
 the absence of a coach where applicable. Record the version of the fixed scout
 controller with every result.
 
-v11 [council] (refusal notice, after Ken's note on T7); amends T16: Record
+v11 [agreed] (refusal notice, after Ken's note on T7); amends T16: Record
 each accepted order replacement with its tick, team, roster position and
 complete order. Record each refused replacement with its tick, team, roster
 position, complete attempted order, reason for refusal and the standing order
@@ -1236,11 +1241,11 @@ independent of storage order. Include the order kind, optional-target kind and
 presence, all applicable coordinates and identities, and all four data words
 where applicable.
 
-v11 [council] (refusal notice, after Ken's note on T7): Include the presence
+v11 [agreed] (refusal notice, after Ken's note on T7): Include the presence
 and refusal tick of each pending order-refusal notice, including those for
 waiting and stunned units.
 
-v11 [council] (random streams, after Ken's question on T13): Record the
+v11 [agreed] (random streams, after Ken's question on T13): Record the
 random-service version and the seed material required to reproduce the segment
 in the engine's replay record. Deterministic state comparison includes each
 program's stream identity and current draw position, and any additional
@@ -1335,6 +1340,12 @@ configurations and then optimizing fresh entries under the new one.
   a field in advance and tell the teams its exact layout, but not which
   gate each will be assigned. Held for the league; v0 fields stay unknown.
 
+- v11 [Ken, 2026-12-19]: **Open code.** An "open league" in which some or
+  all opposing code may be read; or, the more interesting twist, a season
+  N+1 in which managers may read their opponents' season N code, standing
+  in for the scouting a team would do on last season's play. Held for the
+  league.
+
 ## 12. Questions
 
 ### Settled
@@ -1421,7 +1432,7 @@ team-writing session is given only the candidate Team Ruleset and reference
 configuration, and every question that needs the council document is
 recorded. [council]
 
-v11 [council] (T10): The configuration supplied with the Team Ruleset contains
+v11 [agreed] (T10): The configuration supplied with the Team Ruleset contains
 the public mechanics and parameters in force. It omits undisclosed field
 layouts and assignments, opposing entries, council test plans, balance
 rationale and proposed changes. A team may use information legitimately

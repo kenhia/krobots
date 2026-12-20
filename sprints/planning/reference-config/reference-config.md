@@ -658,7 +658,7 @@ Program and controller construction must be deterministic from the fixed team
 program, its parameters and the permitted roster information. Construction
 supplies no additional observation or communication channel.
 
-ref-10 [council] (T4, addressing): An order addresses one unit by its
+ref-10 [agreed] (T4, addressing): An order addresses one unit by its
 zero-based position in the team's deployment roster. One coach call supplies
 one slot per roster position. Each slot either leaves the standing order
 unchanged or supplies one complete replacement. A coach may give the same
@@ -669,7 +669,7 @@ All accepted replacements take effect together before controller execution on
 that tick. An unchanged slot sends nothing. An order is never consumed by
 being read or by reaching its waypoint.
 
-ref-10 [council] (T5, a legal order): A custom-unit or Trooper order contains
+ref-10 [agreed] (T5, a legal order): A custom-unit or Trooper order contains
 exactly one mode numbered 0 through 15, one absolute field waypoint, one
 optional target, and four unsigned 32-bit data words. A target is exactly one
 of a team-local enemy contact identity, a friendly roster position or an
@@ -708,13 +708,13 @@ A controller receives its standing order on every call. Reissuing an identical
 order supplies no additional signal. Team-written controllers determine how to
 act on their orders, including the default order.
 
-ref-10 [council] (T7, refused orders): An order for the wrong kind of unit, an
+ref-10 [agreed] (T7, refused orders): An order for the wrong kind of unit, an
 unsupported mode, an invalid target reference, or an invalid point is refused.
 The previous standing order remains in force. Record one coach fault for that
 roster position on that call, irrespective of how many fields are invalid.
 Other replacements from the same call are considered independently.
 
-ref-10 [council] (refusal notice, after Ken's note on T7); amends T7: Refusal
+ref-10 [agreed] (refusal notice, after Ken's note on T7); amends T7: Refusal
 does not cause a retry or an additional coach call. The next coach call sees
 the resulting standing orders. No separate acknowledgement is supplied to the
 coach. A coach fault has no scoring consequence in the pre-league build.
@@ -733,13 +733,13 @@ coach decisions. A disabled unit receives no further notices.
 A refusal does not change the standing order. A team-written controller
 decides how to respond to the notice.
 
-ref-10 [council] (refusal notice, after Ken's note on T7): Where several
+ref-10 [agreed] (refusal notice, after Ken's note on T7): Where several
 refusal reasons apply, record the first applicable reason in this order: wrong
 order kind for the unit, unsupported mode, invalid target reference, invalid
 point. Additional invalid fields may be identified in the diagnostic record.
 The replacement incurs exactly one coach fault.
 
-ref-10 [council] (random streams, after Ken's question on T13); replaces T13:
+ref-10 [agreed] (random streams, after Ken's question on T13); replaces T13:
 **Randomness for team programs.** The simulator supplies one private
 deterministic random stream to each coach and each team-written unit
 controller. Programs may use their streams from their first execution,
@@ -785,7 +785,7 @@ controller calls and controller faults per unit. Record the unmetered
 designation with every result. Execution timing collected for engineering
 purposes is excluded from game decisions and deterministic replay comparison.
 
-ref-10 [council] (T15): A non-finite movement command is handled by the
+ref-10 [agreed] (T15): A non-finite movement command is handled by the
 existing whole-command replacement rule. A non-finite firing aim is handled
 independently under §4.9. A non-finite order point is handled by the
 order-refusal rule. Failure of one of these checks does not invalidate
@@ -865,10 +865,13 @@ The default `GoTo` follows the same avoidance rule as an issued `GoTo`.
 `Recall` does not apply that rule. Reaching a destination does not cancel the
 standing order.
 
-ref-10 [council] (refusal notice, after Ken's note on T7): The XS spec scout
+ref-10 [agreed] (refusal notice, after Ken's note on T7): The XS spec scout
 ignores order-refusal notices and continues to execute its standing order. A
 refused replacement cannot interrupt or otherwise alter its navigation or
 avoidance behaviour.
+
+ref-10 [Ken, 2026-12-19]: Spec units do not include random decisions in
+their code. (This is the reason the scout draws from no random stream.)
 
 ### 8.2 Standard beam unit: the Trooper
 
