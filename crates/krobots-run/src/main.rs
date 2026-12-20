@@ -4,23 +4,29 @@
 //! compares.
 //!
 //! ```text
-//! krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY]
-//!             [--reverse-gates] [--reverse-obstacles] [--scripted-hits]
+//! krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER]
+//!             [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N]
+//!             [--shuffle KEY] [--reverse-gates] [--reverse-obstacles]
+//!             [--scripted-hits]
 //! ```
 //!
 //! Rosters are the reference rosters, by name; the team at gate 1 is
-//! entrant 1 and the team at gate 2 entrant 2. `--shuffle` lists the teams
+//! entrant 1 and the team at gate 2 entrant 2. Programs are the test teams
+//! `wanderer` (gate 1's default) and `hunter` (gate 2's). `--ticks` plays a
+//! shorter segment than the configuration's 6000, for fixtures: it must be
+//! between 1 and 6000, and the result records it as an override.
+//! `--shuffle` lists the teams
 //! in reverse and reorders the engine's units before every tick;
 //! `--reverse-gates` and `--reverse-obstacles` reverse the field's arrays.
 //! None of them may change the hash. `--scripted-hits` plays
 //! [`krobots_run::demo_hits`], the life-cycle demonstration; it names roster
 //! positions of Balanced and Scout net, so any other pairing is refused.
 
-use krobots_run::{play, report, Match, Shuffle};
+use krobots_run::{play, report, Match, Program, Shuffle};
 use krobots_sim::reference;
 use std::process::ExitCode;
 
-const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits]";
+const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits]";
 
 fn main() -> ExitCode {
     match run() {
@@ -38,6 +44,8 @@ fn run() -> Result<(), String> {
     let mut gate2 = "Scout net".to_string();
     let mut shuffle = Shuffle::default();
     let mut scripted = false;
+    let mut programs = vec![Program::Wanderer, Program::Hunter];
+    let mut ticks = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -45,6 +53,17 @@ fn run() -> Result<(), String> {
             "--seed" => seed = value()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--gate1" => gate1 = value()?,
             "--gate2" => gate2 = value()?,
+            "--program1" | "--program2" => {
+                let name = value()?;
+                let p = Program::named(&name)
+                    .ok_or(format!("{a}: no program named {name:?} (wanderer, hunter)"))?;
+                programs[usize::from(a == "--program2")] = p;
+            }
+            "--ticks" => {
+                let n: u32 = value()?.parse().map_err(|e| format!("--ticks: {e}"))?;
+                krobots_run::check_ticks(n)?;
+                ticks = Some(n);
+            }
             "--shuffle" => {
                 let key = value()?.parse().map_err(|e| format!("--shuffle: {e}"))?;
                 shuffle.reverse_teams = true;
@@ -57,6 +76,7 @@ fn run() -> Result<(), String> {
                 println!("{USAGE}");
                 let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
                 println!("rosters: {}", names.join(", "));
+                println!("programs: wanderer, hunter");
                 return Ok(());
             }
             other => return Err(format!("unknown argument {other}\n{USAGE}")),
@@ -78,6 +98,8 @@ fn run() -> Result<(), String> {
         teams: vec![(1, 1, roster(&gate1)?), (2, 2, roster(&gate2)?)],
         hits,
         hold_fire: scripted,
+        programs,
+        ticks,
     };
     let start = std::time::Instant::now();
     let s = play(&m, shuffle).map_err(|e| format!("setup refused: {e:?}"))?;

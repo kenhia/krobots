@@ -1,11 +1,11 @@
-//! Match parameters and movement constants (ref-8 §2 and §5).
+//! Match parameters and movement constants (ref-9 §2 and §5).
 //!
 //! Every number here comes from the reference configuration. None is
 //! balanced; they are what a first build runs on.
 
 /// The reference configuration this build carries. Every recorded result
 /// names it alongside [`crate::RULES_VERSION`].
-pub const CONFIG_VERSION: &str = "ref-8";
+pub const CONFIG_VERSION: &str = "ref-9";
 
 /// Match parameters (ref-6 §2).
 #[derive(Clone, Debug, PartialEq)]
@@ -48,11 +48,30 @@ pub struct MatchParams {
     pub reachability_margin_percent: u32,
     /// The starting survey's range, metres (ref-8 §2 and §2.2).
     pub survey_radius: f64,
+    /// A hit's share of its life's starting value, percent (ref-9 §2: 40%).
+    pub hit_share_percent: u32,
+    /// The stun bonus's share of a life's starting value, percent (ref-9
+    /// §2: 10%).
+    pub stun_share_percent: u32,
+    /// A beam foul's deduction as a percentage of the hypothetical friendly
+    /// lob cost (ref-9 §2: "Beam foul multiplier 1.5").
+    pub beam_foul_percent: u32,
+    /// The last-team-standing bonus is `min(team_budget, this × H)` (ref-9
+    /// §2: `min(1000, 2 × H)`).
+    pub bonus_multiplier: u32,
+    /// Arena broadcasts in the first three quarters: every this many ticks
+    /// (ref-9 §2: 600).
+    pub broadcast_early_period: u32,
+    /// Arena broadcasts in the last quarter: every this many ticks (ref-9
+    /// §2: 100).
+    pub broadcast_late_period: u32,
 }
 
 impl MatchParams {
-    /// The ref-8 values (unchanged from ref-6 except where noted).
-    pub fn ref8() -> Self {
+    /// The ref-9 values (ref-6's except where noted; ref-9 §2 adds the
+    /// scoring shares, the foul multiplier, the bonus and the broadcast
+    /// schedule, which the simulator first uses in sprint 003).
+    pub fn ref9() -> Self {
         Self {
             team_budget: 1000,
             standard_unit_cap: 300,
@@ -68,6 +87,33 @@ impl MatchParams {
             base_reboots: 1,
             reachability_margin_percent: 10,
             survey_radius: 200.0,
+            hit_share_percent: 40,
+            stun_share_percent: 10,
+            beam_foul_percent: 150,
+            bonus_multiplier: 2,
+            broadcast_early_period: 600,
+            broadcast_late_period: 100,
+        }
+    }
+
+    /// Whether an arena broadcast is made on tick `t` (ref-9 §2 [council]):
+    /// "For a segment of `N` ticks, let `Q = ceil(3N/4)`. Broadcast at
+    /// positive multiples of 600 strictly before `Q`, then at `Q + 100k`
+    /// for integers `k ≥ 0`, while the tick is less than `N`."
+    pub fn broadcasts_on(&self, t: u32) -> bool {
+        let n = u64::from(self.segment_ticks);
+        let t64 = u64::from(t);
+        if t64 >= n {
+            return false;
+        }
+        // A zero period is refused by `Rules::check`; unchecked, it makes
+        // no broadcast rather than being silently read as one tick.
+        let q = (3 * n).div_ceil(4);
+        if t64 < q {
+            let early = u64::from(self.broadcast_early_period);
+            t64 > 0 && t64.checked_rem(early) == Some(0)
+        } else {
+            (t64 - q).checked_rem(u64::from(self.broadcast_late_period)) == Some(0)
         }
     }
 
@@ -121,8 +167,8 @@ pub struct MovementParams {
 }
 
 impl MovementParams {
-    /// The ref-8 values (unchanged from ref-6 except where noted).
-    pub fn ref8() -> Self {
+    /// The ref-9 values (unchanged since ref-6).
+    pub fn ref9() -> Self {
         Self {
             speed_cap: 4.0,
             speed_factor: 2.0,
@@ -156,15 +202,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_broadcast_schedule_is_seven_early_and_fifteen_late() {
+        let p = MatchParams::ref9();
+        let ticks: Vec<u32> = (0..=p.segment_ticks)
+            .filter(|&t| p.broadcasts_on(t))
+            .collect();
+        let early: Vec<u32> = (1..=7).map(|k| 600 * k).collect();
+        let late: Vec<u32> = (0..15).map(|k| 4500 + 100 * k).collect();
+        assert_eq!(ticks, [early, late].concat());
+        // Q = ceil(3N/4) for an odd length; no broadcast at N.
+        let mut odd = p.clone();
+        odd.segment_ticks = 1001;
+        let ticks: Vec<u32> = (0..=1001).filter(|&t| odd.broadcasts_on(t)).collect();
+        assert_eq!(ticks, vec![600, 751, 851, 951]);
+        // F10: an unchecked zero period is not read as one tick; it gives
+        // no broadcast (and `Rules::check` refuses it).
+        let mut zero = p.clone();
+        zero.broadcast_early_period = 0;
+        zero.broadcast_late_period = 0;
+        assert!((0..=6000).all(|t| !zero.broadcasts_on(t)));
+    }
+
+    #[test]
     fn deployment_ends_on_tick_46() {
-        let p = MatchParams::ref8();
+        let p = MatchParams::ref9();
         assert_eq!(p.deployment_tick(0), 0);
         assert_eq!(p.last_deployment_tick(), 46);
     }
 
     #[test]
     fn stun_grace_is_60_and_36() {
-        let p = MatchParams::ref8();
+        let p = MatchParams::ref9();
         assert_eq!(p.stun_grace(p.reboot_ticks), 60);
         assert_eq!(p.stun_grace(p.fast_reboot_ticks), 36);
     }
@@ -172,7 +240,7 @@ mod tests {
     #[test]
     fn stun_grace_rounds_up_when_it_does_not_divide() {
         // K9: 0.4 × 151 = 60.4, which must become 61, not 60.
-        assert_eq!(MatchParams::ref8().stun_grace(151), 61);
+        assert_eq!(MatchParams::ref9().stun_grace(151), 61);
     }
 
     /// A7 (korg:5558): the percentage product is taken in `u64`. Astra's
@@ -181,7 +249,7 @@ mod tests {
     /// of grace in a wrapping release build).
     #[test]
     fn stun_grace_does_not_overflow_for_long_reboots() {
-        let p = MatchParams::ref8();
+        let p = MatchParams::ref9();
         assert_eq!(p.stun_grace(107_374_183), 42_949_674);
         assert_eq!(p.stun_grace(u32::MAX), 1_717_986_918);
     }

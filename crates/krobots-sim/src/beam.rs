@@ -475,9 +475,9 @@ mod tests {
     /// m/tick 15.8%, XS scout crossing at 3.5 m/tick 8.6%.
     #[test]
     fn the_half_range_table() {
-        let cat = Catalogue::ref8();
+        let cat = Catalogue::ref9();
         let acc = cat.beam_accuracy;
-        assert_eq!(acc, BeamAccuracy::ref8());
+        assert_eq!(acc, BeamAccuracy::ref9());
         let r = |c| cat.chassis(c).radius;
         let half = |radius: f64, vt: f64| acc.chance(radius, 75.0, 150.0, vt);
         let pct = |p: f64| (p * 1000.0).round() / 10.0;
@@ -495,7 +495,7 @@ mod tests {
     /// "p is then held between 0.05 and 0.95."
     #[test]
     fn the_chance_is_held_between_five_and_ninety_five_percent() {
-        let acc = BeamAccuracy::ref8();
+        let acc = BeamAccuracy::ref9();
         assert_eq!(acc.chance(12.0, 0.0, 150.0, 0.0), 0.95);
         assert_eq!(acc.chance(3.0, 150.0, 150.0, 10.0), 0.05);
     }

@@ -378,7 +378,10 @@ fn the_blast_reaches_unit_centres_wherever_it_lands() {
 /// target gate and roster position; a stunned unit in grace is in the blast
 /// and takes no valid hit (ruleset §4 v9: "a lob blast during grace
 /// produces no valid hit"); a protected unit and a disabled marker are not
-/// in it.
+/// in it. Checkpoint 2 review F4: "A protected unit inside a lob blast
+/// generates no hit record and contributes nothing to the hit tally. An
+/// invalid lob hit is a hit on a stunned unit inside grace." So the tally
+/// shows exactly one invalid lob hit.
 #[test]
 fn one_blast_tags_friend_foe_and_shooter_and_records_each() {
     let mut rules = duel_rules();
@@ -424,11 +427,16 @@ fn one_blast_tags_friend_foe_and_shooter_and_records_each() {
         ]
     );
     assert_eq!(unit(&s, 1, 0).ip, s.teams[0].roster.units[0].ip - 2);
+    let m = s.metrics();
+    assert_eq!(m.teams[&1].lob_invalid_hits, 1);
+    assert_eq!(m.teams[&1].lob_valid_hits, 2);
+    assert_eq!(m.units[&(1, 0)].lob_invalid_hits, 1);
+    assert_eq!(m.units[&(1, 1)].hits_received, 0, "protected: no record");
 }
 
 /// Rules whose deployment protection has already run out on tick 0.
 fn no_grace() -> MatchParams {
-    let mut p = Rules::ref8().params;
+    let mut p = Rules::ref9().params;
     p.protection_ticks = 0;
     p
 }
@@ -680,7 +688,7 @@ fn a_beam_and_a_lob_land_together_on_one_unit() {
         f
     };
     let target = Vec2::new(300.0, 300.0);
-    let p = crate::catalogue::BeamAccuracy::ref8().chance(8.0, 42.0, 220.0, 0.0);
+    let p = crate::catalogue::BeamAccuracy::ref9().chance(8.0, 42.0, 220.0, 0.0);
     // `on`: the tick both land; `pre`: the scripted hits that set the
     // target up (to 2 IP, or stunned on tick 1).
     let make = |seed: u64, on: u32, pre: ScriptedHit, rev_e: bool, rev_s: bool| {

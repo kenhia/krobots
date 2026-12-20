@@ -5,9 +5,9 @@
 //! so the same code runs in tests, in headless league rounds and behind the
 //! viewer.
 //!
-//! The rules are `sprints/planning/ruleset/ruleset.md` (draft v9) and the
+//! The rules are `sprints/planning/ruleset/ruleset.md` (draft v10) and the
 //! numbers are `sprints/planning/reference-config/reference-config.md`
-//! (ref-8, hence the `ref8` constructors). Where a rule had to be read
+//! (ref-9, hence the `ref9` constructors). Where a rule had to be read
 //! narrowly because the documents do not settle it, the code says so at a
 //! named constant or function and the sprint record carries the question to
 //! the council.
@@ -21,9 +21,11 @@ pub mod geom;
 mod hash;
 pub mod life;
 pub mod lob;
+pub mod metrics;
 pub mod movement;
 pub mod reference;
 pub mod roster;
+pub mod scoring;
 pub mod segment;
 pub mod sensing;
 pub mod unit;
@@ -31,7 +33,7 @@ pub mod validity;
 
 /// The ruleset draft this build follows. Every recorded result carries it,
 /// because results are only comparable within one rules version.
-pub const RULES_VERSION: &str = "draft-9";
+pub const RULES_VERSION: &str = "draft-10";
 
 pub use config::CONFIG_VERSION;
 
@@ -41,7 +43,7 @@ mod tests {
 
     #[test]
     fn rules_and_config_versions_are_named() {
-        assert_eq!(RULES_VERSION, "draft-9");
-        assert_eq!(CONFIG_VERSION, "ref-8");
+        assert_eq!(RULES_VERSION, "draft-10");
+        assert_eq!(CONFIG_VERSION, "ref-9");
     }
 }

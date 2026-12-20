@@ -139,7 +139,7 @@ pub(super) fn energy_after_recharge(s: &mut Segment, gate: u32, k: usize, e: f64
 /// protection; unit 0 fires its B2 on tick 6.
 #[test]
 fn ready_ticks_start_at_deployment_and_are_in_the_friendly_report() {
-    let mut rules = Rules::ref8();
+    let mut rules = Rules::ref9();
     rules.params.deployment_interval = 5;
     let (one, log) = recorders(
         1,
@@ -338,7 +338,7 @@ fn refusal_reasons_take_the_ruled_precedence() {
                 Vec::new()
             }
         },
-        Rules::ref8(),
+        Rules::ref9(),
         true,
     );
     assert_eq!(r, vec![refused(Refusal::Protected)]);
@@ -766,7 +766,7 @@ fn the_crossing_speed_is_the_targets_after_movement_and_excludes_the_shooters() 
             assert!(shooter.speed > 0.1);
             assert_eq!(vt, 0.0);
         }
-        let p = BeamAccuracy::ref8().chance(8.0, d, 220.0, vt);
+        let p = BeamAccuracy::ref9().chance(8.0, d, 220.0, vt);
         match shot.outcome {
             BeamOutcome::Hit {
                 distance, chance, ..
@@ -790,7 +790,7 @@ fn the_crossing_speed_is_the_targets_after_movement_and_excludes_the_shooters() 
 /// affordable before this tick's movement and not after it is refused.
 #[test]
 fn firing_follows_this_ticks_movement() {
-    let mut rules = Rules::ref8();
+    let mut rules = Rules::ref9();
     rules.params.deployment_interval = 0;
     let (one, log) = recorders(
         1,
@@ -881,7 +881,7 @@ fn firing_follows_this_ticks_movement() {
 /// "it may sense, move and fire on the reboot tick").
 #[test]
 fn opponents_stun_each_other_on_the_same_tick_and_fire_on_return() {
-    let p = BeamAccuracy::ref8().chance(8.0, 27.0, 220.0, 0.0);
+    let p = BeamAccuracy::ref9().chance(8.0, 27.0, 220.0, 0.0);
     let face = |_: usize, v: &View| -> Vec<FireRequest> {
         let east = v.me.pos.x < 130.0;
         if v.tick == 2 || v.tick == 152 {

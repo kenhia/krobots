@@ -908,8 +908,8 @@ retaining the separate counts.
 ref-9 [council]: For every accepted lob, record whether the team's ordinary
 picture on the launch tick contained a current observation of a non-disabled
 enemy whose observed centre was within one blast radius of the accepted aim
-point. Use the step-2 observation and the aim point before scatter. Also
-record whether any such enemy contact was present only as a stale observation.
+point. Use the step-2 observation and the aim point before scatter.
+ref-9 [council]: Independently record whether the same neighbourhood contains at least one non-disabled enemy contact last observed before the launch tick. A launch may have both a current contact and a stale contact at aim. Count it as stale-only when the latter is present and the former is absent.
 
 For the initial blind-fire statistic, classify a lob with no such current
 observation as **no current contact at aim**. Report its launches, valid
