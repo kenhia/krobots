@@ -17,13 +17,13 @@ struct Gunner {
     speed: f64,
 }
 impl Controller for Gunner {
-    fn command(&mut self, _: &View) -> MoveCommand {
+    fn command(&mut self, _: &View, _: &mut dyn Draws) -> MoveCommand {
         MoveCommand {
             target_speed: self.speed,
             turn: 0.0,
         }
     }
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         (self.plan)(self.k, view)
     }
 }
@@ -35,7 +35,8 @@ impl TeamProgram for Gunners {
     fn version(&self) -> &str {
         "0"
     }
-    fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        let k = setup.roster_index;
         Box::new(Gunner {
             k,
             plan: self.0,
@@ -52,6 +53,7 @@ pub(super) fn beam(emitter: usize, heading: f64) -> FireRequest {
     FireRequest {
         emitter,
         aim: Aim::Heading(heading),
+        target: None,
     }
 }
 
@@ -446,6 +448,7 @@ fn firing_requests_are_taken_faulted_and_refused_as_ruled() {
         let point = FireRequest {
             emitter: 0,
             aim: Aim::Point(Vec2::new(200.0, 95.0)),
+            target: None,
         };
         match v.tick {
             // Nonexistent; wrong kind (names emitter 0); then a good request

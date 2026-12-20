@@ -6,11 +6,13 @@
 //! view; everything it remembers between ticks is in this struct, and all of
 //! it is declared in [`Controller::replay_state`].
 
-use krobots_sim::geom::Vec2;
-use krobots_sim::movement::{wrap_heading, MoveCommand};
-use krobots_sim::segment::{Aim, Controller, FireRequest, View};
-use krobots_sim::sensing::UnitState;
-use krobots_sim::unit::Emitter;
+use krobots_api::geom::Vec2;
+use krobots_api::helpers::{heading_to, signed_turn};
+use krobots_api::movement::MoveCommand;
+use krobots_api::program::{Aim, Controller, FireRequest, View};
+use krobots_api::random::Draws;
+use krobots_api::sensing::UnitState;
+use krobots_api::unit::Emitter;
 
 /// Waypoints as fractions of the field's width and height. Fractions, not
 /// metres, because a controller is told the field's size (`view.arena`)
@@ -60,7 +62,7 @@ impl Controller for WandererUnit {
         ]
     }
 
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         let me = view.me;
         let spec = view.spec;
         // Backing out of a jam: reverse at full speed and turn. Even and odd
@@ -109,11 +111,11 @@ impl Controller for WandererUnit {
                 target = g.area.centre();
             }
         }
-        let d = target - me.pos;
         // Forward is (cos θ, −sin θ): y grows down the screen, so the
-        // heading to a point is atan2(−dy, dx).
-        let want = (-d.y).atan2(d.x);
-        let turn = wrap_heading(want - me.heading);
+        // heading to a point is atan2(−dy, dx); the api's `heading_to` and
+        // `signed_turn` hold that convention. Standing on the target, it
+        // has no heading and does not turn.
+        let turn = heading_to(me.pos, target).map_or(0.0, |h| signed_turn(me.heading, h));
         // Slow down for a sharp turn, so the unit does not swing wide.
         let speed = if turn.abs() > 1.0 {
             0.3 * spec.top_speed
@@ -126,7 +128,7 @@ impl Controller for WandererUnit {
         }
     }
 
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         if self.holds_fire {
             return Vec::new();
         }
@@ -158,10 +160,8 @@ impl Controller for WandererUnit {
                     .iter()
                     .filter(|p| me.dist(**p) <= b.range)
                     .min_by(|a, c| me.dist(**a).total_cmp(&me.dist(**c)))
-                    .map(|p| FireRequest {
-                        emitter: n,
-                        aim: Aim::Heading((-(p.y - me.y)).atan2(p.x - me.x)),
-                    }),
+                    .and_then(|p| heading_to(me, *p))
+                    .map(|h| FireRequest::beam(n, h)),
                 // A lob at the nearest enemy seen this tick that is
                 // comfortably inside its range, so this tick's movement
                 // does not carry it out (ref-8 §4.6). It aims where the
@@ -176,6 +176,7 @@ impl Controller for WandererUnit {
                     .map(|p| FireRequest {
                         emitter: n,
                         aim: Aim::Point(*p),
+                        target: None,
                     }),
             })
             .collect()

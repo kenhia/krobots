@@ -7,7 +7,7 @@
 //! krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER]
 //!             [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N]
 //!             [--shuffle KEY] [--reverse-gates] [--reverse-obstacles]
-//!             [--scripted-hits]
+//!             [--scripted-hits] [--records FILE]
 //! ```
 //!
 //! Rosters are the reference rosters, by name; the team at gate 1 is
@@ -22,13 +22,16 @@
 //! None of them may change the hash. `--scripted-hits` plays
 //! [`krobots_run::demo_hits`], the life-cycle demonstration; it names roster
 //! positions of Balanced and Scout net, so any other pairing is refused.
+//! `--records FILE` writes the result log ([`krobots_run::records`]): every
+//! team random draw and every coach order replacement, one JSON object per
+//! line.
 
-use krobots_run::{play, report, Match, Shuffle};
+use krobots_run::{play, report_with, Match, Shuffle};
 use krobots_sim::reference;
 use krobots_teams::Program;
 use std::process::ExitCode;
 
-const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits]";
+const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits] [--records FILE]";
 
 fn main() -> ExitCode {
     match run() {
@@ -48,6 +51,7 @@ fn run() -> Result<(), String> {
     let mut scripted = false;
     let mut programs = vec![Program::Wanderer, Program::Hunter];
     let mut ticks = None;
+    let mut records: Option<String> = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -76,6 +80,7 @@ fn run() -> Result<(), String> {
             "--reverse-gates" => shuffle.reverse_gates = true,
             "--reverse-obstacles" => shuffle.reverse_obstacles = true,
             "--scripted-hits" => scripted = true,
+            "--records" => records = Some(value()?),
             "--help" | "-h" => {
                 println!("{USAGE}");
                 let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
@@ -108,7 +113,14 @@ fn run() -> Result<(), String> {
     let start = std::time::Instant::now();
     let s = play(&m, shuffle).map_err(|e| format!("setup refused: {e:?}"))?;
     let elapsed = start.elapsed();
-    print!("{}", report(&m, shuffle, &s));
+    if let Some(path) = &records {
+        std::fs::write(path, krobots_run::records::records(&s))
+            .map_err(|e| format!("--records {path}: {e}"))?;
+    }
+    print!("{}", report_with(&m, shuffle, &s, records.as_deref()));
     eprintln!("wall time: {elapsed:.2?}");
-    Ok(())
+    match s.failure() {
+        Some(f) => Err(format!("the run failed on tick {}", f.tick)),
+        None => Ok(()),
+    }
 }

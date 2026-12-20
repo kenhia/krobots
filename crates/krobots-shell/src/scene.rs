@@ -497,7 +497,10 @@ pub fn team_lines(s: &Segment) -> Vec<TeamLine> {
                 gate: t.gate,
                 colour: palette::team(t.gate),
                 roster: t.roster.clone(),
-                program: t.program.clone(),
+                program: t
+                    .program
+                    .clone()
+                    .unwrap_or_else(|| "(unidentified)".to_string()),
                 raw: scores
                     .iter()
                     .find(|x| x.gate == t.gate)
@@ -742,7 +745,9 @@ mod tests {
 
     #[test]
     fn a_valid_hit_flashes_and_frames_a_fight() {
-        let mut s = segment(20261219);
+        // Seed 7 since sprint 006, when Hunter's coach changed the play of
+        // seed 20261219.
+        let mut s = segment(7);
         while !s.hits().iter().any(|h| h.valid) {
             s.step();
         }

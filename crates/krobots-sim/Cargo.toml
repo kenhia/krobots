@@ -7,6 +7,11 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+krobots-api = { path = "../krobots-api" }
+# The team programs' private random streams (ref-10 §6): HMAC-SHA-256 from
+# the well-known RustCrypto crates, not hand-written.
+hmac = "0.12"
+sha2 = "0.10"
 num-bigint = "0.4"
 num-integer = "0.1"
 num-rational = { version = "0.4", default-features = false, features = ["num-bigint", "std"] }

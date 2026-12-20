@@ -7,26 +7,28 @@ every manager as reference. Read them, copy them, borrow from them.
 | --- | --- |
 | [`units/`](units/README.md) | canned controllers for one kind of unit, reusable by any team (none yet) |
 | [`wanderer/`](wanderer/README.md) | test team: patrols a ring, shoots whatever is in range |
-| [`hunter/`](hunter/README.md) | test team: moves as a pack toward the best evidence of an enemy |
+| [`hunter/`](hunter/README.md) | test team: moves as a pack toward the best evidence of an enemy, with a coach |
 
 ## The test teams are not good teams
 
 Wanderer and Hunter exist so that a whole segment exercises the rules:
 deployment, movement and collision, sensing, the team picture, beams, lobs,
 the unit life cycle, scoring and segment end. They are written to be plain
-and to behave differently from each other, not to win. Neither has a coach,
-neither reads its firing results, and neither does anything a real team
-would call tactics. Read them to learn the interface, not to learn how to
-play.
+and to behave differently from each other, not to win. Neither reads its
+firing results, and neither does anything a real team would call tactics.
+Read them to learn the interface, not to learn how to play.
 
 What each folder shows a manager:
 
-- **Wanderer**: the smallest whole team. A controller's two calls a tick,
-  memory declared for replay, steering by heading, and one firing request
-  per emitter.
-- **Hunter**: a team coordinating through its shared picture alone: an
-  order of preference over the evidence in the picture, holding a beam when
-  a teammate is in the line, and leading a lob by the target's velocity.
+- **Wanderer**: the smallest whole team, and the no-coach fixture. A
+  controller's two calls a tick, memory declared for replay, steering by
+  heading, and one firing request per emitter.
+- **Hunter**: a coached team. Its coach draws a random opening, keeps
+  groups of units (`group.rs`, a helper any team may copy: create a group,
+  add and remove units, send one order to every member), picks one focus
+  target for the pack and sends hurt units back. Its controllers read
+  their standing orders; they also hold a beam when a teammate is in the
+  line, and lead a lob by the target's velocity, naming the target.
 
 They are fielded by default in `krobots-run` and the window: Wanderer at
 gate 1 with the `Balanced` reference roster, Hunter at gate 2 with

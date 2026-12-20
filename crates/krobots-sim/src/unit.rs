@@ -7,10 +7,10 @@
 //! same shape.
 
 use crate::catalogue::{
-    BeamSpec, Catalogue, Chassis, ComponentId, ComponentKind, LobSpec, Mount, RecoveryEffect,
-    SensorSpec, SizeClass,
+    Catalogue, Chassis, ComponentId, ComponentKind, Mount, RecoveryEffect, SizeClass,
 };
 use crate::config::{MatchParams, MovementParams};
+pub use krobots_api::unit::{Emitter, FittedSensor, UnitKind, UnitSpec};
 
 /// One fitted part. Sensors carry a mount bearing; nothing else does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -70,42 +70,6 @@ pub enum UnitChoice {
     Custom(CustomDesign),
 }
 
-/// What kind of unit a spec describes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnitKind {
-    /// The XS spec scout: league controller, its own two orders.
-    Scout,
-    /// The standard beam unit: league hardware, team controller.
-    Trooper,
-    /// A custom unit.
-    Custom,
-}
-
-impl UnitKind {
-    /// Whether the unit counts toward the standard-unit cap (ruleset §3.2).
-    pub fn is_standard(self) -> bool {
-        matches!(self, UnitKind::Scout | UnitKind::Trooper)
-    }
-}
-
-/// A sensor as fitted: its reach and the bearing its arc is centred on.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FittedSensor {
-    /// Range and arc.
-    pub spec: SensorSpec,
-    /// Heading offset of the arc's centre, radians.
-    pub bearing: f64,
-}
-
-/// An emitter as fitted.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Emitter {
-    /// A beam emitter.
-    Beam(ComponentId, BeamSpec),
-    /// A lob emitter.
-    Lob(ComponentId, LobSpec),
-}
-
 /// Why a design was refused.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DesignError {
@@ -133,58 +97,6 @@ pub enum DesignError {
     SensorWithoutMount(ComponentId),
     /// A mount bearing given for a part that is not a sensor.
     MountOnNonSensor(ComponentId),
-}
-
-/// Everything the simulation needs to know about one built unit.
-#[derive(Clone, Debug, PartialEq)]
-pub struct UnitSpec {
-    /// Display name: the design's name, or "XS scout" / "Trooper".
-    pub name: String,
-    /// Scout, Trooper or custom.
-    pub kind: UnitKind,
-    /// Size class an observer sees.
-    pub size: SizeClass,
-    /// Price paid from the budget.
-    pub price: u32,
-    /// Sum of the parts' prices (equal to `price` except for a discounted
-    /// standard design, and for the scout, which has no parts).
-    pub parts_price: u32,
-    /// Footprint radius.
-    pub radius: f64,
-    /// Total mass `M`.
-    pub mass: f64,
-    /// Total thrust `T`.
-    pub thrust: f64,
-    /// Slots used, and the chassis's slots (both 0 for the scout).
-    pub slots_used: u32,
-    /// Slots the chassis has.
-    pub slots_total: u32,
-    /// Full integrity points.
-    pub ip: u32,
-    /// Energy capacity; a unit starts the segment full.
-    pub energy_capacity: f64,
-    /// Energy recharged per tick.
-    pub recharge: f64,
-    /// Sensors, proximity first. Each is tested alone.
-    pub sensors: Vec<FittedSensor>,
-    /// Emitters in fitted order.
-    pub emitters: Vec<Emitter>,
-    /// Reboots the unit has (1 plus one per R1).
-    pub reboots: u32,
-    /// Ticks each reboot takes.
-    pub reboot_ticks: u32,
-    /// Stun grace for that reboot length.
-    pub stun_grace_ticks: u32,
-    /// Top speed `vmax`, m/tick.
-    pub top_speed: f64,
-    /// Acceleration and braking per tick.
-    pub acceleration: f64,
-    /// Fastest reverse, as a positive number: speed goes down to `−reverse`.
-    pub reverse_speed: f64,
-    /// Turn rate, rad/tick.
-    pub turn_rate: f64,
-    /// Energy per metre travelled: `0.004 × M`.
-    pub energy_per_metre: f64,
 }
 
 /// Something wrong with the rules data, found by [`Rules::check`].
@@ -315,6 +227,11 @@ impl Rules {
         }
         if self.params.broadcast_late_period == 0 {
             out.push(RulesProblem::NotPositive("broadcast_late_period"));
+        }
+        // "K is the positive coach period in the reference configuration"
+        // (ruleset v11 §8, T1 [council]); the scheduler divides by it.
+        if self.params.coach_period == 0 {
+            out.push(RulesProblem::NotPositive("coach_period"));
         }
         if u64::from(self.params.hit_share_percent) + u64::from(self.params.stun_share_percent)
             > 100
@@ -802,6 +719,7 @@ mod tests {
         r.params.segment_ticks = 0;
         r.params.broadcast_early_period = 0;
         r.params.broadcast_late_period = 0;
+        r.params.coach_period = 0;
         r.params.hit_share_percent = u32::MAX;
         r.params.stun_share_percent = u32::MAX;
         let p = r.check();
@@ -809,6 +727,7 @@ mod tests {
             "segment_ticks",
             "broadcast_early_period",
             "broadcast_late_period",
+            "coach_period",
         ] {
             assert!(p.contains(&RulesProblem::NotPositive(name)), "{name}");
         }

@@ -4,12 +4,10 @@ Status: draft v11, 2026-12-19. This is v10 plus the text Astra and Claude
 agreed before the coach and orders build, so that build would not have to
 guess
 ([../reference-config/reviews/coach-orders-pre-astra.md](../reference-config/reviews/coach-orders-pre-astra.md),
-T1 to T20). Each addition is marked "v11 [council]" with its T number; Ken
-has not ruled on any of them. Nothing is deleted except step 3 of §10.1,
+T1 to T20). Each addition is marked "v11 [council]" with its T number. Ken's rulings on the coach and orders text are recorded in `ken-on-coach-orders-text.md`. Sprint 006 implements draft v11 and ref-10, with the fixed XS spec scout controller deferred to sprint 007. Nothing is deleted except step 3 of §10.1,
 which was council text. Where a v11 passage makes an older sentence exact
 (the coach period in §8), the older sentence is left in place above it. v10
-is frozen as `drafts/ruleset-v10.md`. The simulator implements v10; the v11
-text is built in the coach and orders sprint.
+is frozen as `drafts/ruleset-v10.md`.
 
 Draft v10, 2026-12-19, markers updated 2026-12-19 after Ken reviewed
 the council text added for the combat build and for sprint 003
@@ -625,6 +623,11 @@ competition or segment seed, or precomputed information about the undiscovered
 field. These restrictions apply to coaches and to program construction as well
 as to controllers.
 
+v11 [council] (sprint 006 checkpoint 1, H1): Publish catalogue chassis in
+chassis-identity order and catalogue components in component-identity order,
+independently of their storage order. Preserve roster deployment order and the
+declared order of fitted components where that order has a rules meaning.
+
 v11 [agreed] (random streams, after Ken's question on T13): Access to a
 private random stream supplies draw values only. It does not disclose a
 competition seed, segment seed, stream key, engine identity or the state of
@@ -704,6 +707,27 @@ An operator or external supervisor may abandon a failed or unresponsive run. A
 host-time limit does not determine a game outcome. Record the failure and,
 where available, the program, operation, roster position and tick at which it
 occurred.
+
+v11 [council] (sprint 006 checkpoint 2, J1): Program operations include
+identification, construction, ordinary execution and replay-state declaration.
+A panic in any of these operations fails the run. Replay declarations are
+collected at deterministic points in simulation execution. Inspection,
+rendering and result collection read recorded declarations and do not invoke
+team programs. Failure reporting must not require another invocation of the
+failed program.
+
+v11 [council] (sprint 006 checkpoint 2, J5): On a program failure, finish
+collecting outcomes from the current program phase for deterministic failure
+reporting. Do not begin a later phase or apply the failed phase's gameplay
+outputs. Record the failure at the lowest gate number and then lowest roster
+position among failures in that phase. Previously completed phases and
+attempted calls may remain in the diagnostic record. The failed tick is not
+counted as completed.
+
+v11 [council] (sprint 006 final review, K1): Finish collecting outcomes from
+independent programs in the failing phase. Once a program instance has failed,
+do not invoke it again, including for another construction operation in that
+phase.
 
 ## 9. Scoring and conduct
 
@@ -1220,6 +1244,12 @@ versions and fixed parameters required to reproduce each entry, identifying
 the absence of a coach where applicable. Record the version of the fixed scout
 controller with every result.
 
+v11 [council] (sprint 006 checkpoint 2, J8): A single team-program version
+may identify the coach and all team-written controllers if it uniquely
+identifies their implementations. Record separately every fixed entry
+parameter not uniquely determined by that version and the recorded roster and
+match configuration.
+
 v11 [agreed] (refusal notice, after Ken's note on T7); amends T16: Record
 each accepted order replacement with its tick, team, roster position and
 complete order. Record each refused replacement with its tick, team, roster
@@ -1263,6 +1293,12 @@ Record every draw a team program makes: the entrant, the program (coach or
 roster position), the tick, the draw number and the value. These records
 are available to the result, viewer and replay tools and never to a team
 during play. [The list of fields is Claude's reading; council]
+
+v11 [council] (sprint 006 checkpoint 2, J2): Deterministic replay comparison
+includes the complete team-program draw record, including the tick and the
+kind of value returned. Compare records independently of program execution
+order. A recorded underlying word and its return kind are sufficient to
+reproduce the exact returned value.
 
 The replay and result records do not enlarge the live observation interface.
 

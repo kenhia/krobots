@@ -5,8 +5,7 @@
 mod controller;
 
 use controller::{WandererUnit, WAYPOINTS};
-use krobots_sim::segment::{Controller, TeamProgram};
-use krobots_sim::unit::UnitSpec;
+use krobots_api::program::{Controller, TeamProgram, UnitSetup};
 
 /// The drive-look-and-shoot test team.
 ///
@@ -29,15 +28,15 @@ impl TeamProgram for Wanderer {
     /// Recorded with every result. Change it whenever the team's behaviour
     /// changes, so two results from different behaviour never look alike.
     fn version(&self) -> &str {
-        "2"
+        "3"
     }
 
-    fn controller(&self, roster_index: usize, _: &UnitSpec) -> Box<dyn Controller> {
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
         Box::new(WandererUnit {
             holds_fire: self.holds_fire,
             // Each unit starts at a different waypoint, so the team spreads
             // round the ring instead of travelling as a queue.
-            next: roster_index % WAYPOINTS.len(),
+            next: setup.roster_index % WAYPOINTS.len(),
             stuck: 0,
             escape: 0,
         })

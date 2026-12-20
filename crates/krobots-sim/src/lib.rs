@@ -5,6 +5,12 @@
 //! so the same code runs in tests, in headless league rounds and behind the
 //! viewer.
 //!
+//! The team-facing types (the program and controller contracts, the
+//! picture, designs, the catalogue, match parameters and geometry) are
+//! defined in `krobots-api` and re-exported here at their old paths, so the
+//! simulator and the runner name them as before while team code reaches
+//! them only through the api crate.
+//!
 //! The rules are `sprints/planning/ruleset/ruleset.md` (draft v10) and the
 //! numbers are `sprints/planning/reference-config/reference-config.md`
 //! (ref-9, hence the `ref9` constructors). Where a rule had to be read
@@ -13,16 +19,16 @@
 //! the council.
 
 pub mod beam;
-pub mod catalogue;
-pub mod config;
+pub use krobots_api::{catalogue, config, geom};
 pub mod deployment;
 pub mod field;
-pub mod geom;
 mod hash;
 pub mod life;
 pub mod lob;
 pub mod metrics;
 pub mod movement;
+pub mod orders;
+pub mod random;
 pub mod reference;
 pub mod roster;
 pub mod scoring;
@@ -31,11 +37,7 @@ pub mod sensing;
 pub mod unit;
 pub mod validity;
 
-/// The ruleset draft this build follows. Every recorded result carries it,
-/// because results are only comparable within one rules version.
-pub const RULES_VERSION: &str = "draft-10";
-
-pub use config::CONFIG_VERSION;
+pub use krobots_api::{CONFIG_VERSION, RULES_VERSION};
 
 #[cfg(test)]
 mod tests {
@@ -43,7 +45,7 @@ mod tests {
 
     #[test]
     fn rules_and_config_versions_are_named() {
-        assert_eq!(RULES_VERSION, "draft-10");
-        assert_eq!(CONFIG_VERSION, "ref-9");
+        assert_eq!(RULES_VERSION, "draft-11");
+        assert_eq!(CONFIG_VERSION, "ref-10");
     }
 }

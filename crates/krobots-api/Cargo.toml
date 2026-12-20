@@ -1,0 +1,14 @@
+[package]
+name = "krobots-api"
+description = "The krobots team interface: what a team's code may use, and nothing else."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No dependencies, on purpose. This crate is the boundary the compiler holds
+# for team code: `krobots-teams` depends on it alone, and anything it can
+# reach is something a team may know. `krobots-sim` depends on it, never the
+# other way round. crates/krobots-run/tests/boundary.rs fails, from Cargo's
+# own metadata, if a dependency of any kind is added.
+[dependencies]

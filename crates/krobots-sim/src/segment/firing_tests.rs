@@ -31,9 +31,14 @@ struct Recorder {
     log: Log,
     fire: FirePlan,
     speed: SpeedPlan,
+    /// Draws made and discarded on every call.
+    extra: u64,
 }
 impl Controller for Recorder {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
+        for _ in 0..self.extra {
+            draws.next_u64();
+        }
         self.log.borrow_mut().push(Seen {
             k: self.k,
             tick: view.tick,
@@ -45,11 +50,11 @@ impl Controller for Recorder {
             turn: 0.0,
         }
     }
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         (self.fire)(self.k, view)
     }
 }
-struct Recorders(Log, FirePlan, SpeedPlan);
+struct Recorders(Log, FirePlan, SpeedPlan, Rc<dyn Fn(usize) -> u64>);
 impl TeamProgram for Recorders {
     fn name(&self) -> &str {
         "recorders"
@@ -57,12 +62,14 @@ impl TeamProgram for Recorders {
     fn version(&self) -> &str {
         "0"
     }
-    fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        let k = setup.roster_index;
         Box::new(Recorder {
             k,
             log: self.0.clone(),
             fire: self.1.clone(),
             speed: self.2.clone(),
+            extra: (self.3)(k),
         })
     }
 }
@@ -76,12 +83,30 @@ pub(super) fn recorders(
     fire: impl Fn(usize, &View) -> Vec<FireRequest> + 'static,
     speed: impl Fn(usize, &View) -> f64 + 'static,
 ) -> (TeamEntry, Log) {
+    recorders_drawing(gate, design, n, fire, speed, |_| 0)
+}
+
+/// As [`recorders`], each unit also making and discarding `extra(k)`
+/// random draws on every call.
+pub(super) fn recorders_drawing(
+    gate: u32,
+    design: UnitChoice,
+    n: usize,
+    fire: impl Fn(usize, &View) -> Vec<FireRequest> + 'static,
+    speed: impl Fn(usize, &View) -> f64 + 'static,
+    extra: impl Fn(usize) -> u64 + 'static,
+) -> (TeamEntry, Log) {
     let log = Log::default();
     let entry = TeamEntry {
         entrant: 100 + u64::from(gate),
         gate,
         roster: Roster::from_groups(format!("gate {gate}"), vec![(n, design)]),
-        program: Box::new(Recorders(log.clone(), Rc::new(fire), Rc::new(speed))),
+        program: Box::new(Recorders(
+            log.clone(),
+            Rc::new(fire),
+            Rc::new(speed),
+            Rc::new(extra),
+        )),
     };
     (entry, log)
 }
@@ -108,6 +133,7 @@ pub(super) fn lob(x: f64, y: f64) -> FireRequest {
     FireRequest {
         emitter: 0,
         aim: Aim::Point(Vec2::new(x, y)),
+        target: None,
     }
 }
 
@@ -248,6 +274,7 @@ fn request_results_are_private_ordered_and_supplied_once() {
                     FireRequest {
                         emitter: 0,
                         aim: Aim::Point(Vec2::new(1.0, 1.0)),
+                        target: None,
                     },
                     beam(1, f64::NAN),
                     beam(1, PI),

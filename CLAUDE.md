@@ -66,15 +66,16 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 005 shipped), and every
-team's code lives in `krobots-teams`, one folder per team. Next: the coach
-and orders interface (roadmap step 3), designed with a manager-facing
-boundary in `krobots-sim` that the compiler can hold (sprint 005's
-interface findings); alongside it, iterating the viewer's look with Ken,
-per-team fog-of-war views, the inset map, and the box score (work item
-5574).
-The ruleset is draft v11 and the numbers are ref-10 (the simulator follows v10 and ref-9; v11 and ref-10 add the coach and orders text, not yet built), and the simulator
-follows both (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`). `krobots-sim`
+`krobots` watches one live** (sprints 001 to 006 shipped), every team's
+code lives in `krobots-teams`, one folder per team, and sprint 006 shipped
+the coach and orders interface (roadmap step 3): a coach per team,
+standing orders, refusal notices, private random streams with every draw
+recorded, and the failure contract. Next: sprint 007, the XS spec scout's
+fixed controller (until then a team's own controller drives its scouts);
+alongside it, iterating the viewer's look with Ken, per-team fog-of-war
+views, the inset map, and the box score (work item 5574).
+The ruleset is draft v11 and the numbers are ref-10, and the simulator
+follows both (`RULES_VERSION` `draft-11`, `CONFIG_VERSION` `ref-10`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
 sensing, the team picture, the unit life cycle (integrity, stun, grace,
@@ -86,19 +87,27 @@ exact fractional scoring with fouls and the last-team-standing bonus, arena
 broadcasts, firing closure and segment end, a scoring record by shot and
 target, box-score metrics per team and per unit, and the tick. Tests can
 also land scripted hits (`Segment::script_hits`), which make a segment
-unscored.
+unscored. It runs each team's coach on the coach period, keeps every
+unit's standing order and the order record, gives each coach and
+controller its own HMAC-SHA-256 random stream (`krobots-team-random-v1`),
+and fails a run whose program panics, recording the lowest gate and
+position.
 `krobots-teams` holds every team, one folder each, with a registry
 (`Program`, in `src/lib.rs`) that the runner and the window field teams
 from. A team's code is at `crates/krobots-teams/src/internal/<team>/` for
-the council's teams (today the test teams Wanderer and Hunter, written as
-reference for managers) and, later, `src/<model_tag>_<team_name>/` for a
+the council's teams (today the test teams Wanderer, the no-coach fixture,
+and Hunter, a coached pack with a group helper, written as reference for
+managers) and, later, `src/<model_tag>_<team_name>/` for a
 manager's; the crate README says how to find, read and add one. It depends
-on `krobots-sim` only.
+on `krobots-api` only: the compiler-held boundary for team code (the
+program, coach and controller contracts, orders, random draws, the
+picture, designs, public mechanics, geometry and helpers), which `krobots-sim` also depends on and re-exports.
 `krobots-run` plays a headless Crossroads segment between two test teams
 (`wanderer` and `hunter`) and prints the result record (labelled `compute:
 unmetered`): the score, the ending, the tallies and metrics, and the
-final-state hash; `--scripted-hits` plays the life-cycle demonstration
-instead, with every team holding fire.
+final-state hash; `--records FILE` writes every team draw and order
+replacement as JSON Lines; `--scripted-hits` plays the life-cycle
+demonstration instead, with every team holding fire.
 `krobots-shell` (binary `krobots`) plays the same segment live in a window
 and draws ground truth: the field, plain unit shapes with their state,
 beams, lobs, pan and zoom, playback and a score overlay. It reads the
@@ -125,8 +134,10 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - **Stack as ksim:** eframe (wgpu + winit + egui) for the window, not Bevy.
   Simulation on the CPU. A sim crate never depends on a window or a GPU.
-- **Crates:** `krobots-sim` (rules), `krobots-teams` (the teams, kept
-  apart so the boundary a team may touch is a crate boundary), `krobots-run`
+- **Crates:** `krobots-api` (what team code may use; no dependencies),
+  `krobots-sim` (rules), `krobots-teams` (the teams, depending on
+  `krobots-api` alone so the boundary a team may touch is a crate
+  boundary), `krobots-run`
   (headless rounds), `krobots-shell` (the window; binary `krobots`).
 - **Randomness is part of the game**, and the same seed, rosters, controllers
   and build play out identically. Tests pin the build, not just the seed.

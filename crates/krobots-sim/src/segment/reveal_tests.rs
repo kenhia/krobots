@@ -42,7 +42,7 @@ struct Eye {
     speed: Speed,
 }
 impl Controller for Eye {
-    fn command(&mut self, view: &View) -> MoveCommand {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
         self.log.borrow_mut().push(Look {
             gate: self.gate,
             k: self.k,
@@ -57,7 +57,7 @@ impl Controller for Eye {
             turn: 0.0,
         }
     }
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
+    fn fire(&mut self, view: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
         (self.plan)(self.k, view)
     }
 }
@@ -69,7 +69,8 @@ impl TeamProgram for Eyes {
     fn version(&self) -> &str {
         "0"
     }
-    fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        let k = setup.roster_index;
         Box::new(Eye {
             gate: self.0,
             k,

@@ -95,11 +95,13 @@ use crate::beam::{
 use crate::catalogue::{BeamSpec, LobSpec};
 use crate::deployment::{spawn, Protection, Schedule, ScheduleError};
 use crate::field::Field;
-use crate::geom::{Circle, Rect, Vec2};
+#[cfg(test)]
+use crate::geom::Rect;
+use crate::geom::{Circle, Vec2};
 use crate::hash::Fnv;
 use crate::life::{Change, Life, Vitals};
 use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draws};
-use crate::metrics::{mark, AimContact, AimRecord, Metrics, StunEnd, StunRecord};
+use crate::metrics::{mark, AimContact, AimRecord, Annotation, Metrics, StunEnd, StunRecord};
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::scoring::{
@@ -114,175 +116,24 @@ use crate::unit::{Emitter, Rules, RulesProblem, UnitSpec};
 use crate::validity::{check_field, FieldViolation};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub use krobots_api::program::{
+    Aim, Arena, Coach, CoachSetup, CoachView, Controller, FireRequest, FireResult, FriendStatus,
+    FriendlyReport, Mechanics, OwnUnit, Refusal, RosterEntry, TeamProgram, UnitSetup, View,
+};
+pub use krobots_api::random::Draws;
+
+use crate::orders::{
+    check, default_order, hash_order, Order, OrderContext, OrderOutcome, OrderRecord, OrderRefusal,
+};
+use crate::random::{DrawRecord, NoStream, Role, Stream};
+use crate::sensing::ContactId;
+use crate::unit::UnitKind;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
 /// Fewest teams on a field (ruleset §1: two to five).
 pub const MIN_TEAMS: usize = 2;
 /// Most teams on a field.
 pub const MAX_TEAMS: usize = 5;
-
-/// A unit controller (ref-7 §6). Each tick it gives one movement command
-/// and, if it has emitters, its firing requests. It sees only its
-/// [`View`].
-pub trait Controller {
-    /// This tick's command.
-    fn command(&mut self, view: &View) -> MoveCommand;
-
-    /// This tick's firing requests, in the order they are to be taken
-    /// (ref-8 §4.9). Called right after [`Controller::command`], on the same
-    /// tick and the same view: together the two calls are the unit's one
-    /// command. Aims are absolute and taken from the unit's position after
-    /// movement. The default fires nothing.
-    fn fire(&mut self, view: &View) -> Vec<FireRequest> {
-        let _ = view;
-        Vec::new()
-    }
-
-    /// The controller's private state, as words, for replay comparison
-    /// (N8): the state hash covers it, so two runs that agree on the hash
-    /// agree on what every controller will do next.
-    ///
-    /// The contract (council, sprint 001 checkpoint 4, Astra's wording):
-    /// "A controller must declare all persistent private state that can
-    /// affect a future command. Its replay-state operation must be
-    /// deterministic and side-effect-free. The empty default is for
-    /// stateless controllers. Replay comparisons assume identical fixed
-    /// match inputs and complete declarations by team authors." Likewise a
-    /// [`TeamProgram`] must hold no mutable state that affects future
-    /// deployments outside this contract.
-    fn replay_state(&self) -> Vec<u64> {
-        Vec::new()
-    }
-}
-
-/// A team's code: it makes one controller per unit as the unit deploys.
-/// Coaches and orders arrive in a later sprint.
-pub trait TeamProgram {
-    /// The program's name, recorded with every result.
-    fn name(&self) -> &str;
-    /// Its version, recorded with every result (ruleset §10.3).
-    fn version(&self) -> &str;
-    /// The controller for roster unit `roster_index`, built as `spec`.
-    fn controller(&self, roster_index: usize, spec: &UnitSpec) -> Box<dyn Controller>;
-}
-
-/// The unit a controller runs, as its own controller knows it.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct OwnUnit {
-    /// Its place in the team's roster.
-    pub roster_index: usize,
-    /// Centre.
-    pub pos: Vec2,
-    /// Heading.
-    pub heading: f64,
-    /// Speed, m/tick, negative in reverse.
-    pub speed: f64,
-    /// Velocity after the last movement step.
-    pub velocity: Vec2,
-    /// Energy in store.
-    pub energy: f64,
-    /// Under deployment protection.
-    pub protected: bool,
-    /// Current integrity points (a unit knows its own status, ruleset
-    /// §3.3).
-    pub ip: u32,
-    /// Its launch pad's centre.
-    pub pad: Vec2,
-}
-
-/// A friendly unit's last report (ruleset v9 §6.2 [agreed]): "An active
-/// unit, including a protected one, reports its position, heading,
-/// velocity, current IP, energy and protection flag at the observation
-/// step. A stunned unit reports only its condition and scheduled return. A
-/// disabled unit reports its final change of state." And (v9 [council],
-/// korg:5560 Q3): "An active unit, including a protected one, also reports
-/// the ready tick of each of its emitters, in emitter order."
-#[derive(Clone, Debug, PartialEq)]
-pub enum FriendStatus {
-    /// Not yet deployed.
-    Waiting {
-        /// The tick it deploys on.
-        deploys_on: u32,
-    },
-    /// Active, protected or not.
-    Active {
-        /// Centre.
-        pos: Vec2,
-        /// Heading.
-        heading: f64,
-        /// Velocity.
-        velocity: Vec2,
-        /// Current integrity points.
-        ip: u32,
-        /// Energy in store.
-        energy: f64,
-        /// Under deployment protection.
-        protected: bool,
-        /// Each emitter's ready tick, in emitter order (ref-8 §4.9
-        /// [council]: "The emitter is ready whenever the current tick is
-        /// at least its ready tick").
-        ready: Vec<u32>,
-    },
-    /// Stunned: its condition and its scheduled return, nothing else.
-    Stunned {
-        /// The tick it reboots on.
-        returns_on: u32,
-    },
-    /// Disabled: its final change of state.
-    Disabled {
-        /// The tick it was disabled on.
-        since: u32,
-    },
-}
-
-/// One entry of a team's own roster, with its last report.
-#[derive(Clone, Debug, PartialEq)]
-pub struct FriendlyReport {
-    /// Place in the roster.
-    pub roster_index: usize,
-    /// Its launch pad's centre.
-    pub pad: Vec2,
-    /// Last report.
-    pub status: FriendStatus,
-}
-
-/// What a team knows of the field before it has seen any of it (ruleset
-/// v8 §2 [council], T3): the bounds, its own gate and the number of teams.
-/// Its pads and schedule are in its roster reports.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Arena {
-    /// Field width.
-    pub width: f64,
-    /// Field height.
-    pub height: f64,
-    /// The team's own gate rectangle.
-    pub gate: Rect,
-    /// Its gate's inward heading.
-    pub inward: f64,
-    /// Teams taking part, its own included.
-    pub teams: usize,
-}
-
-/// Everything a controller may see on one tick.
-#[derive(Clone, Copy, Debug)]
-pub struct View<'a> {
-    /// The tick.
-    pub tick: u32,
-    /// Its own unit.
-    pub me: OwnUnit,
-    /// Its own unit's built design (a team knows its own roster).
-    pub spec: &'a UnitSpec,
-    /// The team's roster with each unit's last report, in roster order.
-    pub team: &'a [FriendlyReport],
-    /// The team picture, this tick's observations included.
-    pub picture: &'a Picture,
-    /// The field as the team knows it before sensing.
-    pub arena: &'a Arena,
-    /// The result of each firing request this controller issued on its
-    /// previous call, in request order; empty if it issued none. Supplied
-    /// once (ruleset §6.2 v9 [council]: "Results become available at the
-    /// next observation step and are supplied once, on the controller's
-    /// next call. A stun does not discard pending results.").
-    pub results: &'a [FireResult],
-}
 
 /// One team entering a segment.
 pub struct TeamEntry {
@@ -341,6 +192,35 @@ struct TeamRun {
     /// The controller-visible view of `picture`, rebuilt after sensing.
     view: Picture,
     arena: Arena,
+    /// The roster as the team's programs know it (ruleset v11 §6.2, T2).
+    entries: Vec<RosterEntry>,
+    /// The team's coach, once built at the start of tick 0; `None` before
+    /// then and for a team without one.
+    coach: Option<Box<dyn Coach>>,
+    /// The coach's private stream, with the coach.
+    coach_stream: Option<Stream>,
+    /// Each roster position's controller stream, deployed or not (ref-10
+    /// §6: "Only draws advance a stream"; deployment, stun and reboot do
+    /// not), `None` for a unit whose controller is not team code.
+    streams: Vec<Option<Stream>>,
+    /// Each roster position's standing order (ref-10 §6 T6), waiting,
+    /// stunned and disabled units included.
+    orders: Vec<Order>,
+    /// Each roster position's pending order-refusal notice: the tick of the
+    /// refusal.
+    notices: Vec<Option<u32>>,
+    /// Coach calls made, replacements accepted, and coach faults by reason
+    /// (ref-10 §6 T14).
+    coach_calls: u64,
+    orders_accepted: u64,
+    coach_faults: BTreeMap<OrderRefusal, u64>,
+    /// The program's name and version, from its identification when the
+    /// segment was set up; `None` if identification failed (ruleset v11
+    /// §8, T15: results and failure reports read this, never the program).
+    identity: Option<(String, String)>,
+    /// The coach's last replay declaration ([`Coach::replay_state`]),
+    /// collected after its construction and after each call.
+    coach_declared: Vec<u64>,
 }
 
 struct Unit {
@@ -358,7 +238,14 @@ struct Unit {
     /// supplied to it (ruleset §6.2 v9 [council]); kept through a stun.
     pending: Vec<FireResult>,
     controller: Box<dyn Controller>,
+    /// The controller's last replay declaration
+    /// ([`Controller::replay_state`]), collected after its construction and
+    /// after each execution; the state hash reads this, never the
+    /// controller.
+    declared: Vec<u64>,
     command_faults: u64,
+    /// Controller executions: each is one `command` and one `fire` (T14).
+    controller_calls: u64,
     /// Its unawarded value and contribution histories (ruleset §9.2).
     ledger: Ledger,
 }
@@ -411,91 +298,31 @@ impl LifeEvent {
     }
 }
 
-/// What a firing request aims at (ref-8 §4.9 [council]): "A beam request
-/// supplies an absolute field heading using §1. A lob request supplies an
-/// absolute field point."
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Aim {
-    /// A beam's absolute field heading, radians (ref-8 §1).
-    Heading(f64),
-    /// A lob's absolute field point.
-    Point(Vec2),
-}
-
-/// One firing request: an emitter, numbered from zero in the unit's
-/// declared component order counting emitters only, and its aim.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct FireRequest {
-    /// The emitter's number.
-    pub emitter: usize,
-    /// Its aim.
-    pub aim: Aim,
-}
-
-/// Why a firing request was refused (ref-9 §4.9 [council]). Where several
-/// reasons apply, the first in this order: "nonexistent emitter, duplicate
-/// request, wrong aim kind, non-finite aim, firing closed, protected unit,
-/// emitter not ready, lob aim outside the field, lob aim outside the emitter's
-/// permitted distance, insufficient energy. The first four reasons each
-/// record one controller fault."
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Refusal {
-    /// No emitter has that number. A fault.
-    NoSuchEmitter,
-    /// A second request for the same emitter this tick. A fault.
-    Duplicate,
-    /// A heading for a lob or a point for a beam. A fault.
-    WrongAimKind,
-    /// A heading or point that is not finite. A fault.
-    NonFiniteAim,
-    /// Firing has closed (ruleset v10 §9.6; ref-9 §4.9 [council]): "every
-    /// otherwise well-formed firing request is refused with
-    /// `FiringClosed`, before the protection, readiness, aim-legality and
-    /// energy checks." Not a fault.
-    FiringClosed,
-    /// The unit is under deployment protection.
-    Protected,
-    /// The emitter's ready tick is later than this tick.
-    NotReady,
-    /// A lob aim point outside the field.
-    AimOffField,
-    /// A lob aim point nearer than the minimum range or beyond the maximum.
-    AimOutOfRange,
-    /// The energy left cannot pay for the shot.
-    NoEnergy,
-}
-
-impl Refusal {
-    /// Whether this refusal records a controller fault.
-    pub fn is_fault(self) -> bool {
-        matches!(
-            self,
-            Refusal::NoSuchEmitter
-                | Refusal::Duplicate
-                | Refusal::WrongAimKind
-                | Refusal::NonFiniteAim
-        )
+/// The public mechanics as every team's programs receive them (ruleset v11
+/// §6.2, T10, and its sprint 006 checkpoint 1 clarification H1 [council]):
+/// "Publish catalogue chassis in chassis-identity order and catalogue
+/// components in component-identity order, independently of their storage
+/// order. Preserve roster deployment order and the declared order of
+/// fitted components where that order has a rules meaning." So the rows
+/// are sorted by identity; the Trooper's parts, whose order is its emitter
+/// order, are left as declared. Built once, at segment construction, and
+/// shared by every team.
+pub(crate) fn published_mechanics(rules: &Rules) -> Mechanics {
+    let mut catalogue = rules.catalogue.clone();
+    catalogue.chassis.sort_by_key(|c| c.chassis);
+    catalogue.components.sort_by_key(|c| c.id);
+    Mechanics {
+        catalogue,
+        params: rules.params.clone(),
+        movement: rules.movement.clone(),
     }
 }
 
-/// The result of one firing request, private to the controller that issued
-/// it (ruleset §6.2 v9 [council]). It "describes acceptance for launch
-/// only" (ref-8 §4.9): it reveals no contact, obstruction, impact, hit,
-/// miss, foul, accuracy draw or effect on any unit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum FireResult {
-    /// Accepted: energy spent, cooldown started, the shot launched.
-    Fired,
-    /// Refused, and why.
-    Refused(Refusal),
-}
-
-impl FireResult {
-    fn word(self) -> u64 {
-        match self {
-            FireResult::Fired => 0,
-            FireResult::Refused(r) => 1 + r as u64,
-        }
+/// A firing result's word in the replay hash.
+fn result_word(r: FireResult) -> u64 {
+    match r {
+        FireResult::Fired => 0,
+        FireResult::Refused(r) => 1 + r as u64,
     }
 }
 
@@ -704,8 +531,11 @@ pub struct UnitSummary {
     pub ip: u32,
     /// Reboots not yet used.
     pub reboots_left: u32,
-    /// Commands replaced because they were not finite (ref-7 §6, M6).
+    /// Controller faults: commands replaced because they were not finite
+    /// (ref-7 §6, M6) and faulty firing requests (ref-9 §4.9).
     pub command_faults: u64,
+    /// Controller executions (ref-10 §6 T14).
+    pub controller_calls: u64,
 }
 
 /// A team's position at the end of a tick, for results.
@@ -717,10 +547,11 @@ pub struct TeamSummary {
     pub entrant: u64,
     /// Roster name.
     pub roster: String,
-    /// Program name.
-    pub program: String,
-    /// Program version.
-    pub version: String,
+    /// Program name, from its identification when the segment was set up;
+    /// `None` if identification failed.
+    pub program: Option<String>,
+    /// Program version, likewise.
+    pub version: Option<String>,
     /// Units in the roster.
     pub roster_units: usize,
     /// Units deployed so far.
@@ -739,6 +570,16 @@ pub struct TeamSummary {
     pub hit_reports: usize,
     /// Arena broadcasts received (ruleset v10 §9.3).
     pub broadcasts: usize,
+    /// Whether the team has a coach ("identifying the absence of a coach
+    /// where applicable", ruleset v11 §10.3 T16).
+    pub coached: bool,
+    /// Coach calls made (ref-10 §6 T14).
+    pub coach_calls: u64,
+    /// Replacement orders accepted.
+    pub orders_accepted: u64,
+    /// Coach faults by refusal reason, reported apart from controller
+    /// faults (ruleset v11 §10.3).
+    pub coach_faults: BTreeMap<OrderRefusal, u64>,
 }
 
 /// Why a segment ended (ruleset v10 §9.6 [council]).
@@ -806,6 +647,88 @@ pub struct Segment {
     /// The box-score metrics (ruleset v10 §9.5).
     metrics: Metrics,
     scoring: ScoringRecord,
+    /// The public mechanics every team's programs receive: the rules data
+    /// at its effective values (ruleset v11 §6.2, T10).
+    mechanics: Mechanics,
+    /// Whether tick 0's coach construction has happened.
+    coaches_built: bool,
+    /// Every replacement order a coach supplied, by tick, gate and roster
+    /// position.
+    order_records: Vec<OrderRecord>,
+    /// Why the run failed, if it did (ruleset v11 §8, T15).
+    failure: Option<Failure>,
+}
+
+/// The program operation a failed run failed in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Operation {
+    /// Identifying the team program (`name` and `version`), when the
+    /// segment is set up.
+    Identify,
+    /// Building the coach, at the start of tick 0.
+    BuildCoach,
+    /// Building a unit's controller, on its deployment.
+    BuildController,
+    /// A coach call.
+    Coach,
+    /// A controller execution (`command` and `fire`).
+    Controller,
+    /// A coach's replay declaration ([`Coach::replay_state`]), after its
+    /// construction or a call.
+    DeclareCoach,
+    /// A controller's replay declaration ([`Controller::replay_state`]),
+    /// after its construction or an execution.
+    DeclareController,
+}
+
+/// A failed simulation run (ruleset v11 §8, T15 [agreed]): "A failure to
+/// construct a program, a panic during a program operation, or failure to
+/// return from an operation is a failed simulation run. It supplies no
+/// competitive result or placement. [...] Record the failure and, where
+/// available, the program, operation, roster position and tick at which it
+/// occurred." The tick it failed in is not played out: nothing from it
+/// moves or fires.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Failure {
+    /// The tick.
+    pub tick: u32,
+    /// The team's gate number.
+    pub gate: u32,
+    /// The team program's name, if its identification succeeded.
+    pub program: Option<String>,
+    /// The operation.
+    pub operation: Operation,
+    /// The unit's roster position, for a controller.
+    pub roster_index: Option<usize>,
+    /// The panic message, if it had one.
+    pub message: String,
+}
+
+/// Runs one program operation, turning a panic into its message.
+fn guarded<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    catch_unwind(AssertUnwindSafe(f)).map_err(|e| {
+        e.downcast_ref::<&str>()
+            .map(|m| m.to_string())
+            .or_else(|| e.downcast_ref::<String>().cloned())
+            .unwrap_or_default()
+    })
+}
+
+/// Whether a unit's controller is team code, and so has a private random
+/// stream (ref-10 §6: "one private deterministic random stream to each
+/// coach and each team-written unit controller"). Not
+/// [`UnitKind::is_standard`]: the Trooper is standard hardware running
+/// its team's controller (Astra, sprint 006 checkpoint 1).
+///
+/// Every kind, for now: until sprint 007 builds the XS spec scout's fixed
+/// controller (T17, T18), scouts run their team's controller too, a known
+/// one-sprint departure from ruleset §3.2 (sprint 006 record). When the
+/// fixed controller arrives, `Scout` returns `false` here ("The current XS
+/// spec scout controller uses no random stream").
+fn runs_team_code(kind: UnitKind) -> bool {
+    match kind {
+        UnitKind::Custom | UnitKind::Trooper | UnitKind::Scout => true,
+    }
 }
 
 impl Segment {
@@ -886,6 +809,16 @@ impl Segment {
                     }
                 })?;
             let picture = TeamPicture::new(id);
+            let entries = schedule
+                .slots
+                .iter()
+                .map(|slot| RosterEntry {
+                    roster_index: slot.index,
+                    spec: roster.units[slot.index].clone(),
+                    pad: slot.pad.centre,
+                    deploys_on: slot.tick,
+                })
+                .collect();
             teams.push(TeamRun {
                 id,
                 gate_index: gi,
@@ -902,11 +835,33 @@ impl Segment {
                     inward: gate.inward.heading(),
                     teams: team_count,
                 },
+                entries,
+                coach: None,
+                coach_stream: None,
+                streams: Vec::new(),
+                orders: Vec::new(),
+                notices: Vec::new(),
+                coach_calls: 0,
+                orders_accepted: 0,
+                coach_faults: BTreeMap::new(),
+                identity: None,
+                coach_declared: Vec::new(),
             });
         }
         let assignment: Vec<(u32, u64)> = teams.iter().map(|t| (t.id.0, t.entrant)).collect();
         let seed = segment_seed(competition_seed, &field.name, &assignment);
         let blocks = FieldBlocks::new(&field);
+        // Identification is a program operation (ruleset v11 §8, T15): each
+        // program is identified once, here, by gate, and the result is
+        // cached for results and failure reports.
+        let mut identify_failures: Vec<(u32, String)> = Vec::new();
+        for team in &mut teams {
+            let program = &team.program;
+            match guarded(|| (program.name().to_string(), program.version().to_string())) {
+                Ok(identity) => team.identity = Some(identity),
+                Err(message) => identify_failures.push((team.id.0, message)),
+            }
+        }
         let gate_numbers: Vec<u32> = teams.iter().map(|t| t.id.0).collect();
         // Each team's picture: its own tie-break salt, then the starting
         // survey before step 1 of tick 0 (ref-8 §2.2), so the first coach
@@ -923,8 +878,24 @@ impl Segment {
                 &mut team.picture,
             );
             team.view = team.picture.view();
+            // Fresh standing orders and streams for the segment (ref-10 §6
+            // T3, T6, T13).
+            team.orders = team
+                .entries
+                .iter()
+                .map(|e| default_order(e.spec.kind, e.pad))
+                .collect();
+            team.notices = vec![None; team.entries.len()];
+            team.streams = team
+                .entries
+                .iter()
+                .map(|e| {
+                    runs_team_code(e.spec.kind)
+                        .then(|| Stream::new(seed, team.entrant, Role::Controller(e.roster_index)))
+                })
+                .collect();
         }
-        Ok(Self {
+        let mut segment = Self {
             units: Vec::new(),
             scripted: Vec::new(),
             events: Vec::new(),
@@ -954,6 +925,10 @@ impl Segment {
                 ..Metrics::default()
             },
             scoring: ScoringRecord::default(),
+            mechanics: published_mechanics(&rules),
+            coaches_built: false,
+            order_records: Vec::new(),
+            failure: None,
             rules,
             field,
             blocks,
@@ -961,7 +936,11 @@ impl Segment {
             seed,
             tick: 0,
             teams,
-        })
+        };
+        if let Some((gate, message)) = identify_failures.into_iter().min_by_key(|f| f.0) {
+            segment.fail(gate, Operation::Identify, None, message);
+        }
+        Ok(segment)
     }
 
     /// The number of ticks played, which is the next tick to play. After an
@@ -979,7 +958,36 @@ impl Segment {
     /// the tick limit, or once firing has closed and no lob remains in
     /// flight.
     pub fn finished(&self) -> bool {
-        self.ending.is_some() || self.tick >= self.rules.params.segment_ticks
+        self.ending.is_some()
+            || self.failure.is_some()
+            || self.tick >= self.rules.params.segment_ticks
+    }
+
+    /// Why the run failed, if it did. A failed run has no result.
+    pub fn failure(&self) -> Option<&Failure> {
+        self.failure.as_ref()
+    }
+
+    fn fail(
+        &mut self,
+        gate: u32,
+        operation: Operation,
+        roster_index: Option<usize>,
+        message: String,
+    ) {
+        let program = self
+            .teams
+            .iter()
+            .find(|x| x.id.0 == gate)
+            .and_then(|x| x.identity.as_ref().map(|(name, _)| name.clone()));
+        self.failure = Some(Failure {
+            tick: self.tick,
+            gate,
+            program,
+            operation,
+            roster_index,
+            message,
+        });
     }
 
     /// How it ended, once it has.
@@ -996,7 +1004,7 @@ impl Segment {
     /// "A segment containing scripted hits is a non-competitive simulation
     /// and must not produce an official score or placement result").
     pub fn scored(&self) -> bool {
-        !self.scripted_any
+        !self.scripted_any && self.failure.is_none()
     }
 
     /// Every team's score so far, by gate. Never shown to a controller or
@@ -1062,13 +1070,87 @@ impl Segment {
     pub fn step(&mut self) {
         assert!(!self.finished(), "the segment is over");
         let t = self.tick;
+
+        // Each segment's coaches are built fresh, before anything else
+        // happens on tick 0 (ref-10 §6 T3 [council]). A team without one
+        // makes no order changes and has no coach stream.
+        if !self.coaches_built {
+            self.coaches_built = true;
+            let mut failures: Vec<(u32, Operation, String)> = Vec::new();
+            for team in &mut self.teams {
+                let setup = CoachSetup {
+                    roster: &team.entries,
+                    arena: &team.arena,
+                    mechanics: &self.mechanics,
+                };
+                let program = &team.program;
+                match guarded(|| program.coach(&setup)) {
+                    Ok(coach) => {
+                        // Its first replay declaration, straight after
+                        // construction (T15).
+                        if let Some(c) = &coach {
+                            match guarded(|| c.replay_state()) {
+                                Ok(state) => team.coach_declared = state,
+                                Err(message) => {
+                                    failures.push((team.id.0, Operation::DeclareCoach, message))
+                                }
+                            }
+                        }
+                        team.coach_stream = coach
+                            .is_some()
+                            .then(|| Stream::new(self.seed, team.entrant, Role::Coach));
+                        team.coach = coach;
+                    }
+                    Err(message) => failures.push((team.id.0, Operation::BuildCoach, message)),
+                }
+            }
+            if let Some((gate, operation, message)) = failures.into_iter().min_by_key(|f| f.0) {
+                self.fail(gate, operation, None, message);
+                return;
+            }
+        }
         let params = &self.rules.params;
 
         // Step 1: deploy, complete due reboots, lapse protection, recharge.
+        // Every deploying unit's controller is built before any unit is
+        // placed, so a failed construction leaves the tick unplayed.
+        let mut failures: Vec<(u32, usize, Operation, String)> = Vec::new();
+        let mut deployed: Vec<Unit> = Vec::new();
         for team in &self.teams {
             for slot in team.schedule.deploying_on(t) {
                 let spec = &team.roster.units[slot.index];
-                self.units.push(Unit {
+                let setup = UnitSetup {
+                    roster_index: slot.index,
+                    spec,
+                    roster: &team.entries,
+                    arena: &team.arena,
+                    mechanics: &self.mechanics,
+                };
+                let controller = match guarded(|| team.program.controller(&setup)) {
+                    Ok(c) => c,
+                    Err(message) => {
+                        failures.push((team.id.0, slot.index, Operation::BuildController, message));
+                        // A failed factory is never invoked again, not even
+                        // for this team's next unit due on the same tick
+                        // (ruleset 8, K1). Slots run in roster order, so
+                        // this is the team's lowest failing position. Other
+                        // teams' factories are independent and still run.
+                        break;
+                    }
+                };
+                let declared = match guarded(|| controller.replay_state()) {
+                    Ok(state) => state,
+                    Err(message) => {
+                        failures.push((
+                            team.id.0,
+                            slot.index,
+                            Operation::DeclareController,
+                            message,
+                        ));
+                        continue;
+                    }
+                };
+                deployed.push(Unit {
                     uid: unit_uid(team.id, slot.index),
                     team: team.id,
                     roster_index: slot.index,
@@ -1079,12 +1161,21 @@ impl Segment {
                     // deployment tick" (ref-8 §4.9 [council]).
                     ready_on: vec![t; spec.emitters.len()],
                     pending: Vec::new(),
-                    controller: team.program.controller(slot.index, spec),
+                    controller,
+                    declared,
                     command_faults: 0,
+                    controller_calls: 0,
                     ledger: Ledger::new(spec.price, spec.ip),
                 });
             }
         }
+        if let Some((gate, k, operation, message)) = failures.into_iter().min_by_key(|f| (f.0, f.1))
+        {
+            self.fail(gate, operation, Some(k), message);
+            return;
+        }
+        self.units.extend(deployed);
+        let params = &self.rules.params;
         let teams = &self.teams;
         let spec_of = |u: &Unit| -> &UnitSpec {
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
@@ -1254,6 +1345,82 @@ impl Segment {
                 (team.id, list)
             })
             .collect();
+
+        // Step 3, first part: every coach due this tick, on the same
+        // observations, whatever its units are doing (ruleset v11 §8, T1
+        // [council]: "once on tick 0 and once every K ticks thereafter").
+        // All coaches are called before any order is applied, and each
+        // sees only its own team's inputs and the orders standing before
+        // its call.
+        if t.is_multiple_of(params.coach_period) {
+            let mut supplied: Vec<(TeamId, Vec<Option<Order>>)> = Vec::new();
+            let mut failures: Vec<(u32, Operation, String)> = Vec::new();
+            for team in &mut self.teams {
+                let Some(coach) = team.coach.as_mut() else {
+                    continue;
+                };
+                let report = &reports
+                    .iter()
+                    .find(|(id, _)| *id == team.id)
+                    .expect("known team")
+                    .1;
+                let view = CoachView {
+                    tick: t,
+                    team: report,
+                    picture: &team.view,
+                    arena: &team.arena,
+                    roster: &team.entries,
+                    mechanics: &self.mechanics,
+                    orders: &team.orders,
+                };
+                let stream = team.coach_stream.as_mut().expect("a coach has a stream");
+                let mut slots: Vec<Option<Order>> = vec![None; team.entries.len()];
+                team.coach_calls += 1;
+                match guarded(|| coach.orders(&view, &mut slots, &mut stream.lend(t))) {
+                    // Its replay declaration, after the call and before any
+                    // order is applied (T15).
+                    Ok(()) => match guarded(|| coach.replay_state()) {
+                        Ok(state) => {
+                            team.coach_declared = state;
+                            supplied.push((team.id, slots));
+                        }
+                        Err(message) => {
+                            failures.push((team.id.0, Operation::DeclareCoach, message))
+                        }
+                    },
+                    Err(message) => failures.push((team.id.0, Operation::Coach, message)),
+                }
+            }
+            if let Some((gate, operation, message)) = failures.into_iter().min_by_key(|f| f.0) {
+                self.fail(gate, operation, None, message);
+                return;
+            }
+            self.apply_orders(t, supplied);
+        }
+
+        // Step 3, second part: every active unit's controller, on the same
+        // observations and its resulting standing order. A pending
+        // refusal notice is delivered now, once; streams are lent for the
+        // call.
+        let mut notices: BTreeMap<(TeamId, usize), Option<u32>> = BTreeMap::new();
+        for team in &mut self.teams {
+            for u in self
+                .units
+                .iter()
+                .filter(|u| u.team == team.id && u.vitals.is_active())
+            {
+                notices.insert(
+                    (u.team, u.roster_index),
+                    team.notices[u.roster_index].take(),
+                );
+            }
+        }
+        let mut streams: BTreeMap<TeamId, Vec<Option<Stream>>> = self
+            .teams
+            .iter_mut()
+            .map(|team| (team.id, std::mem::take(&mut team.streams)))
+            .collect();
+        let mut failures: Vec<(u32, usize, Operation, String)> = Vec::new();
         let teams = &self.teams;
         let mut commands: Vec<Option<MoveCommand>> = Vec::with_capacity(self.units.len());
         let mut requests: Vec<Vec<FireRequest>> = Vec::with_capacity(self.units.len());
@@ -1290,10 +1457,58 @@ impl Segment {
                 team: report,
                 picture: &team.view,
                 arena: &team.arena,
+                roster: &team.entries,
+                mechanics: &self.mechanics,
                 results: &results,
+                order: &team.orders[u.roster_index],
+                refused: notices[&(u.team, u.roster_index)],
             };
-            commands.push(Some(u.controller.command(&view)));
-            requests.push(u.controller.fire(&view));
+            let stream = streams.get_mut(&u.team).expect("known team")[u.roster_index].as_mut();
+            let mut lent = stream.map(|s| s.lend(t));
+            let mut none = NoStream;
+            let draws: &mut dyn Draws = match lent.as_mut() {
+                Some(l) => l,
+                None => &mut none,
+            };
+            u.controller_calls += 1;
+            let controller = &mut u.controller;
+            // The movement portion, then the firing portion, from the same
+            // view, standing order, notice and stream (T12).
+            let outcome = guarded(|| {
+                let c = controller.command(&view, draws);
+                let f = controller.fire(&view, draws);
+                (c, f)
+            })
+            .map_err(|message| (Operation::Controller, message))
+            .and_then(|out| {
+                // Its replay declaration, after the execution and before
+                // its outputs are played (T15).
+                guarded(|| controller.replay_state())
+                    .map(|state| (out, state))
+                    .map_err(|message| (Operation::DeclareController, message))
+            });
+            match outcome {
+                Ok(((c, f), state)) => {
+                    u.declared = state;
+                    commands.push(Some(c));
+                    requests.push(f);
+                }
+                Err((operation, message)) => {
+                    failures.push((u.team.0, u.roster_index, operation, message));
+                    commands.push(None);
+                    requests.push(Vec::new());
+                }
+            }
+        }
+        for team in &mut self.teams {
+            team.streams = streams.remove(&team.id).expect("known team");
+        }
+        // A failed controller fails the run, and nothing from this tick is
+        // played (T15: "its partially produced commands are not played").
+        if let Some((gate, k, operation, message)) = failures.into_iter().min_by_key(|f| (f.0, f.1))
+        {
+            self.fail(gate, operation, Some(k), message);
+            return;
         }
 
         // Step 4: all movement together, then protection for units that
@@ -1432,7 +1647,7 @@ impl Segment {
             for shot in accepted {
                 let radius = match &shot {
                     Accepted::Beam(_, _, b) => b.reveal_radius,
-                    Accepted::Lob(_, _, _, l) => l.reveal_radius,
+                    Accepted::Lob(_, _, _, l, _) => l.reveal_radius,
                 };
                 reveals.extend(
                     reveal_teams(firer.team, firer.body.pos, radius, &receivers)
@@ -1449,7 +1664,7 @@ impl Segment {
                 );
                 let (emitter, heading, beam) = match shot {
                     Accepted::Beam(emitter, heading, beam) => (emitter, heading, beam),
-                    Accepted::Lob(emitter, aim, distance, lob) => {
+                    Accepted::Lob(emitter, aim, distance, lob, annotation) => {
                         let from = firer.body.pos;
                         // The aim against the team's step-2 picture (ref-9
                         // §9.6 [council]), before scatter.
@@ -1469,16 +1684,29 @@ impl Segment {
                             current: view.contacts.iter().filter(near).any(|o| o.tick == t),
                             stale: view.contacts.iter().filter(near).any(|o| o.tick < t),
                         };
-                        self.metrics.aim.insert(
-                            Source {
-                                gate: firer.team.0,
-                                roster_index: firer.roster_index,
-                                emitter,
-                                launch_tick: t,
-                                weapon: Weapon::Lob,
+                        let source = Source {
+                            gate: firer.team.0,
+                            roster_index: firer.roster_index,
+                            emitter,
+                            launch_tick: t,
+                            weapon: Weapon::Lob,
+                        };
+                        self.metrics.aim.insert(source, class);
+                        // The targeting annotation, against the same
+                        // picture (ref-10 §9.6, T20 [council]). Recorded
+                        // only: nothing below reads it.
+                        let note = match annotation {
+                            None => Annotation::Omitted,
+                            Some(c) => match view.contacts.iter().find(|o| o.contact == c) {
+                                None => Annotation::Unknown(c),
+                                Some(o) => Annotation::Known {
+                                    contact: c,
+                                    current: o.tick == t,
+                                    still: o.velocity.x == 0.0 && o.velocity.y == 0.0,
+                                },
                             },
-                            class,
-                        );
+                        };
+                        self.metrics.annotations.insert(source, note);
                         let (u, v) = scatter_draws(self.seed, t, firer.uid.0, emitter);
                         let fraction = self.rules.catalogue.lob_scatter_fraction;
                         launched.push(LobShot {
@@ -1789,6 +2017,16 @@ impl Segment {
         }
         stuns.sort_by_key(|s| (s.gate, s.roster_index));
         self.metrics.stuns.extend(stuns);
+        // "Disablement clears any undelivered order-refusal notice" (ref-10
+        // §6 [council] (sprint 006 checkpoint 2, J6)); the refusal's record
+        // stays.
+        for e in &events {
+            if matches!(e.change, Change::Disabled { .. }) {
+                if let Some(team) = self.teams.iter_mut().find(|x| x.id.0 == e.gate) {
+                    team.notices[e.roster_index] = None;
+                }
+            }
+        }
         self.events.extend(events);
         records.sort_by_key(HitRecord::key);
         let first_elimination_pending = self.metrics.first_elimination.is_none();
@@ -1876,6 +2114,135 @@ impl Segment {
 
         // The segment ends after its last tick. No second sensing pass (T1).
         self.tick += 1;
+    }
+
+    /// Applies the coaches' replacements (ref-10 §6 T4 to T7): each slot
+    /// on its own, so one malformed replacement leaves the others
+    /// effective. An accepted one becomes the standing order and clears a
+    /// pending notice; a refused one keeps the standing order, records one
+    /// coach fault and sets the notice to this tick. A disabled unit
+    /// "receives no further notices", so no notice is set for one; an
+    /// order for it is still checked and recorded, with no effect on play.
+    fn apply_orders(&mut self, t: u32, supplied: Vec<(TeamId, Vec<Option<Order>>)>) {
+        let mut records: Vec<OrderRecord> = Vec::new();
+        for (id, slots) in supplied {
+            let team = self
+                .teams
+                .iter_mut()
+                .find(|x| x.id == id)
+                .expect("known team");
+            for (k, slot) in slots.into_iter().enumerate() {
+                let Some(attempted) = slot else {
+                    continue;
+                };
+                let disabled = self
+                    .units
+                    .iter()
+                    .any(|u| u.team == id && u.roster_index == k && u.vitals.is_disabled());
+                let cx = OrderContext {
+                    kind: team.entries[k].spec.kind,
+                    roster_len: team.entries.len(),
+                    picture: &team.view,
+                    width: self.field.width,
+                    height: self.field.height,
+                };
+                let (order, outcome) = match check(&attempted, &cx) {
+                    Ok(accepted) => {
+                        team.orders[k] = accepted;
+                        team.notices[k] = None;
+                        team.orders_accepted += 1;
+                        (accepted, OrderOutcome::Accepted)
+                    }
+                    Err((reason, invalid)) => {
+                        *team.coach_faults.entry(reason).or_insert(0) += 1;
+                        if !disabled {
+                            team.notices[k] = Some(t);
+                        }
+                        (
+                            attempted,
+                            OrderOutcome::Refused {
+                                reason,
+                                invalid,
+                                retained: team.orders[k],
+                            },
+                        )
+                    }
+                };
+                records.push(OrderRecord {
+                    tick: t,
+                    gate: id.0,
+                    roster_index: k,
+                    order,
+                    outcome,
+                });
+            }
+        }
+        records.sort_by_key(|r| (r.gate, r.roster_index));
+        self.order_records.extend(records);
+    }
+
+    /// Every replacement order a coach has supplied, accepted or refused,
+    /// by tick, gate and roster position. For the result, viewer and replay
+    /// tools; never shown to a team.
+    pub fn order_records(&self) -> &[OrderRecord] {
+        &self.order_records
+    }
+
+    /// The standing orders of the team at `gate`, by roster position.
+    pub fn standing_orders(&self, gate: u32) -> Option<&[Order]> {
+        self.teams
+            .iter()
+            .find(|t| t.id.0 == gate)
+            .map(|t| t.orders.as_slice())
+    }
+
+    /// The pending order-refusal notices of the team at `gate`, by roster
+    /// position.
+    pub fn pending_notices(&self, gate: u32) -> Option<&[Option<u32>]> {
+        self.teams
+            .iter()
+            .find(|t| t.id.0 == gate)
+            .map(|t| t.notices.as_slice())
+    }
+
+    /// Every draw any team program has made (ruleset v11 §10.3, Ken,
+    /// 2026-12-19: "Record every draw a team program makes"), by tick, then
+    /// entrant, program (coach first, then roster position) and draw
+    /// number: an order that does not depend on the order programs were
+    /// called in. For the result, viewer and replay tools; never shown to
+    /// a team.
+    pub fn draws(&self) -> Vec<DrawRecord> {
+        let mut out: Vec<DrawRecord> = self
+            .teams
+            .iter()
+            .flat_map(|t| t.coach_stream.iter().chain(t.streams.iter().flatten()))
+            .flat_map(|s| s.log().iter().copied())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Each program's stream position, by entrant and program: how many
+    /// draws it has made.
+    pub fn stream_positions(&self) -> Vec<(u64, Role, u64)> {
+        let mut out: Vec<(u64, Role, u64)> = self
+            .teams
+            .iter()
+            .flat_map(|t| t.coach_stream.iter().chain(t.streams.iter().flatten()))
+            .map(|s| (s.entrant(), s.role(), s.position()))
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// Every team's coach state ([`Coach::replay_state`]), by gate; `None`
+    /// for a team without a coach.
+    pub fn coach_states(&self) -> Vec<(u32, Option<Vec<u64>>)> {
+        let mut v: Vec<&TeamRun> = self.teams.iter().collect();
+        v.sort_by_key(|t| t.id);
+        v.into_iter()
+            .map(|t| (t.id.0, t.coach.as_ref().map(|_| t.coach_declared.clone())))
+            .collect()
     }
 
     /// Step 6's scoring, combined for every team at once: signs each share
@@ -2102,6 +2469,7 @@ impl Segment {
                 ip: u.vitals.ip(),
                 reboots_left: u.vitals.reboots_left(),
                 command_faults: u.command_faults,
+                controller_calls: u.controller_calls,
             })
             .collect()
     }
@@ -2111,7 +2479,7 @@ impl Segment {
     pub fn controller_states(&self) -> Vec<Vec<u64>> {
         self.sorted_units()
             .into_iter()
-            .map(|u| u.controller.replay_state())
+            .map(|u| u.declared.clone())
             .collect()
     }
 
@@ -2126,8 +2494,8 @@ impl Segment {
                     gate: t.id.0,
                     entrant: t.entrant,
                     roster: t.roster.name.clone(),
-                    program: t.program.name().to_string(),
-                    version: t.program.version().to_string(),
+                    program: t.identity.as_ref().map(|(n, _)| n.clone()),
+                    version: t.identity.as_ref().map(|(_, v)| v.clone()),
                     roster_units: t.roster.units.len(),
                     deployed: self.units.iter().filter(|u| u.team == t.id).count(),
                     contacts: p.contacts.len(),
@@ -2137,6 +2505,10 @@ impl Segment {
                     reveals: p.reveals.len(),
                     hit_reports: p.hit_reports.len(),
                     broadcasts: p.broadcasts.len(),
+                    coached: t.coach.is_some(),
+                    coach_calls: t.coach_calls,
+                    orders_accepted: t.orders_accepted,
+                    coach_faults: t.coach_faults.clone(),
                 }
             })
             .collect()
@@ -2159,8 +2531,11 @@ impl Segment {
         let mut h = Fnv::new();
         h.word(u64::from(self.tick));
         // The configured limit, which sets the broadcast schedule and can
-        // change play (ruleset v10 §10.3 [council]).
+        // change play (ruleset v10 §10.3 [council]), and the coach period
+        // (v11 T16).
         h.word(u64::from(self.rules.params.segment_ticks));
+        h.word(u64::from(self.rules.params.coach_period));
+        h.word(u64::from(self.coaches_built));
         h.word(self.seed);
         let mut teams: Vec<&TeamRun> = self.teams.iter().collect();
         teams.sort_by_key(|t| t.id);
@@ -2170,7 +2545,59 @@ impl Segment {
             h.word(t.entrant);
             h.len(t.roster.units.len());
             t.picture.hash_into(&mut h);
+            // The coach, its stream and calls, every standing order and
+            // pending notice, and every controller stream by roster
+            // position, deployed or not (ruleset v11 §10.3, T16 and the
+            // refusal-notice and random-stream amendments).
+            match &t.identity {
+                None => h.word(0),
+                Some((name, version)) => {
+                    h.word(1);
+                    h.text(name);
+                    h.text(version);
+                }
+            }
+            match &t.coach {
+                None => h.word(0),
+                Some(_) => {
+                    h.word(1);
+                    h.len(t.coach_declared.len());
+                    t.coach_declared.iter().for_each(|&w| h.word(w));
+                }
+            }
+            h.word(t.coach_calls);
+            h.word(t.orders_accepted);
+            h.len(t.coach_faults.len());
+            for (why, n) in &t.coach_faults {
+                h.word(*why as u64);
+                h.word(*n);
+            }
+            h.len(t.orders.len());
+            t.orders.iter().for_each(|o| hash_order(&mut h, o));
+            h.len(t.notices.len());
+            for n in &t.notices {
+                match n {
+                    None => h.word(0),
+                    Some(tick) => {
+                        h.word(1);
+                        h.word(u64::from(*tick));
+                    }
+                }
+            }
         }
+        // Every stream, by entrant and then program (coach first, then
+        // roster position), with its complete draw history (ruleset v11
+        // §10.3 [council] (sprint 006 checkpoint 2, J2): "Deterministic
+        // replay comparison includes the complete team-program draw
+        // record, including the tick and the kind of value returned").
+        let mut streams: Vec<&Stream> = self
+            .teams
+            .iter()
+            .flat_map(|t| t.coach_stream.iter().chain(t.streams.iter().flatten()))
+            .collect();
+        streams.sort_by_key(|s| (s.entrant(), s.role()));
+        h.len(streams.len());
+        streams.into_iter().for_each(|st| hash_stream(&mut h, st));
         let units = self.sorted_units();
         h.len(units.len());
         for u in units {
@@ -2191,11 +2618,11 @@ impl Segment {
             h.len(u.ready_on.len());
             u.ready_on.iter().for_each(|&r| h.word(u64::from(r)));
             h.len(u.pending.len());
-            u.pending.iter().for_each(|r| h.word(r.word()));
+            u.pending.iter().for_each(|r| h.word(result_word(*r)));
             h.word(u.command_faults);
-            let state = u.controller.replay_state();
-            h.len(state.len());
-            state.iter().for_each(|&w| h.word(w));
+            h.word(u.controller_calls);
+            h.len(u.declared.len());
+            u.declared.iter().for_each(|&w| h.word(w));
             u.ledger.hash_into(&mut h);
         }
         h.len(self.scripted.len());
@@ -2255,8 +2682,36 @@ impl Segment {
         }
         self.metrics.hash_into(&mut h);
         self.scoring.hash_into(&mut h);
+        h.len(self.order_records.len());
+        self.order_records.iter().for_each(|r| r.hash_into(&mut h));
+        match &self.failure {
+            None => h.word(0),
+            Some(f) => {
+                h.word(1);
+                h.word(u64::from(f.tick));
+                h.word(u64::from(f.gate));
+                h.word(f.operation as u64);
+                h.word(f.roster_index.map_or(0, |k| k as u64 + 1));
+            }
+        }
         h.finish()
     }
+}
+
+/// A stream for the state hash: its identity, its position and the
+/// digest of its whole draw history (number, tick, kind and word of every
+/// draw, in draw order), kept as the draws are made.
+fn hash_stream(h: &mut Fnv, s: &Stream) {
+    h.word(s.entrant());
+    match s.role() {
+        Role::Coach => h.word(0),
+        Role::Controller(k) => {
+            h.word(1);
+            h.len(k);
+        }
+    }
+    h.word(s.position());
+    h.word(s.history_digest());
 }
 
 /// A centre distance within this of a firing reveal radius counts as equal
@@ -2300,8 +2755,9 @@ fn spec_of_unit<'a>(teams: &'a [TeamRun], u: &Unit) -> &'a UnitSpec {
 enum Accepted {
     /// Emitter, heading, beam.
     Beam(usize, f64, BeamSpec),
-    /// Emitter, aim point, canonical launch distance, lob.
-    Lob(usize, Vec2, f64, LobSpec),
+    /// Emitter, aim point, canonical launch distance, lob, and the
+    /// request's targeting annotation (T20).
+    Lob(usize, Vec2, f64, LobSpec, Option<ContactId>),
 }
 
 /// Takes one unit's firing requests in its order (ref-8 §4.9 [council]),
@@ -2330,7 +2786,7 @@ fn take_requests(
             Ok(shot) => {
                 let (energy, cooldown) = match &shot {
                     Accepted::Beam(_, _, b) => (b.energy, b.cooldown),
-                    Accepted::Lob(_, _, _, l) => (l.energy, l.cooldown),
+                    Accepted::Lob(_, _, _, l, _) => (l.energy, l.cooldown),
                 };
                 u.body.energy -= energy;
                 u.ready_on[r.emitter] = t.saturating_add(cooldown);
@@ -2375,7 +2831,7 @@ fn judge(
             if !(p.x.is_finite() && p.y.is_finite()) {
                 return Err(Refusal::NonFiniteAim);
             }
-            Accepted::Lob(r.emitter, p, 0.0, *l)
+            Accepted::Lob(r.emitter, p, 0.0, *l, r.target)
         }
         _ => return Err(Refusal::WrongAimKind),
     };
@@ -2390,7 +2846,7 @@ fn judge(
     }
     let (shot, energy) = match shot {
         Accepted::Beam(_, _, b) => (shot, b.energy),
-        Accepted::Lob(e, p, _, l) => {
+        Accepted::Lob(e, p, _, l, target) => {
             // "The field boundary is a legal aim point." The field first,
             // within the tolerance; then the distance to the resulting aim
             // point, within the tolerance of a limit (ref-8 §4.6
@@ -2405,7 +2861,7 @@ fn judge(
             let Some(d) = launch_distance(u.body.pos.dist(aim), l.min_range, l.max_range) else {
                 return Err(Refusal::AimOutOfRange);
             };
-            (Accepted::Lob(e, aim, d, l), l.energy)
+            (Accepted::Lob(e, aim, d, l, target), l.energy)
         }
     };
     if u.body.energy < energy {
@@ -2571,11 +3027,15 @@ mod spectator;
 pub use spectator::PadSummary;
 
 #[cfg(test)]
+mod coach_tests;
+#[cfg(test)]
 mod combat_tests;
 #[cfg(test)]
 mod firing_tests;
 #[cfg(test)]
 mod lob_tests;
+#[cfg(test)]
+mod program_tests;
 #[cfg(test)]
 mod reveal_tests;
 #[cfg(test)]
@@ -2592,14 +3052,14 @@ mod tests {
 
     pub(super) struct Still;
     impl Controller for Still {
-        fn command(&mut self, _: &View) -> MoveCommand {
+        fn command(&mut self, _: &View, _: &mut dyn Draws) -> MoveCommand {
             MoveCommand::default()
         }
     }
 
     struct Forward(f64);
     impl Controller for Forward {
-        fn command(&mut self, _: &View) -> MoveCommand {
+        fn command(&mut self, _: &View, _: &mut dyn Draws) -> MoveCommand {
             MoveCommand {
                 target_speed: self.0,
                 turn: 0.0,
@@ -2616,7 +3076,7 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
             (self.0)()
         }
     }
@@ -2720,7 +3180,7 @@ mod tests {
         speed: f64,
     }
     impl Controller for Recorder {
-        fn command(&mut self, view: &View) -> MoveCommand {
+        fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
             let seen = view
                 .picture
                 .contacts
@@ -2742,7 +3202,7 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
             Box::new(Recorder {
                 log: self.0.clone(),
                 speed: self.1,
@@ -2872,7 +3332,7 @@ mod tests {
     fn a_unit_leaving_its_gate_loses_protection_and_faults_are_counted() {
         struct Nan;
         impl Controller for Nan {
-            fn command(&mut self, _: &View) -> MoveCommand {
+            fn command(&mut self, _: &View, _: &mut dyn Draws) -> MoveCommand {
                 MoveCommand {
                     target_speed: f64::NAN,
                     turn: 0.0,
@@ -2921,7 +3381,7 @@ mod tests {
         type Seen = Rc<RefCell<Vec<(Vec<FriendlyReport>, Arena)>>>;
         struct Look(Seen);
         impl Controller for Look {
-            fn command(&mut self, view: &View) -> MoveCommand {
+            fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
                 self.0.borrow_mut().push((view.team.to_vec(), *view.arena));
                 MoveCommand::default()
             }
@@ -2934,7 +3394,7 @@ mod tests {
             fn version(&self) -> &str {
                 "0"
             }
-            fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+            fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
                 Box::new(Look(self.0.clone()))
             }
         }
@@ -2985,7 +3445,7 @@ mod tests {
     fn n8_the_hash_covers_controller_state() {
         struct Counting(u64);
         impl Controller for Counting {
-            fn command(&mut self, _: &View) -> MoveCommand {
+            fn command(&mut self, _: &View, _: &mut dyn Draws) -> MoveCommand {
                 self.0 += 1;
                 MoveCommand::default()
             }
@@ -3068,7 +3528,7 @@ mod tests {
     type Blocks = Rc<RefCell<Vec<(u32, usize)>>>;
     struct BlockCounter(Blocks);
     impl Controller for BlockCounter {
-        fn command(&mut self, view: &View) -> MoveCommand {
+        fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
             let n = view.picture.obstacles.iter().map(|o| o.blocks.len()).sum();
             self.0.borrow_mut().push((view.tick, n));
             MoveCommand::default()
@@ -3082,7 +3542,7 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
             Box::new(BlockCounter(self.0.clone()))
         }
     }
@@ -3223,7 +3683,7 @@ mod tests {
         calls: u64,
     }
     impl Controller for Driver {
-        fn command(&mut self, view: &View) -> MoveCommand {
+        fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
             self.calls += 1;
             let team = view.team.iter().map(|r| r.status.clone()).collect();
             self.log
@@ -3247,7 +3707,8 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+            let k = setup.roster_index;
             Box::new(Driver {
                 log: self.0[k].clone(),
                 speed: self.1[k],
@@ -3542,7 +4003,7 @@ mod tests {
     /// Stands still and logs this tick's observations.
     struct Watcher(Sightings);
     impl Controller for Watcher {
-        fn command(&mut self, view: &View) -> MoveCommand {
+        fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
             for o in view.picture.contacts.iter().filter(|o| o.tick == view.tick) {
                 self.0.borrow_mut().push((
                     view.tick,
@@ -3565,7 +4026,7 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
             Box::new(Watcher(self.0.clone()))
         }
     }
@@ -3573,7 +4034,7 @@ mod tests {
     /// Turns on the spot for its first `n` calls, then stands still.
     struct Spinner(u32);
     impl Controller for Spinner {
-        fn command(&mut self, _: &View) -> MoveCommand {
+        fn command(&mut self, _: &View, _: &mut dyn Draws) -> MoveCommand {
             let turn = if self.0 > 0 { 0.1 } else { 0.0 };
             self.0 = self.0.saturating_sub(1);
             MoveCommand {
@@ -3593,7 +4054,7 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
             Box::new(Spinner(self.0))
         }
     }
@@ -3655,7 +4116,7 @@ mod tests {
     type Energies = Rc<RefCell<Vec<(u32, f64)>>>;
     struct EnergyLog(Energies);
     impl Controller for EnergyLog {
-        fn command(&mut self, view: &View) -> MoveCommand {
+        fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
             self.0.borrow_mut().push((view.tick, view.me.energy));
             MoveCommand::default()
         }
@@ -3668,7 +4129,7 @@ mod tests {
         fn version(&self) -> &str {
             "0"
         }
-        fn controller(&self, _: usize, _: &UnitSpec) -> Box<dyn Controller> {
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
             Box::new(EnergyLog(self.0.clone()))
         }
     }

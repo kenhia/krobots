@@ -505,7 +505,7 @@ mod tests {
         // Anticlockwise on screen with y down: +π/2 points toward −y.
         let up = Vec2::from_heading(PI / 2.0);
         assert!(close(up.x, 0.0) && close(up.y, -1.0));
-        // −π/2 is toward +y (gate 3's inward heading, ref-6 §9.1).
+        // −π/2 is toward +y.
         let down = Vec2::from_heading(-PI / 2.0);
         assert!(close(down.y, 1.0));
     }
@@ -513,9 +513,9 @@ mod tests {
     #[test]
     fn polygon_accepts_either_winding_and_refuses_concave() {
         let tri = vec![
-            Vec2::new(1100.0, 150.0),
-            Vec2::new(1200.0, 170.0),
-            Vec2::new(1130.0, 260.0),
+            Vec2::new(3.0, 1.0),
+            Vec2::new(17.0, 4.0),
+            Vec2::new(8.0, 13.0),
         ];
         let mut rev = tri.clone();
         rev.reverse();

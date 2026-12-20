@@ -25,7 +25,7 @@
 
 use crate::geom::{Circle, ConvexPolygon, Shape, Vec2};
 use crate::unit::UnitSpec;
-use std::f64::consts::{PI, TAU};
+pub use krobots_api::movement::{wrap_heading, MoveCommand};
 
 /// How close counts as touching, metres. A numerical convention of this
 /// build, not a rule: positions that should be exactly in contact can end a
@@ -46,15 +46,6 @@ pub const TANGENT_EPSILON: f64 = 1e-12;
 /// contacts that are simultaneous in exact arithmetic can be computed a few
 /// ulps apart.
 pub const TIME_EPSILON: f64 = 1e-12;
-
-/// A movement command (ref-6 §5, §6 "one movement command").
-#[derive(Clone, Copy, Debug, PartialEq, Default)]
-pub struct MoveCommand {
-    /// Target speed, m/tick; negative for reverse.
-    pub target_speed: f64,
-    /// Turn this tick, radians; positive is anticlockwise on screen.
-    pub turn: f64,
-}
 
 /// The movement figures of one unit (from [`UnitSpec`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,25 +159,6 @@ impl MoveOutcome {
     pub fn stopped(&self) -> bool {
         !self.stopped_by.is_empty()
     }
-}
-
-impl MoveCommand {
-    /// The command if both figures are finite; otherwise zero target speed
-    /// and zero turn, and `true` for a controller fault. An engine safety
-    /// convention, not a rule (checkpoint 2 review M6): one controller's
-    /// bad arithmetic must not put a NaN into the shared simulation.
-    pub fn sanitized(self) -> (Self, bool) {
-        if self.target_speed.is_finite() && self.turn.is_finite() {
-            (self, false)
-        } else {
-            (Self::default(), true)
-        }
-    }
-}
-
-/// Wraps a heading into `[−π, π)`.
-pub fn wrap_heading(h: f64) -> f64 {
-    (h + PI).rem_euclid(TAU) - PI
 }
 
 /// Recharges energy for one tick, never above capacity (ref-6 §4.3).
@@ -602,6 +574,7 @@ mod tests {
     use crate::geom::Rect;
     use crate::reference;
     use crate::unit::Rules;
+    use std::f64::consts::{PI, TAU};
 
     fn mob(spec: &UnitSpec) -> Mobility {
         Mobility::of(spec)
@@ -1120,6 +1093,7 @@ mod tests {
 mod cp2_tests {
     use super::*;
     use crate::unit::Rules;
+    use std::f64::consts::PI;
 
     /// Every stopping contact reported for an outcome, canonically sorted.
     fn stops_of(o: &MoveOutcome) -> Vec<Stop> {
@@ -1603,6 +1577,7 @@ mod cp2_tests {
 mod cp3_tests {
     use super::*;
     use crate::unit::Rules;
+    use std::f64::consts::PI;
     use std::sync::mpsc;
     use std::time::Duration;
 

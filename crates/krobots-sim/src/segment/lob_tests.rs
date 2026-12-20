@@ -2,7 +2,7 @@
 //! and its records, and fairness. Each test quotes the rule it checks.
 
 use super::combat_tests::{index, run_to, unit};
-use super::firing_tests::{energy_after_recharge, idle, lob, recorders, seen};
+use super::firing_tests::{energy_after_recharge, idle, lob, recorders, recorders_drawing, seen};
 use super::tests::{duel_rules, hit};
 use super::*;
 use crate::config::MatchParams;
@@ -1007,4 +1007,305 @@ fn a_lob_due_after_the_last_tick_never_lands() {
     assert_eq!(h, vec![(5999, 5959, 0)]);
     let air: Vec<(u32, u32)> = s.in_flight().iter().map(|l| (l.tick, l.lands_on)).collect();
     assert_eq!(air, vec![(5960, 6000)]);
+}
+
+/// ref-10 §9.6, T20 [council]: "The optional targeting annotation on a lob
+/// request is a team-local enemy contact identity. For an accepted launch,
+/// look it up in the firing team's step-2 picture for that tick. Record
+/// whether the contact exists, whether its last observation was this tick
+/// and whether its last observed velocity was zero. [...] Record an
+/// unknown supplied identity separately from an omitted annotation." And
+/// "The annotation has no effect on request validation, firing results,
+/// random draws, impact, scoring, observations or coach orders."
+#[test]
+fn a_lobs_targeting_annotation_is_recorded_and_changes_nothing() {
+    use crate::catalogue::{Chassis, ComponentId::*, Mount};
+    use crate::unit::{CustomDesign, Part};
+    // A mortar that can see 260 m ahead, and the enemy 200 m away.
+    let spotter = || {
+        UnitChoice::Custom(CustomDesign::new(
+            "Spotter mortar",
+            Chassis::M,
+            vec![
+                Part::new(D1),
+                Part::new(P1),
+                Part::new(L1),
+                Part::sensor(S2, Mount::Front),
+            ],
+        ))
+    };
+    let mut field = range_field();
+    field.gates[1] = Gate::with_cell_pads(
+        2,
+        Rect::from_corners(Vec2::new(300.0, 80.0), Vec2::new(330.0, 140.0)),
+        Inward::MinusX,
+        30.0,
+    );
+    let play = |annotate: bool| {
+        let (one, _) = recorders(
+            1,
+            spotter(),
+            2,
+            move |k, v| {
+                let aim = |p: Vec2, target| FireRequest {
+                    target: if annotate { target } else { None },
+                    ..lob(p.x, p.y)
+                };
+                match (v.tick, k) {
+                    (1, 0) => vec![lob(315.0, 95.0)],
+                    (1, 1) => vec![aim(Vec2::new(315.0, 125.0), Some(ContactId(77)))],
+                    (90, 0) => v
+                        .picture
+                        .contacts
+                        .first()
+                        .map(|o| aim(o.pos, Some(o.contact)))
+                        .into_iter()
+                        .collect(),
+                    _ => Vec::new(),
+                }
+            },
+            still,
+        );
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            field.clone(),
+            vec![one, idle(2, UnitChoice::Trooper, 2)],
+            3,
+        )
+        .unwrap();
+        // Tick 90 played (L1's cooldown is 80): the picture is the one its
+        // controllers had.
+        run_to(&mut s, 90);
+        let contacts = s.picture(1).unwrap().contacts.clone();
+        (s, contacts)
+    };
+    let (s, at_90) = play(true);
+    let source = |k: usize, tick: u32| Source {
+        gate: 1,
+        roster_index: k,
+        emitter: 0,
+        launch_tick: tick,
+        weapon: Weapon::Lob,
+    };
+    let notes = &s.metrics().annotations;
+    assert_eq!(notes[&source(0, 1)], Annotation::Omitted);
+    assert_eq!(notes[&source(1, 1)], Annotation::Unknown(ContactId(77)));
+    let o = at_90.first().expect("the mortar's team sees the enemy");
+    assert_eq!(
+        notes[&source(0, 90)],
+        Annotation::Known {
+            contact: o.contact,
+            current: o.tick == 90,
+            still: o.velocity == Vec2::default(),
+        }
+    );
+    // Without the annotations the play is the same: only the records and
+    // the hash that covers them differ.
+    let (plain, _) = play(false);
+    assert_eq!(plain.lobs(), s.lobs());
+    assert_eq!(plain.hits(), s.hits());
+    assert_eq!(plain.units(), s.units());
+    assert_eq!(plain.scores(), s.scores());
+    assert_eq!(plain.metrics().aim, s.metrics().aim);
+    assert!(plain
+        .metrics()
+        .annotations
+        .values()
+        .all(|a| *a == Annotation::Omitted));
+    assert_ne!(plain.state_hash(), s.state_hash());
+}
+
+/// Astra, sprint 006 checkpoint 2, J7 "Extra draws" (ref-10 §6, T13: "One
+/// controller consumes 1,000 additional draws and returns identical
+/// commands. Every other program's draws and every corresponding combat
+/// and scatter draw remain unchanged."): two light mortars land accepted
+/// lobs among the enemy, and one of them draws 1,000 more numbers on every
+/// call. The lobs' scatter, flight, impact and blast results are the same.
+#[test]
+fn extra_team_draws_change_no_lob() {
+    let play = |extra: u64| {
+        let (one, _) = recorders_drawing(
+            1,
+            light_mortar(),
+            2,
+            |k, v| {
+                if v.tick == 1 {
+                    vec![lob(415.0, if k == 0 { 95.0 } else { 125.0 })]
+                } else {
+                    Vec::new()
+                }
+            },
+            still,
+            move |k| if k == 0 { extra } else { 1 },
+        );
+        let mut s = Segment::new_unvalidated(
+            duel_rules(),
+            range_field(),
+            vec![one, idle(2, UnitChoice::Trooper, 2)],
+            9,
+        )
+        .unwrap();
+        run_to(&mut s, 60);
+        s
+    };
+    let plain = play(0);
+    let busy = play(1000);
+    assert_eq!(plain.lobs().len(), 2, "both launches accepted");
+    assert!(plain.in_flight().is_empty(), "both landed");
+    assert!(!plain.hits().is_empty(), "the blasts reach the enemy");
+    assert_eq!(plain.lobs(), busy.lobs(), "scatter, flight and impact");
+    assert_eq!(plain.hits(), busy.hits());
+    assert_eq!(plain.units(), busy.units());
+    assert_eq!(plain.scores(), busy.scores());
+    assert_eq!(plain.scoring_record(), busy.scoring_record());
+    let others = |s: &Segment| -> Vec<_> {
+        s.draws()
+            .into_iter()
+            .filter(|d| d.role != crate::random::Role::Controller(0))
+            .collect()
+    };
+    assert!(!others(&plain).is_empty());
+    assert_eq!(others(&plain), others(&busy));
+    assert_eq!(
+        busy.draws().len() - plain.draws().len(),
+        61 * 1000,
+        "a thousand more on each of ticks 0 to 60"
+    );
+    assert_ne!(plain.state_hash(), busy.state_hash());
+}
+
+/// Ref-10 §9.6 [council] (sprint 006 checkpoint 2, T20): "An annotation
+/// supplied with a beam request is ignored and produces no fault or
+/// targeting record." And T20 [council]: the annotation is looked up "for
+/// an accepted launch", so a refused launch records nothing either. Both
+/// leave the whole state, hash included, as it is without them.
+#[test]
+fn annotations_on_beams_and_refused_launches_are_ignored() {
+    let play = |annotate: bool| {
+        let target = annotate.then_some(ContactId(4));
+        let (beams, _) = recorders(
+            1,
+            UnitChoice::Trooper,
+            1,
+            move |_, v| {
+                if v.tick == 1 {
+                    vec![FireRequest {
+                        target,
+                        ..FireRequest::beam(0, 0.0)
+                    }]
+                } else {
+                    Vec::new()
+                }
+            },
+            still,
+        );
+        let (mortars, log) = recorders(
+            2,
+            light_mortar(),
+            1,
+            move |_, v| {
+                if v.tick == 1 {
+                    // Beyond the mortar's reach: refused.
+                    vec![FireRequest {
+                        target,
+                        ..lob(990.0, 95.0)
+                    }]
+                } else {
+                    Vec::new()
+                }
+            },
+            still,
+        );
+        let mut s =
+            Segment::new_unvalidated(duel_rules(), range_field(), vec![beams, mortars], 9).unwrap();
+        run_to(&mut s, 3);
+        (s, log)
+    };
+    let (plain, _) = play(false);
+    let (noted, log) = play(true);
+    assert!(matches!(
+        seen(&log, 0, 2).results[..],
+        [FireResult::Refused(_)]
+    ));
+    assert_eq!(noted.shots().len(), 1, "the beam fired");
+    assert!(noted.lobs().is_empty());
+    assert!(noted.metrics().annotations.is_empty());
+    assert_eq!(noted.metrics().teams, plain.metrics().teams);
+    assert_eq!(noted.state_hash(), plain.state_hash());
+}
+
+/// T20 with a stale moving contact: the enemy backs out of the mortar's
+/// sight, and a lob annotated with its contact records that the contact
+/// exists, was not seen this tick and was last seen moving.
+#[test]
+fn an_annotation_naming_a_stale_moving_contact_records_it_so() {
+    use crate::catalogue::{Chassis, ComponentId::*, Mount};
+    use crate::unit::{CustomDesign, Part};
+    // A mortar that can see 260 m ahead; the enemy starts 200 m away.
+    let spotter = UnitChoice::Custom(CustomDesign::new(
+        "Spotter mortar",
+        Chassis::M,
+        vec![
+            Part::new(D1),
+            Part::new(P1),
+            Part::new(L1),
+            Part::sensor(S2, Mount::Front),
+        ],
+    ));
+    let (one, _) = recorders(
+        1,
+        spotter,
+        1,
+        |_, v| {
+            if v.tick == 90 {
+                v.picture
+                    .contacts
+                    .first()
+                    .map(|o| FireRequest {
+                        target: Some(o.contact),
+                        ..lob(o.pos.x, o.pos.y)
+                    })
+                    .into_iter()
+                    .collect()
+            } else {
+                Vec::new()
+            }
+        },
+        still,
+    );
+    // The enemy reverses away from the mortar, out of its sensor's reach.
+    let (two, _) = recorders(2, UnitChoice::Trooper, 1, |_, _| Vec::new(), |_, _| -99.0);
+    let mut field = range_field();
+    field.gates[1] = Gate::with_cell_pads(
+        2,
+        Rect::from_corners(Vec2::new(300.0, 80.0), Vec2::new(330.0, 140.0)),
+        Inward::MinusX,
+        30.0,
+    );
+    let mut s = Segment::new_unvalidated(duel_rules(), field, vec![one, two], 3).unwrap();
+    run_to(&mut s, 90);
+    let o = s
+        .picture(1)
+        .unwrap()
+        .contacts
+        .first()
+        .cloned()
+        .expect("seen once");
+    assert!(o.tick < 90, "stale on tick 90: last seen {}", o.tick);
+    assert_ne!(o.velocity, Vec2::default(), "last seen moving");
+    let source = Source {
+        gate: 1,
+        roster_index: 0,
+        emitter: 0,
+        launch_tick: 90,
+        weapon: Weapon::Lob,
+    };
+    assert_eq!(
+        s.metrics().annotations[&source],
+        Annotation::Known {
+            contact: o.contact,
+            current: false,
+            still: false,
+        }
+    );
 }

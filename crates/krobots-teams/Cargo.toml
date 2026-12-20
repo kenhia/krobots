@@ -6,8 +6,10 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# The rules crate only. A team sees the game through the interface the rules
-# give a controller; it never depends on the runner, the window or another
-# team's crate.
+# The api crate only, and nothing else in any dependency table: it is the
+# boundary the compiler holds (ruleset v11 §6.2; sprint 006, review T9). A
+# team never depends on the simulator, the runner, the window or another
+# team's crate. crates/krobots-run/tests/boundary.rs fails, from Cargo's
+# own metadata, if this list grows or the dependency changes kind.
 [dependencies]
-krobots-sim = { path = "../krobots-sim" }
+krobots-api = { path = "../krobots-api" }

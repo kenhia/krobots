@@ -4,7 +4,7 @@ Status: ref-10 is ref-9 plus the text Astra and Claude agreed before the
 coach and orders build ([reviews/coach-orders-pre-astra.md](reviews/coach-orders-pre-astra.md),
 T1 to T20), mostly in §6, with helpers in §1 and §2, the scout in §8.1 and
 instrumentation in §9.5 and §9.6. Each addition is marked "ref-10 [council]"
-with its T number; Ken has not ruled on them. Nothing is deleted and no
+with its T number. Ken's rulings on the coach and orders text are recorded in `ken-on-coach-orders-text.md`. Sprint 006 implements draft v11 and ref-10, with the fixed XS spec scout controller deferred to sprint 007. Nothing is deleted and no
 number changes. Where a ref-10 passage restates an older bullet of §6 more
 exactly (the default order), the older bullet is left in place and the
 ref-10 passage governs the build. ref-9 is frozen as
@@ -153,6 +153,12 @@ ref-10 [council] (T11, cell bounds): For cell `(row, column)` the field bounds
 are `column × W/4` to `(column + 1) × W/4` in x and `row × H/4` to `(row + 1)
 × H/4` in y. Its centre is the midpoint of those bounds. Cell membership
 follows the grid-line convention above.
+
+ref-10 [council] (sprint 006 checkpoint 1, H5): For floating-point
+evaluation, calculate each internal division once as the corresponding cell
+boundary. A coordinate equal to that calculated boundary belongs to the cell
+on its right or below it. Use the same boundaries for cell membership and cell
+bounds, without a geometric tolerance.
 
 ### 2.1 Deployment
 
@@ -654,9 +660,12 @@ on deployment. A controller retains its private state through stun and reboot.
 A coach retains its private state between calls for the segment. Neither
 retains state into another segment.
 
-Program and controller construction must be deterministic from the fixed team
-program, its parameters and the permitted roster information. Construction
-supplies no additional observation or communication channel.
+ref-10 [council] (T3, as amended at sprint 006 checkpoint 1, H8): Program and
+controller construction must be deterministic from the fixed team program, its
+parameters, the team's permitted roster and deployment information, the
+starting field information specified in ruleset §2 and the public mechanics
+specified in ruleset §6.2. Construction supplies no dynamic observation,
+private random draw or additional communication channel.
 
 ref-10 [agreed] (T4, addressing): An order addresses one unit by its
 zero-based position in the team's deployment roster. One coach call supplies
@@ -708,6 +717,11 @@ A controller receives its standing order on every call. Reissuing an identical
 order supplies no additional signal. Team-written controllers determine how to
 act on their orders, including the default order.
 
+ref-10 [council] (sprint 006 checkpoint 2, line 1): Replacements for disabled
+roster positions are validated and recorded normally. An accepted replacement
+updates the standing order available to the coach. A disabled unit never acts
+on that order.
+
 ref-10 [agreed] (T7, refused orders): An order for the wrong kind of unit, an
 unsupported mode, an invalid target reference, or an invalid point is refused.
 The previous standing order remains in force. Record one coach fault for that
@@ -729,6 +743,10 @@ including the current tick if the unit is active. Both the movement and firing
 portions of that execution receive the same notice. Waiting and stunned units
 retain pending notices until deployment or reboot, subject to intervening
 coach decisions. A disabled unit receives no further notices.
+
+ref-10 [council] (sprint 006 checkpoint 2, J6): Disablement clears any
+undelivered order-refusal notice. Subsequent refused replacements for that
+roster position are recorded without creating a notice.
 
 A refusal does not change the standing order. A team-written controller
 decides how to respond to the notice.
@@ -784,6 +802,10 @@ Record coach calls, accepted order replacements and coach faults per team, and
 controller calls and controller faults per unit. Record the unmetered
 designation with every result. Execution timing collected for engineering
 purposes is excluded from game decisions and deterministic replay comparison.
+
+ref-10 [council] (sprint 006 checkpoint 2, line 4): Count one controller
+invocation for the movement and firing portions together. Count an attempted
+invocation once even if it fails.
 
 ref-10 [agreed] (T15): A non-finite movement command is handled by the
 existing whole-command replacement rule. A non-finite firing aim is handled
@@ -1141,6 +1163,9 @@ The annotation has no effect on request validation, firing results, random
 draws, impact, scoring, observations or coach orders. It is retained only for
 instrumentation and replay. Determine whether each hit finished a stunned unit
 independently under the ordinary combat rules.
+
+ref-10 [council] (sprint 006 checkpoint 2, line 7): An annotation supplied
+with a beam request is ignored and produces no fault or targeting record.
 
 ## 10. What the numbers are meant to do
 

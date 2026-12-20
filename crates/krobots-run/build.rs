@@ -29,6 +29,8 @@ fn main() {
         "../../.git/HEAD",
         "../../.git/refs/heads",
         "../../.git/index",
+        "../krobots-api/src",
+        "../krobots-api/Cargo.toml",
         "../krobots-sim/src",
         "../krobots-teams/src",
         "src",
