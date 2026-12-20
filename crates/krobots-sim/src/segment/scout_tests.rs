@@ -823,3 +823,116 @@ fn the_fixed_controller_is_the_same_under_any_team_program() {
     // The scouts' declared states agree (the others declare nothing).
     assert_eq!(states_a, states_b);
 }
+
+// ------------------------------------------- the benchmark (§12) ---
+
+thread_local! {
+    /// Every timed scout call's duration, in nanoseconds.
+    static TIMINGS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// A scout controller, cached or not, with every call timed.
+struct Timed(krobots_scout::ScoutController);
+
+impl Controller for Timed {
+    fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
+        let start = std::time::Instant::now();
+        let c = self.0.command(view, draws);
+        let ns = start.elapsed().as_nanos() as u64;
+        TIMINGS.with(|t| t.borrow_mut().push(ns));
+        c
+    }
+    fn replay_state(&self) -> Vec<u64> {
+        self.0.replay_state()
+    }
+}
+
+fn timed_cached(setup: &UnitSetup) -> Box<dyn Controller> {
+    Box::new(Timed(krobots_scout::ScoutController::new(setup)))
+}
+
+fn timed_uncached(setup: &UnitSetup) -> Box<dyn Controller> {
+    Box::new(Timed(krobots_scout::ScoutController::uncached(setup)))
+}
+
+/// Every scout of a Scout net team sent to a fresh pseudo-random point of
+/// the field every 200 ticks, keep-away on for the even roster positions.
+fn waypoints(seed: u64, ticks: u32) -> Vec<(u32, usize, Order)> {
+    let mut x = seed;
+    let mut next = move || {
+        x = x
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut script = Vec::new();
+    for t in (0..ticks).step_by(200) {
+        for k in 0..10 {
+            let p = (50.0 + 1300.0 * next(), 50.0 + 800.0 * next());
+            script.push((t, k, go(p.0, p.1, k % 2 == 0)));
+        }
+    }
+    script
+}
+
+/// The benchmark with ten scouts a team (scout-1 §12): three Scout net
+/// teams on Crossroads, thirty scouts roaming the field under orders
+/// renewed every 200 ticks, half of them with keep-away. It prints the
+/// cost of the scouts' calls, cached for the whole segment and uncached for
+/// its first 1000 ticks. Release build only:
+/// `cargo test --release -p krobots-sim ten_scouts -- --ignored --nocapture`.
+#[test]
+#[ignore = "a benchmark: run it in release, by name"]
+fn ten_scouts_a_team_benchmark() {
+    let run = |factory: crate::segment::ScoutFactory, ticks: u32| {
+        TIMINGS.with(|t| t.borrow_mut().clear());
+        let team = |gate: u32| TeamEntry {
+            entrant: u64::from(gate),
+            gate,
+            roster: reference::scout_net(),
+            program: Box::new(Scripted {
+                name: "net",
+                draws: false,
+                script: waypoints(u64::from(gate), ticks),
+            }),
+        };
+        let mut s = Segment::new(
+            Rules::ref9(),
+            Field::crossroads(),
+            vec![team(1), team(2), team(3)],
+            1,
+        )
+        .expect("valid");
+        s.scout_factory = factory;
+        let start = std::time::Instant::now();
+        while !s.finished() && s.tick() < ticks {
+            s.step();
+        }
+        let wall = start.elapsed();
+        assert!(s.failure().is_none());
+        let mut ns = TIMINGS.with(|t| t.borrow().clone());
+        ns.sort_unstable();
+        let total: u64 = ns.iter().sum();
+        let pick = |q: f64| ns[((ns.len() - 1) as f64 * q) as usize] as f64 / 1000.0;
+        println!(
+            "{} ticks: wall {:.2} s, scout calls {}, in scout calls {:.2} s \
+             ({:.0}% of wall), per call mean {:.1} us, median {:.1} us, \
+             p99 {:.1} us, max {:.1} us",
+            s.tick(),
+            wall.as_secs_f64(),
+            ns.len(),
+            total as f64 / 1e9,
+            100.0 * total as f64 / 1e9 / wall.as_secs_f64(),
+            total as f64 / ns.len() as f64 / 1000.0,
+            pick(0.5),
+            pick(0.99),
+            pick(1.0),
+        );
+    };
+    println!("cached:");
+    run(timed_cached, 6000);
+    println!("cached, first 1000 ticks:");
+    run(timed_cached, 1000);
+    println!("uncached, first 1000 ticks:");
+    run(timed_uncached, 1000);
+}

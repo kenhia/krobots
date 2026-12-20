@@ -330,3 +330,63 @@ on all five; Ken has not ruled on any of them:
    their coordinates' bits are equal, whichever order forms supplied them.
 
 `just check`: green, 505 tests.
+
+The fixes are commit `553bbf7`.
+
+### Checkpoint 3: the wrap-up
+
+**The benchmark** (§12: "a benchmark with ten scouts a team before any
+finer grid is considered"). This is `just bench-scouts`, the ignored test
+`ten_scouts_a_team_benchmark`. It runs three Scout net teams on
+Crossroads: thirty scouts, each sent to a fresh pseudo-random point of the
+field every 200 ticks, half of them with keep-away on. The teams' other
+units hold still and nobody fires. Every scout call is timed. Release
+build on cleo:
+
+| Run | Ticks | Wall | Scout calls | In scout calls | Mean | Median | p99 | Max |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| cached | 6000 | 56.3 s | 179,730 | 54.3 s (96%) | 302 µs | 29 µs | 1.33 ms | 5.4 ms |
+| cached | 1000 | 10.0 s | 29,730 | 9.7 s (96%) | 325 µs | 25 µs | 1.82 ms | 3.4 ms |
+| uncached | 1000 | 39.2 s | 29,730 | 38.8 s (99%) | 1304 µs | 1755 µs | 2.76 ms | 4.2 ms |
+
+The caches buy about four times. The median call is cheap: the layer, the
+heat map and the searches are reused. The mean is set by calls that must
+search again, and those are mostly a scout with keep-away on whose threat
+set moved, since every moving observed enemy changes the heat map. In play
+the cost scales with the number of scouts. Hunter against Hunter with
+Scout net (twenty scouts, fighting) takes 16.4 s for 5495 ticks; Wanderer
+against Wanderer with Scout net takes 1.6 s for 6000 ticks, because its
+scouts are never ordered and hold at their pads.
+
+On the question the case asks: a finer grid should not be considered on
+this evidence. At 10 m a thirty-scout segment already costs about a minute
+of one core. A 5 m grid has four times the nodes and edges, and the search
+cost grows at least that much. Whether a minute is acceptable league
+throughput is Ken's call: korg work item 5606.
+
+**The published specification.** `crates/krobots-scout/SPECIFICATION.md`
+is the copy for managers, beside the source. It has its own header, and
+below that it is the council's text word for word, clarifications
+included; a test (`krobots-scout/tests/specification.rs`) fails if the two
+drift. The crate has a README, and the teams README links the
+specification where it explains that a team's scouts are not driven by its
+own code.
+
+**Hunter and Wanderer.** Hunter's controller loses its branch for scout
+orders, which became unreachable at checkpoint 1: a scout order is never
+given to a unit Hunter's controller runs, and the match arm now holds at
+the pad with a comment saying why. Play is unchanged and the versions
+stand. Both READMEs now say the XS spec scouts run `scout-1`. Hunter's
+coach orders them `GoTo` the waypoint with keep-away on; Wanderer has no
+coach, so its scouts keep their default order and stay at their pads.
+
+**Docs.** CLAUDE.md (status, versions, the new crate, `just bench-scouts`,
+the specification under "Read first") and the roadmap (sprint 007 and step
+3 done; next, armed contention).
+
+**Left as it is:** the reference configuration's header still says the
+simulator follows ref-10 "until the builds land: the scout order in sprint
+007". This sprint may not edit the reference configuration, so the
+council's next revision should update it.
+
+`just check`: green, 506 tests passed and 1 ignored (the benchmark), 1 min 34 s.

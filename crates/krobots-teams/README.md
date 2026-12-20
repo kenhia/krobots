@@ -25,6 +25,12 @@ and their transcripts may be checked for it.
 | Wanderer | test team: patrols a ring, shoots whatever is in range; no coach | [`src/internal/wanderer/`](src/internal/wanderer/README.md) |
 | Hunter | test team: a coached pack that hunts the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
 
+A team's XS spec scouts are not driven by its own code: every one runs the
+league's fixed controller, `scout-1`, which the team steers only with its
+coach's scout orders. What that controller does is published in
+[`krobots-scout/SPECIFICATION.md`](../krobots-scout/SPECIFICATION.md),
+beside its source.
+
 Each team's folder starts with a README saying what the team tries to do,
 how it decides, and what it deliberately does not do. Read that first, then
 `mod.rs` (the team program), then the coach and the controller.
