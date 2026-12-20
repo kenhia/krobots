@@ -352,7 +352,7 @@ build on cleo:
 The caches buy about four times. The median call is cheap: the layer, the
 heat map and the searches are reused. The mean is set by calls that must
 search again, and those are mostly a scout with keep-away on whose threat
-set moved, since every moving observed enemy changes the heat map. In play
+set moved in a way that changed its heat map. In play
 the cost scales with the number of scouts. Hunter against Hunter with
 Scout net (twenty scouts, fighting) takes 16.4 s for 5495 ticks; Wanderer
 against Wanderer with Scout net takes 1.6 s for 6000 ticks, because its
@@ -360,8 +360,9 @@ scouts are never ordered and hold at their pads.
 
 On the question the case asks: a finer grid should not be considered on
 this evidence. At 10 m a thirty-scout segment already costs about a minute
-of one core. A 5 m grid has four times the nodes and edges, and the search
-cost grows at least that much. Whether a minute is acceptable league
+of one core. A 5 m grid has approximately four times as many nodes and
+edges. Its actual search cost needs measurement. The present throughput
+gives us no reason to refine the grid yet. Whether a minute is acceptable league
 throughput is Ken's call: korg work item 5606.
 
 **The published specification.** `crates/krobots-scout/SPECIFICATION.md`
@@ -384,9 +385,11 @@ coach, so its scouts keep their default order and stay at their pads.
 the specification under "Read first") and the roadmap (sprint 007 and step
 3 done; next, armed contention).
 
-**Left as it is:** the reference configuration's header still says the
-simulator follows ref-10 "until the builds land: the scout order in sprint
-007". This sprint may not edit the reference configuration, so the
-council's next revision should update it.
+**Repaired in passing** (at the final review, authorised by the overseer):
+the reference configuration's header and the ruleset's both still said
+the simulator followed ref-10. Each now says it implements draft v11 with
+ref-11's scout order (`CONFIG_VERSION` `ref-11-scout`, sprint 007), and
+that armed contention (work item 5600) is still to be built. Only that
+sentence changed in each.
 
 `just check`: green, 506 tests passed and 1 ignored (the benchmark), 1 min 34 s.

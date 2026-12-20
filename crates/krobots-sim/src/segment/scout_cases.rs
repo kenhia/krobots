@@ -962,14 +962,16 @@ fn a_flag_only_replacement_while_travelling_or_stalled() {
 #[test]
 fn a_flag_only_replacement_while_escaping_or_yielding() {
     // Escaping: the destination is 15 m inside the hot region. With
-    // keep-away it escapes beyond 160 m; switched off, it travels back to D
-    // and rests there while the threat is still observed.
+    // keep-away it escapes; 4 m on its way out, still hot, the flag is
+    // switched off, and it travels back to D and rests there while the
+    // threat is still observed.
     let enemy = Vec2::new(335.0, 465.0);
     let d = Vec2::new(480.0, 465.0);
     let mut b = Bench::new(d, 0.0, go_to(d.x, d.y, true));
     b.watched = vec![(1, enemy)];
-    b.run(100, |b| b.holding() && b.me().pos != d);
-    assert!(b.me().pos.dist(enemy) >= 160.0);
+    b.run(100, |b| b.me().pos.dist(d) >= 4.0);
+    assert!(b.me().pos.dist(enemy) < 160.0, "still hot");
+    assert!(b.cached.inspection().escape, "escaping when replaced");
     b.order = go_to(d.x, d.y, false);
     b.step();
     assert!(!b.cached.inspection().escape);

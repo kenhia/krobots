@@ -15,8 +15,9 @@ the reading of the reference swarm (§9.5) are [council]. His third ruling, keep
 In §9.6 the first two bullets and one paragraph, all council text, are
 replaced; in §9.5 one sentence is. The [agreed] line in §3.1 is left in
 place with its amendment below it. v11 is frozen as
-`drafts/ruleset-v11.md`. **The simulator still implements draft v11 and
-ref-10** until armed contention is built in its own sprint.
+`drafts/ruleset-v11.md`. **The simulator implements draft v11 with
+ref-11's scout order** (`CONFIG_VERSION` `ref-11-scout`, sprint 007); armed
+contention (korg work item 5600) is still to be built.
 
 Draft v11, as it stood:
 

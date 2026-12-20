@@ -45,7 +45,9 @@ Then it sends, only where a unit's standing order would change:
 - the pack `ATTACK` the waypoint, with the focus as target;
 - the spotters `SCOUT` towards the waypoint;
 - the scouts `GoTo` the waypoint, with keep-away on (`ScoutOrder::go_to`):
-  they scout ahead and stay 160 m from active enemies they have seen;
+  they scout ahead and attempt to stay 160 m from active enemies in the
+  team's recent observations (not guaranteed: they can be trapped or
+  caught);
 - the reserve `RETREAT` to the team's own gate.
 
 A pack unit down to a third of its integrity or less moves to the reserve;

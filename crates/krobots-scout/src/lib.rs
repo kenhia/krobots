@@ -173,7 +173,8 @@ impl ScoutState {
 
 /// What the last call's plan chose, for inspection by tests and tools. It
 /// is derived from the view and the declared state on every call, so it is
-/// neither state nor declared (§9).
+/// neither state nor declared (§9). Test support.
+#[doc(hidden)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Inspection {
     /// Whether the scout was in escape mode.
@@ -212,7 +213,8 @@ impl ScoutController {
 
     /// An uncached controller resumed from a declared state: the state a
     /// replay restores. Its next call is the call a controller holding
-    /// `state` would make.
+    /// `state` would make. Test support.
+    #[doc(hidden)]
     pub fn resumed(setup: &UnitSetup, state: ScoutState) -> Self {
         Self {
             state,
@@ -220,7 +222,8 @@ impl ScoutController {
         }
     }
 
-    /// What the last call's plan chose.
+    /// What the last call's plan chose. Test support.
+    #[doc(hidden)]
     pub fn inspection(&self) -> Inspection {
         self.inspection
     }

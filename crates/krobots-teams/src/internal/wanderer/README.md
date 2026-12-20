@@ -60,8 +60,9 @@ ignored.
 - **No different behaviour per unit kind.** Its controller runs every unit
   but the XS spec scouts, which run the league's fixed controller
   (`scout-1`, [specification](../../../../krobots-scout/SPECIFICATION.md)).
-  With no coach to order them, Wanderer's scouts keep their default order
-  and stay at their pads.
+  With no coach to order them, Wanderer's scouts keep their default order:
+  they attempt to stay at their pads and still apply keep-away, so they
+  can be driven off. Neither is guaranteed.
 
 ## Version 3
 

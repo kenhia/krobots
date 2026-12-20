@@ -23,6 +23,11 @@ fn the_published_copy_is_the_councils_text() {
         text[i..].to_string()
     };
     assert_eq!(body(&published), body(&council));
-    assert!(published.starts_with("# XS spec scout controller: specification (scout-1)"));
-    assert!(published.contains(&format!("`{}`", krobots_scout::VERSION)));
+    // The publication header names the released version.
+    let header = &published[..published.find(start).expect("the body")];
+    assert!(header.starts_with(&format!(
+        "# XS spec scout controller: specification ({})",
+        krobots_scout::VERSION
+    )));
+    assert!(header.contains(&format!("`{}`", krobots_scout::VERSION)));
 }
