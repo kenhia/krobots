@@ -1,4 +1,24 @@
-# krobots ruleset — draft v11
+# krobots ruleset — draft v12
+
+Status: draft v12, 2026-12-20. This is v11 plus two rulings Ken made after
+reading the scout controller specification
+([notes/ken-on-scout-spec.md](notes/ken-on-scout-spec.md), verbatim; the
+council's text is in
+[../scout-controller/reviews/ken-notes-1-astra.md](../scout-controller/reviews/ken-notes-1-astra.md)).
+Only an armed unit keeps its team in contention, whatever the scores (§9.6,
+with §9.5, §10.3 and §11.1), and a competitive entry must contain at least
+one armed unit (§3.1). Ken's two ruleset decisions are marked "v12
+[agreed]"; the exact wording is Astra's. The qualification concerning the
+future bench (§11.1), the additional statistical definitions (§9.5) and
+the reading of the reference swarm (§9.5) are [council]. His third ruling, keep-away as a setting on the scout's
+`GoTo`, is in reference configuration ref-11 and the scout specification.
+In §9.6 the first two bullets and one paragraph, all council text, are
+replaced; in §9.5 one sentence is. The [agreed] line in §3.1 is left in
+place with its amendment below it. v11 is frozen as
+`drafts/ruleset-v11.md`. **The simulator still implements draft v11 and
+ref-10** until armed contention is built in its own sprint.
+
+Draft v11, as it stood:
 
 Status: draft v11, 2026-12-19. This is v10 plus the text Astra and Claude
 agreed before the coach and orders build, so that build would not have to
@@ -241,6 +261,16 @@ free-form. [Ken]
   emitter. Custom units are chassis S or larger. [Ken]
 - v7: A roster contains at least one unit and at most 24 units. It need not
   contain an armed unit. [agreed]
+- v12 [agreed] (one armed unit per competitive entry, Ken 2026-12-20;
+  amends the v7 bullet above): A roster contains at least one unit and at
+  most 24 units. An individual unit need not carry an emitter. A
+  competitive skirmish entry must contain at least one armed unit as
+  defined in §9.6. Entirely unarmed rosters remain available for
+  non-competitive tests and demonstrations. The condition is enforced when
+  an entry is admitted to a competitive segment, not when a roster is
+  built. (Without it a scouts-only entry would end every two-team segment
+  after tick 0 with no hostile credit, and deny its opponent placement
+  points without playing.)
 
 ### 3.2 Standard units
 
@@ -958,7 +988,9 @@ transcripts may be checked for it.
 From the first build: [council]
 
 - **Reference opponents**, kept permanently and used to test every rule
-  change: a maximum-count swarm of the cheapest legal unit, a heavy beam team,
+  change: a maximum-count swarm of the cheapest legal unit (v12 [council]: read
+  this as a maximum-count swarm of inexpensive units satisfying the
+  competitive entry requirements of §3.1), a heavy beam team,
   a scout-and-artillery team, a fast evasive team, a stationary ambush team, a
   deliberate hider, and past champions. They need not be clever.
 - **Metrics**, reviewed alongside standings: first-contact time, time since
@@ -1027,7 +1059,33 @@ stunned. Record all three counts and elapsed times. Report both reboots
 divided by all stuns and reboots divided by stuns whose outcome was resolved
 before segment end. An empty denominator gives no rate.
 
-Record each team's first elimination tick. For a sole survivor, record its
+v12 [agreed] (armed contention, Ken 2026-12-20; replaces "Record each
+team's first elimination tick."): Record each team's first elimination
+tick, defined as the first tick on which it is out of contention at step 7
+under §9.6. A team can be eliminated while it still has active units.
+
+v12 [council] (statistics for the armed-contention rule; Ken has not ruled
+on these): For each elimination record the number and total remaining
+unawarded value of that team's unarmed units after the tick's combat
+resolution. Record whether the elimination of a team's last qualifying
+armed unit involved a friendly hit. At segment end record each team's
+remaining unawarded value in unarmed units separately from its score. (The
+friendly-hit record watches for a team that is ahead giving up its last
+weapon to end the segment and protect its unarmed units.)
+
+For these statistics, count unarmed units that are active, stunned or
+awaiting deployment, including protected units. Exclude disabled units. Sum
+their exact remaining unawarded values, including the full purchase price
+of any waiting unit. Take the segment-end measurement after the final
+combat resolution and before remaining unawarded value is discarded.
+
+Friendly involvement in elimination is true when at least one valid
+friendly lob hit on the elimination tick struck an armed unit disabled on
+that tick. Include simultaneous hostile and friendly finishes. Beam fouls
+and invalid hits do not count. For a diagnostic entry that began without an
+armed unit, friendly involvement is false.
+
+For a sole survivor, record its
 gross hostile credit through the tick immediately preceding the first opposing
 elimination, and record the credit earned on that elimination tick separately.
 An elimination on tick zero has zero preceding credit. A sole survivor loses
@@ -1042,15 +1100,32 @@ v10 [council]: For the sole-survivor statistic, record a tie for highest score w
 
 v10 [council], replacing the three bullets that stood here:
 
-- A team is in contention if it has at least one active unit, including a
-  protected unit, a stunned unit with a scheduled reboot, or a unit waiting to
-  deploy. A scheduled reboot counts even if its return tick is beyond the
-  segment limit. An unarmed unit counts. A disabled unit, a coach and a lob in
-  flight do not count.
-- Firing starts open. In step 7, after every combat state change and award for
-  this tick, determine all teams' contention together. If at most one team
-  remains in contention, close firing permanently. This does not cancel any
-  shot accepted this tick.
+v12 [agreed] (armed contention, Ken 2026-12-20; the next four bullets
+replace the first two v10 bullets, which said "An unarmed unit counts"):
+
+- A unit is armed if its built design contains at least one beam or lob
+  emitter. Whether it is ready, has sufficient energy, has a legal target or
+  intends to fire does not affect this classification.
+- A team is in contention when it has at least one armed unit that is
+  active, including protected, stunned with a scheduled reboot, or awaiting
+  automatic deployment. A scheduled reboot counts even when its return tick
+  is beyond the segment limit. An unarmed unit in any state, a disabled
+  unit, a coach and a lob in flight do not count.
+- A team leaves contention on the first step 7 at which it has no such
+  armed unit. Leaving contention does not remove its units, end their
+  orders or prevent their ordinary deployment, reboot, sensing, movement,
+  observation or participation in collisions and combat resolution. Its
+  units remain eligible targets under the ordinary rules. Its previously
+  launched lobs and its outstanding scoring contributions retain their
+  ordinary effects.
+- Determine contention for all teams together in step 7 of every tick,
+  beginning on tick 0, after all combat state changes and awards. Firing
+  starts open and closes permanently when at most one team remains in
+  contention, irrespective of the scores. Closure does not cancel a shot
+  already accepted.
+
+v10 [council], continuing:
+
 - While firing is closed, subsequent ticks continue under the ordinary rules
   for deployment, reboot, observations, controller execution, movement,
   energy, broadcasts, impacts and scoring. No new shot may be launched. Lobs
@@ -1086,10 +1161,23 @@ final tick, count the teams still in contention. If exactly one remains, award
 it `min(B, 2 × H)` once, using its final gross hostile credit and the
 configured team budget. Otherwise award no bonus.
 
-A team represented solely by a stunned unit awaiting reboot qualifies. The
-segment does not wait for that reboot solely to establish eligibility. The
-bonus does not require an active armed unit, positive net score or early
-termination.
+v12 [agreed] (armed contention, Ken 2026-12-20; replaces the paragraph
+that began "A team represented solely by a stunned unit"): A team whose
+only qualifying armed unit is stunned with a scheduled reboot or awaiting
+automatic deployment qualifies. The segment does not wait for its return or
+deployment solely to establish bonus eligibility. The bonus does not
+require a currently active weapon, a positive net score, the highest score
+or early termination. So the last team in contention can still lose on
+points.
+
+Unarmed units remaining at segment end generate no additional award. Their
+unawarded value is lost under §9.2.
+
+A segment may start with fewer than two teams in contention (a diagnostic
+run). It follows the ordinary tick sequence: contention is evaluated in
+step 7 of tick 0, firing closes, and the segment ends after that tick if no
+lobs remain in flight. No contender means no bonus; a single contender with
+zero hostile credit receives a recorded zero bonus.
 
 Record the firing-closure tick, if any, the final tick played, the final
 contenders and the bonus recipient and amount. A sole survivor with zero
@@ -1177,6 +1265,12 @@ recipient if any, and each team's gross hostile credit by category,
 friendly-lob deductions, beam-foul deductions, last-team-standing bonus and
 raw score. Record the team and unit statistics required by §9.5 and the
 available reference-configuration instrumentation.
+
+v12 [agreed] (armed contention, Ken 2026-12-20): Elimination and final
+contention in the result record use §9.6. Record the unarmed-unit statistics
+required by §9.5. Neither a team's elimination nor the number of teams
+remaining in contention is supplied as a new controller or coach
+observation.
 
 Record roster composition, ordered designs and actual purchase prices,
 standard-unit expenditure, unused budget, gate assignment, controller and
@@ -1344,6 +1438,12 @@ configurations and then optimizing fresh entries under the new one.
   (first guess 100) to deploy a unit from its reserve, or it is out of
   contention. The deadline does not run out while the team has a reboot
   pending.
+- v12 [council] (a qualification, not a change to Ken's note above): When
+  the bench is introduced, the must-field deadline must be reconciled with
+  §9.6. Under the armed-contention rule, only an armed unit can satisfy the
+  fielding requirement, and only a pending armed reboot suspends the
+  deadline. The treatment of undeployed reserves remains for the bench
+  specification.
 - **Ringing a gate**: reserved deployment positions cannot be occupied or
   obstructed by opponents, and safe-deploy protection covers newly deployed
   reserves only. Surrounding a gate outside the reserved positions is legal:

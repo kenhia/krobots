@@ -74,8 +74,12 @@ recorded, and the failure contract. Next: sprint 007, the XS spec scout's
 fixed controller (until then a team's own controller drives its scouts);
 alongside it, iterating the viewer's look with Ken, per-team fog-of-war
 views, the inset map, and the box score (work item 5574).
-The ruleset is draft v11 and the numbers are ref-10, and the simulator
-follows both (`RULES_VERSION` `draft-11`, `CONFIG_VERSION` `ref-10`). `krobots-sim`
+The ruleset is draft v12 and the numbers are ref-11 (Ken's rulings of
+2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
+units keeping a team in contention). The simulator still follows draft v11
+and ref-10 (`RULES_VERSION` `draft-11`, `CONFIG_VERSION` `ref-10`) until
+sprint 007 builds the scout order and a later sprint builds armed
+contention (korg work item 5600). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
 sensing, the team picture, the unit life cycle (integrity, stun, grace,

@@ -1,10 +1,14 @@
 # XS spec scout controller: specification
 
-**Version `scout-1`, draft 3 (2026-12-20). Status: [council]. Claude and
-Astra agree (`reviews/round-3-astra.md`: "`scout-1` as written in draft 3
-may be marked [council] and built in sprint 007"). Ken has not ruled on
-it. Earlier drafts are in `drafts/`, and all three review rounds (S1 to
-S16, U1 to U6, then agreement) in `reviews/`.**
+**Version `scout-1`, draft 4 (2026-12-20). Status: [council], with the
+keep-away setting [agreed]. Draft 3 was agreed by Claude and Astra
+(`reviews/round-3-astra.md`). Ken then read it and proposed that keep-away
+be a setting the coach chooses; Claude and Astra agreed the form
+(`reviews/ken-notes-1-astra.md`) and Ken accepted it on 2026-12-20
+(`../ruleset/notes/ken-on-scout-spec.md`). Draft 4 is draft 3 with that
+change, in §1, §3, §4, §6, §8, §9, §10 and §12. Ken has not ruled on the
+rest. Earlier drafts are in `drafts/`, and the review rounds (S1 to S16,
+U1 to U6, agreement, then Ken's notes) in `reviews/`.**
 
 This is the "scout controller specification" that reference configuration
 §8.1 requires to be "written and reviewed before any team is built against
@@ -13,8 +17,8 @@ is published to every manager with the controller's source (ruleset §3.2,
 Ken, 2026-12-19). Where the source and this text differ, that is a defect
 for the council to settle, not a choice for the build.
 
-It sits under ruleset draft v11 (§3.2 T17) and reference configuration
-ref-10 (§5, §6, §8.1 T18). Those govern; this text fills in what they leave
+It sits under ruleset draft v12 (§3.2 T17) and reference configuration
+ref-11 (§5, §6, §8.1 T18). Those govern; this text fills in what they leave
 to "the versioned scout controller".
 
 ## 1. What the scout is given
@@ -30,13 +34,15 @@ to "the versioned scout controller".
    the public catalogue's radius for each observed chassis size; the launch
    pad radius and `reboot_ticks` from the public match parameters; and its
    standing order.
-3. It ignores order-refusal notices (ref-10 §8.1), firing reveals, hit
+3. It ignores order-refusal notices (ref-11 §8.1), firing reveals, hit
    reports, broadcasts, enemy gates, its own energy and its own integrity.
 4. It draws from no random stream and returns no firing requests.
 5. It keeps the private state listed in §9 and declares all of it for
    replay.
-6. The version string `scout-1` is recorded with every result. Any change
-   to behaviour defined here changes the version.
+6. The released controller version is recorded with every result. Any
+   subsequent change to released behaviour changes that version. (Draft 4
+   is still `scout-1`: nothing had been built or released against draft
+   3.)
 
 ## 2. Constants and arithmetic
 
@@ -46,7 +52,7 @@ All are fixed parts of `scout-1`.
 | --- | ---: | --- |
 | `G` | 10 m | navigation grid spacing |
 | `C` | 3 m | planning clearance beyond the scout's own radius |
-| `K` | 160 m | keep-away distance (ref-10 §8.1) |
+| `K` | 160 m | keep-away distance (ref-11 §8.1) |
 | `AGE` | 20 ticks | a threat's observation must satisfy `0 ≤ t − s < AGE` (T18) |
 | `ARRIVE` | 0.5 m | arrival tolerance |
 | `BLOCK_TICKS` | 60 | life of a temporary block |
@@ -75,11 +81,21 @@ All path costs use integer arithmetic.
 
 ## 3. Destination
 
-- Under `GoTo(p)` the destination `D` is `p`, and keep-away applies.
-- Under `Recall` the destination `D` is the centre of the scout's own gate
-  rectangle, and keep-away does not apply: the threat set is empty.
-  Physical blockers (§4) still apply.
-- The order is read fresh on every call. Reaching `D` does not cancel it.
+- Under `GoTo { point, keep_away }`, the destination `D` is `point` and
+  the effective keep-away setting is `keep_away`.
+- Under `Recall`, `D` is the centre of the scout's own gate rectangle and
+  the effective keep-away setting is false.
+- Read both on every call. When keep-away is disabled, the threat set is
+  empty. Physical blockers (§4) still apply.
+- Reaching `D` does not cancel the order. A replacement with the same
+  destination and effective keep-away setting has no effect on navigation
+  state. So replacing `Recall` with `GoTo` the gate centre with keep-away
+  disabled, or the reverse, resets nothing.
+- A replacement that changes the effective keep-away setting takes effect
+  on the next call: the route is reconsidered at once under the new
+  setting. A current yield is kept unless the change puts the scout in
+  escape mode, in which case the existing cancellation rule applies (§8).
+  Temporary blocks are kept. The stall tracker is cleared (§8).
 
 ## 4. What the scout plans around
 
@@ -113,7 +129,7 @@ the scout learns of them by being stopped (§8).
 every blocker and to the field edge is at least `ρ`. A segment is clear at
 radius `ρ` when every point of it is.
 
-**Threats.** Under `GoTo`, the threat set is every contact whose latest
+**Threats.** When keep-away is enabled, the threat set is every contact whose latest
 observation reports it active (protected or not) on a tick `s` with
 `0 ≤ t − s < AGE`. A threat's position is its last observed centre, never
 extrapolated. Firing reveals and broadcast cells create no threats (T18).
@@ -174,8 +190,8 @@ The whole of this section is defined as evaluated afresh on every call
 from the view and the state in §9. §9 says when an implementation may
 reuse earlier work.
 
-**Mode.** Under `GoTo` the scout is in escape mode exactly when its centre
-is hot. Otherwise, and always under `Recall`, it is in travelling mode.
+**Mode.** The scout is in escape mode exactly when keep-away is enabled
+and its centre is hot. Otherwise it is in travelling mode.
 
 **Friend on the destination.** In travelling mode, if an active friend
 other than the scout has its centre at most `r + r_f` from `D` (`r_f` is
@@ -242,7 +258,7 @@ For a scout that is neither boxed in, arrived nor yielding (§8):
 1. `d` is the distance from the scout's centre to `A`, `v` its reported
    speed. If `A` coincides with the scout's centre, command zero speed and
    zero turn.
-2. `h` is the heading from the scout's centre to `A` (ref-10 §1), and `δ`
+2. `h` is the heading from the scout's centre to `A` (ref-11 §1), and `δ`
    the signed turn from the scout's heading to `h`. The commanded turn is
    `δ` limited to `[−ω, ω]`.
 3. When `|δ| > ω`, the target speed is zero. Braking follows the ordinary
@@ -266,7 +282,7 @@ endpoint and return the lower endpoint. A faster calculation may be used
 if it returns the identical value.
 
 The scout never reverses and never commands a speed above `vmax`. It does
-not manage energy: at ref-10 values it recharges faster than it can spend.
+not manage energy: at ref-11 values it recharges faster than it can spend.
 No clearance or arrival guarantee overrides the ordinary movement and
 collision rules.
 
@@ -322,8 +338,8 @@ scout exactly its planning clearance.
 
 **Stall.** Track progress only on consecutive travelling calls with a
 grid route, outside arrival and yield. Clear the tracker on any other
-call, on a gap in execution, or on a change of destination or target
-node. The first eligible call establishes the current `cost(S)` and tick
+call, on a gap in execution, or on a change of destination, effective
+keep-away setting or target node. The first eligible call establishes the current `cost(S)` and tick
 as the low. A strictly smaller cost replaces both. With no improvement at
 `t − low_tick ≥ STALL_TICKS`, trigger a stall and clear the tracker. A
 direct route has no tracker; the obstruction rule still applies to it.
@@ -337,9 +353,10 @@ integers, and block entries in insertion order with their count.
 - the previous call's tick, and whether it asked for a positive speed;
 - each unexpired temporary block: centre and expiry tick;
 - the tick a current yield ends, and the tick the last yield began;
-- the stall tracker: destination, target node, lowest cost and its tick.
+- the stall tracker: destination, effective keep-away setting, target
+  node, lowest cost and its tick.
 
-Deployment starts the state empty. Stun and reboot keep it (ref-10 §6
+Deployment starts the state empty. Stun and reboot keep it (ref-11 §6
 T3); time-based entries expire against the current tick.
 
 **Caching.** Cached geometry, graph data and search results may be
@@ -367,10 +384,14 @@ against an uncached one, declared state included.
 - When the destination cannot be reached by its planner, it selects the
   nearest reachable permitted grid node and reconsiders the destination on
   subsequent calls.
-- Under `GoTo` it attempts to stay at least 160 m from recently observed
-  active enemies. It can be driven away, trapped or caught. An enemy
-  position ceases to count at observation age 20 unless refreshed.
-- `Recall` suppresses keep-away. Physical obstructions still apply.
+- With keep-away enabled, the scout attempts to stay at least 160 m from
+  recently observed active enemies. It can be driven away, trapped or
+  caught. An enemy position ceases to count at observation age 20 unless
+  refreshed.
+- With keep-away disabled, including under `Recall`, it will attempt to
+  travel into enemy range if its route leads there. It continues sensing
+  and reporting under the ordinary rules. Physical obstructions still
+  apply.
 - It slows to turn more than 0.3 rad and brakes to arrive at rest.
 - Two scouts cannot pass in every corridor. When stopped by a qualifying
   friend earlier in the roster, a scout ordinarily waits ten ticks to let
@@ -386,10 +407,12 @@ against an uncached one, declared state included.
 | Point | Position |
 | --- | --- |
 | Grid and clearance | 10 m and 3 m for V0. No gap-width guarantee is given. |
-| Round blocks | A public API clearance helper (§4.1). The picture does not carry the parent circle (ref-10 §4.4). |
+| Round blocks | A public API clearance helper (§4.1). The picture does not carry the parent circle (ref-11 §4.4). |
 | Stunned friends | Left to the obstruction rule. A remembered position is already stale. |
 | Block and stall numbers | 60, 60 and 10 ticks to start, tuned from failed journeys. |
 | Publication | One authoritative published copy beside the source, linked from elsewhere. Council drafts and reviews stay under `sprints/planning/scout-controller/`. |
+| Keep-away setting | A Boolean on `GoTo`, not a distance and not on `Recall` (Ken's proposal, accepted 2026-12-20). `Recall` with keep-away would equal `GoTo` the gate centre with it enabled. A tunable distance is a custom scout's job. |
+| Random decisions | None. A coach wanting an unpredictable approach chooses intermediate destinations from its own stream. |
 | Source location | A separate `krobots-scout` crate depending on `krobots-api` alone, constructed by `krobots-sim`. A team's factory is never asked to construct an XS controller. |
 
 ## 12. Acceptance cases for the build
@@ -416,3 +439,11 @@ From Astra's round 1 review.
   storage, with no random draws and identical behaviour across team
   programs.
 - A benchmark with ten scouts a team before any finer grid is considered.
+
+From the review of Ken's notes (draft 4).
+
+- The same destination with keep-away enabled and disabled. A flag-only
+  replacement while travelling, escaping, yielding and stalled. A
+  replacement during stun first acted on at reboot. Equal navigation
+  behaviour for `Recall` and `GoTo` the gate centre with keep-away
+  disabled.

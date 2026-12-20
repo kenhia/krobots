@@ -10,7 +10,11 @@ The fuller version of this plan, with what each step has to prove, is
 
 - **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-10, with the ruleset at draft v11. Ken accepted ref-2 as the V0
+  ref-11, with the ruleset at draft v12 (Ken's rulings of 2026-12-20 on
+  the scout specification: keep-away as a setting on the scout's `GoTo`,
+  only armed units keep a team in contention, and a competitive entry needs
+  one armed unit; the simulator catches up in sprint 007 and in the armed
+  contention sprint, korg work item 5600). Ken accepted ref-2 as the V0
   configuration on 2026-12-18, and on 2026-12-19 reviewed and accepted every
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a

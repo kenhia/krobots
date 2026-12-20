@@ -1,4 +1,20 @@
-# krobots reference configuration — ref-10
+# krobots reference configuration — ref-11
+
+Status: ref-11, 2026-12-20, is ref-10 plus three rulings Ken made after
+reading the scout controller specification
+([../ruleset/notes/ken-on-scout-spec.md](../ruleset/notes/ken-on-scout-spec.md),
+verbatim; the council's text is in
+[../scout-controller/reviews/ken-notes-1-astra.md](../scout-controller/reviews/ken-notes-1-astra.md)).
+Keep-away becomes a setting on the scout's `GoTo` order (§6, §8.1), only an
+armed unit keeps its team in contention (§2.1; ruleset §9.6), and a
+competitive entry needs at least one armed unit (§9.5; ruleset §3.1). Each
+of those three decisions is marked "ref-11 [agreed]". No number changes. One
+stale bullet in §8.1 is replaced, marked [council]. ref-10 is frozen as `drafts/reference-config-v10.md`. The
+ruleset side is draft v12. **The simulator still implements draft v11 and
+ref-10** until the builds land: the scout order in sprint 007, armed
+contention in its own sprint.
+
+Ref-10, as it stood:
 
 Status: ref-10 is ref-9 plus the text Astra and Claude agreed before the
 coach and orders build ([reviews/coach-orders-pre-astra.md](reviews/coach-orders-pre-astra.md),
@@ -80,8 +96,8 @@ Earlier drafts are in [drafts/](drafts/).
 This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
-how the game works; this says how big everything is. Rules version: draft-11.
-Configuration version: ref-10.
+how the game works; this says how big everything is. Rules version: draft-12.
+Configuration version: ref-11.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -213,6 +229,11 @@ bounds, without a geometric tolerance.
   cannot sense, receive firing reveals, be tagged or fire. Firing
   eligibility is checked after movement, so a unit that leaves its gate area
   may fire on that tick.
+- ref-11 [agreed] (armed contention, Ken 2026-12-20; this governs over
+  "counts as active for contention" above): A protected unit counts as
+  active for orders and controller execution. A protected armed unit also
+  keeps its team in contention under ruleset §9.6. A protected unarmed unit
+  does not.
 - An ordinary observation reports active, stunned or disabled, and also
   reports whether an active unit is protected. Protected units block movement
   only, as in ruleset §2. The protected flag in an observation was accepted by Ken, 2026-12-18.
@@ -701,11 +722,26 @@ Their interpretation belongs to the team.
 An XS spec scout order is exactly `GoTo(point)` or `Recall`, with no mode,
 target or order data.
 
+ref-11 [agreed] (keep-away setting, Ken 2026-12-20; replaces the sentence
+above): An XS spec scout order is exactly `GoTo { point, keep_away }` or
+`Recall`. The point follows the ordinary scout destination rules above.
+`keep_away` is a required Boolean and accepts either value. `Recall` has no
+fields. Neither order carries a mode, optional target or team-defined order
+data.
+
 ref-10 [council] (T6, default order and standing orders; this governs over the
 "Default order" bullet above): Before the first coach call, each custom unit
 and Trooper has mode 0, its own pad centre as waypoint, no target and four
 zero words. Each XS spec scout has `GoTo` its own pad centre. A coach may
 replace any of these defaults on tick 0.
+
+ref-11 [agreed] (keep-away setting, Ken 2026-12-20): Each XS spec scout has
+`GoTo { point: own pad centre, keep_away: true }` before the first coach
+call. An accepted replacement that changes only `keep_away` takes effect
+under the ordinary replacement rules. A scout's complete standing order
+includes that flag whenever its order is `GoTo`. Every recorded `GoTo`,
+accepted or refused, carries the flag (JSON `"keep_away":true` or
+`"keep_away":false`); `Recall` is recorded as before.
 
 A waiting or stunned unit retains the most recent accepted order, including
 any replacement issued while it is waiting or stunned. Its first controller
@@ -845,25 +881,37 @@ ruleset §9.2.
 It follows the common movement model; nothing about it is a separate stat. At
 a sprint it spends 0.42 energy a tick and recharges 0.8, so it never runs dry.
 
-**Orders.** The scout takes its own two orders, not the modes in §6:
+**Orders.** ref-11 [agreed] (keep-away setting, Ken 2026-12-20): The scout
+accepts two orders, not the modes in §6.
 
-- `GoTo(point)`: travel to the point and stay there.
-- `Recall`: return to the centre of its own gate area and stay there.
+- `GoTo { point, keep_away }` directs it to travel to the point and stay
+  there, applying keep-away when the flag is true.
+- `Recall` directs it to return to the centre of its own gate area and stay
+  there, with keep-away disabled.
 
-Its default order is `GoTo` its own pad.
+Its default order is `GoTo` its own pad centre with keep-away enabled.
 
 **Fixed behaviour.**
 
-- It routes around obstacles it has discovered and stops for ones it has not.
-- Under `GoTo`, the scout attempts to maintain at least 160 m
-  centre-to-centre separation from active enemy contacts observed within the
-  last 20 ticks, using their last observed positions. Avoidance takes
+- ref-11 [council] (replaces "It routes around obstacles it has discovered
+  and stops for ones it has not", which read as if the scout halts): The
+  scout treats undiscovered ground as open. On every controller call it
+  plans around the geometry then known to its team. When it discovers an
+  obstruction it attempts to route around it without waiting for another
+  order. An unexpected collision stops movement under the ordinary movement
+  rules. The scout then attempts recovery under its versioned controller
+  specification.
+- Under `GoTo` with `keep_away = true`, the scout attempts to maintain at
+  least 160 m centre-to-centre separation from active enemy contacts
+  observed within the last 20 ticks, using their last observed positions. Avoidance takes
   priority over reaching the destination and remains subject to the ordinary
   movement and collision rules. The versioned scout controller defines how
   competing threats and obstructed escape routes are handled. 160 m is
   outside B1 range and inside its own 200 m sensor.
-- Under `Recall`, it does not keep away. It takes its route home, subject to
-  the same movement and collision rules.
+- Under `GoTo` with `keep_away = false`, and under `Recall`, the scout
+  undertakes no enemy keep-away manoeuvre. It travels toward its
+  destination subject to the ordinary navigation, movement and collision
+  rules.
 - The exact navigation and keep-away algorithm is a versioned part of the
   build (the scout controller specification), written and reviewed before
   any team is built against it. A team buys that behaviour with the unit, so
@@ -876,16 +924,17 @@ picture, including its starting survey. The scout has no access to
 undiscovered geometry. An unexpected obstruction stops movement under the
 ordinary collision rules.
 
-On tick `t`, the contacts considered for `GoTo` avoidance are those whose
-latest ordinary observation reports an active enemy, including a protected
-one, on a tick `s` satisfying `0 ≤ t − s < 20`. Use the last observed centre
-without extrapolation. A later observation of the contact as stunned or
-disabled removes it from this set. Firing reveals and broadcast cells do not
-create contacts for avoidance.
+ref-11 [agreed] (keep-away setting, Ken 2026-12-20; replaces the last two
+paragraphs of T18): When keep-away is enabled, the contacts considered on
+tick `t` are those whose latest ordinary observation reports an active
+enemy, including a protected one, on a tick `s` satisfying `0 ≤ t − s < 20`.
+Use the last observed centre without extrapolation. A later observation of
+the contact as stunned or disabled removes it from this set. Firing reveals
+and broadcast cells do not create contacts for avoidance.
 
-The default `GoTo` follows the same avoidance rule as an issued `GoTo`.
-`Recall` does not apply that rule. Reaching a destination does not cancel the
-standing order.
+When keep-away is disabled, the avoidance threat set is empty. Observations
+and physical blockers are otherwise unchanged. Reaching a destination does
+not cancel the standing order.
 
 ref-10 [agreed] (refusal notice, after Ken's note on T7): The XS spec scout
 ignores order-refusal notices and continues to execute its standing order. A
@@ -1093,7 +1142,15 @@ ruleset §9.5 already requires; they do not replace them.
 | Mortar battery | 8 Light mortars, 4 scouts | 984 | artillery behind cover, guaranteed hits on anything that holds still |
 | Scout net | 10 scouts, 13 Minimum armed | 989 | whether the scout is a compulsory purchase |
 | Full mixed | 10 scouts, 11 Minimum armed, 3 Minimum units | 997 | 24 bodies: free proximity sensing, blocking, cheap targets |
-| Unarmed wall | 24 Minimum units | 912 | whether bodies alone are worth anything |
+| Armed wall | 23 Minimum units, 1 Minimum armed | 927 | whether blocking bodies are worth buying when one weapon keeps the team in contention |
+
+ref-11 [agreed] (one armed unit per competitive entry, Ken 2026-12-20):
+Armed wall replaces Unarmed wall in the table above.
+
+**Diagnostic roster.** Unarmed wall consists of 24 Minimum units costing 912
+credits. It is available for non-competitive tests, including the case of a
+segment starting with fewer than two contenders. It is excluded from
+competitive standings.
 
 ref-10 [council] (T19): A reference roster specifies hardware and deployment
 order. Its team program, coach and controller versions are recorded
@@ -1262,6 +1319,17 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-10 (Ken's rulings on the scout specification, 2026-12-20)
+
+Ken accepted the three decisions recorded in his notes ([../ruleset/notes/ken-on-scout-spec.md](../ruleset/notes/ken-on-scout-spec.md)). The obstacle-discovery wording is a council clarification of existing behaviour. Text by Astra and Claude ([../scout-controller/reviews/ken-notes-1-astra.md](../scout-controller/reviews/ken-notes-1-astra.md)).
+
+| Where | What |
+| --- | --- |
+| §6, §8.1 | The scout's `GoTo` carries a required `keep_away` Boolean; `Recall` is unchanged. The default is `GoTo` the own pad with keep-away enabled. |
+| §8.1 | The "stops for ones it has not" bullet replaced: undiscovered ground is open and the scout replans on discovery. |
+| §2.1 | A protected unit keeps its team in contention only if armed. |
+| §9.5 | Armed wall added; Unarmed wall becomes a diagnostic roster outside competitive standings. |
 
 ### From ref-9 (before the coach and orders build)
 
