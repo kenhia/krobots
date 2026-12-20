@@ -48,8 +48,18 @@ The fuller version of this plan, with what each step has to prove, is
   unattended screenshots ([docs/viewer/](../../docs/viewer/README.md)).
   Its colours, state lights and keys are provisional choices for Ken (the
   record's "Decide with Ken").
-- **Next: iterate the look with Ken, the rest of the viewer, and the box
-  score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
+- **Sprint 005, the teams crate: shipped** (korg proposal 5579, work item
+  5578; [record](../005-teams-crate.md)). Team code now lives in its own
+  crate, `krobots-teams`, one folder per team, at Ken's request. The
+  council's test teams, Wanderer and Hunter, moved there unchanged (every
+  hash the same) and are documented as reference for managers
+  ([crates/krobots-teams/](../../crates/krobots-teams/README.md)).
+- **Next: the coach and orders interface** (step 3), with a
+  manager-facing boundary in `krobots-sim` the compiler can hold, a way
+  from a broadcast cell back to the field, and a heading helper (sprint
+  005's interface findings), and a decision on where the spec scout's fixed
+  controller lives. **Alongside: iterate the look with Ken, the rest of the
+  viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
 

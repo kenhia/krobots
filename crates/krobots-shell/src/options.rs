@@ -1,7 +1,7 @@
 //! The command line.
 
 use crate::playback::SPEEDS;
-use krobots_run::Program;
+use krobots_teams::Program;
 use std::path::PathBuf;
 
 pub const USAGE: &str = "\
@@ -114,7 +114,8 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--program1" | "--program2" => {
                 let name = value()?;
                 let p = Program::named(name).ok_or(format!(
-                    "{key}: no program named {name:?} (wanderer, hunter)"
+                    "{key}: no program named {name:?} ({})",
+                    Program::names()
                 ))?;
                 o.programs[usize::from(key == "--program2")] = p;
             }

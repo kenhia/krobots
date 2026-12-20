@@ -1,5 +1,5 @@
-//! `krobots-run`: plays one headless Crossroads segment with the
-//! drive, look and shoot test team and prints the result record (see
+//! `krobots-run`: plays one headless Crossroads segment between two teams
+//! from `krobots-teams` and prints the result record (see
 //! [`krobots_run::report`]), ending with the final-state hash replay
 //! compares.
 //!
@@ -11,8 +11,9 @@
 //! ```
 //!
 //! Rosters are the reference rosters, by name; the team at gate 1 is
-//! entrant 1 and the team at gate 2 entrant 2. Programs are the test teams
-//! `wanderer` (gate 1's default) and `hunter` (gate 2's). `--ticks` plays a
+//! entrant 1 and the team at gate 2 entrant 2. Programs come from the
+//! `krobots-teams` registry: the test teams `wanderer` (gate 1's default)
+//! and `hunter` (gate 2's). `--ticks` plays a
 //! shorter segment than the configuration's 6000, for fixtures: it must be
 //! between 1 and 6000, and the result records it as an override.
 //! `--shuffle` lists the teams
@@ -22,8 +23,9 @@
 //! [`krobots_run::demo_hits`], the life-cycle demonstration; it names roster
 //! positions of Balanced and Scout net, so any other pairing is refused.
 
-use krobots_run::{play, report, Match, Program, Shuffle};
+use krobots_run::{play, report, Match, Shuffle};
 use krobots_sim::reference;
+use krobots_teams::Program;
 use std::process::ExitCode;
 
 const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits]";
@@ -55,8 +57,10 @@ fn run() -> Result<(), String> {
             "--gate2" => gate2 = value()?,
             "--program1" | "--program2" => {
                 let name = value()?;
-                let p = Program::named(&name)
-                    .ok_or(format!("{a}: no program named {name:?} (wanderer, hunter)"))?;
+                let p = Program::named(&name).ok_or(format!(
+                    "{a}: no program named {name:?} ({})",
+                    Program::names()
+                ))?;
                 programs[usize::from(a == "--program2")] = p;
             }
             "--ticks" => {
@@ -76,7 +80,7 @@ fn run() -> Result<(), String> {
                 println!("{USAGE}");
                 let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
                 println!("rosters: {}", names.join(", "));
-                println!("programs: wanderer, hunter");
+                println!("programs: {}", Program::names());
                 return Ok(());
             }
             other => return Err(format!("unknown argument {other}\n{USAGE}")),

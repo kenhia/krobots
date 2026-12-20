@@ -22,9 +22,13 @@ and look.
 ## Status
 
 Building. The rules are drafted and a headless simulator plays whole
-segments: deployment, movement, sensing and the team picture, beams and
-lobs, and units that are stunned, reboot and are disabled. Scoring, the
-coach and the viewer are still to come.
+scored segments: deployment, movement, sensing and the team picture, beams
+and lobs, units that are stunned, reboot and are disabled, scoring and
+segment end. A window watches a segment live. The coach is still to come.
+
+- [The teams](crates/krobots-teams/README.md): where every team's code
+  lives, starting with the council's test teams, written as reference for
+  team managers.
 
 - [The ruleset](sprints/planning/ruleset/ruleset.md)
 - [How the ruleset was written](sprints/planning/ruleset/README.md): a council

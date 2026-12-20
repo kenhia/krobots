@@ -529,8 +529,9 @@ pub fn ending_line(s: &Segment) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use krobots_run::{setup, Match, Program, Shuffle};
+    use krobots_run::{setup, Match, Shuffle};
     use krobots_sim::reference;
+    use krobots_teams::Program;
 
     fn segment(seed: u64) -> Segment {
         let roster = |name: &str| {

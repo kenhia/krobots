@@ -1659,6 +1659,7 @@ name = "krobots-run"
 version = "0.1.0"
 dependencies = [
  "krobots-sim",
+ "krobots-teams",
 ]
 
 [[package]]
@@ -1668,6 +1669,7 @@ dependencies = [
  "eframe",
  "krobots-run",
  "krobots-sim",
+ "krobots-teams",
 ]
 
 [[package]]
@@ -1678,6 +1680,13 @@ dependencies = [
  "num-integer",
  "num-rational",
  "num-traits",
+]
+
+[[package]]
+name = "krobots-teams"
+version = "0.1.0"
+dependencies = [
+ "krobots-sim",
 ]
 
 [[package]]
