@@ -2,7 +2,7 @@
 //!
 //! The catalogue is data: one table of chassis and one of components, each
 //! row a price, a mass, a slot count and what the part does. Construction
-//! (`crate::unit`) reads only these tables, so a new configuration is a new
+//! (the simulator's unit builder) reads only these tables, so a new configuration is a new
 //! [`Catalogue`], not new code.
 //!
 //! Weapons are catalogue entries only in sprint 001; nothing fires yet.

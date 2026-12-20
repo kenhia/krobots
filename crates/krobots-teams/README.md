@@ -1,8 +1,8 @@
 # krobots-teams
 
 The code that plays krobots. Every team lives here, in its own folder, and
-this crate is the only place a team's code goes. The rules live in
-`krobots-sim`; the runner (`krobots-run`) and the window (`krobots-shell`)
+this crate is the only place a team's code goes. A team sees the game
+through `krobots-api`; the rules live in `krobots-sim`; the runner (`krobots-run`) and the window (`krobots-shell`)
 field teams from this crate's registry and never contain team code.
 
 Terms, as the rest of the project uses them: a **manager** is the agent or
@@ -50,31 +50,42 @@ crates/krobots-teams/
 
 ## What a team may use
 
-A team depends on `krobots-sim` and nothing else. From it, a team uses only
-what the rules give a controller:
+Team code depends on `krobots-api` only. Its public interface comprises the
+team program and controller contracts, their observation and command types,
+movement and firing commands and results, public design and mechanics
+information, and the plain geometry and helpers used by those types:
 
-- `segment::TeamProgram`: the team. The engine calls `controller` once per
-  unit as the unit deploys, with the unit's roster place and built design.
-- `segment::Controller`: one unit. Each tick, `command` (movement) and then
+- `program::TeamProgram`: the team. The engine calls `controller` once per
+  unit as the unit deploys, with a `UnitSetup`: the unit's roster place and
+  built design, the whole roster, the arena and the public mechanics.
+- `program::Controller`: one unit. Each tick, `command` (movement) and then
   `fire` (firing requests) with the same `View`; `replay_state` declares
   everything the controller remembers.
-- `segment::View` and what it holds: `OwnUnit`, `UnitSpec`, the team's own
-  roster reports (`FriendlyReport`, `FriendStatus`), the team picture
-  (`sensing::Picture` with its `Observation`s, gates, pads, firing reveals,
-  hit reports and arena broadcasts), the `Arena`, and last tick's
-  `FireResult`s.
-- What a controller returns: `movement::MoveCommand`, `segment::FireRequest`
-  with an `Aim`.
-- Plain helpers: `geom::Vec2`, `movement::wrap_heading`, and the types
-  above need (`unit::Emitter`, `sensing::UnitState`, `sensing::TeamLabel`).
+- `program::View` and what it holds: `OwnUnit`, the unit's `UnitSpec`, the
+  team's roster (`RosterEntry`: each unit's design, pad and deployment
+  tick), its roster reports (`FriendlyReport`, `FriendStatus`), the team
+  picture (`sensing::Picture` with its `Observation`s, gates, pads, firing
+  reveals, hit reports and arena broadcasts), the `Arena`, the public
+  `Mechanics` (catalogue, match parameters with any override applied,
+  movement constants) and last tick's `FireResult`s.
+- What a controller returns: `movement::MoveCommand`,
+  `program::FireRequest` with an `Aim`.
+- Helpers: `geom::Vec2` and its forward vector `Vec2::from_heading`,
+  `movement::wrap_heading`, `helpers::heading_to`, `helpers::signed_turn`,
+  and `sensing::BroadcastCell::{of, bounds, centre}`.
 
-`krobots-sim` is one crate, so a team *could* name other things in it: the
-`Segment` itself, the field, the rules. **It must not.** A controller is
-only ever handed its `View`, so the engine cannot be reached at run time,
-but code that names engine types is reading the answer key, and the
-boundary is not yet enforced by the compiler. If a team needs something the
-list above does not give it, that is a question for the council, not
-something to reach around.
+The simulator, field definitions, competition setup, random machinery,
+hidden identity mappings, scoring records, replay internals and viewer are
+outside this interface. The api exposes no handle, conversion or callback
+through which a team can obtain them, and the compiler holds the boundary:
+`krobots-api` has no dependencies, this crate depends on nothing else, and
+`src/boundary.rs` tests both (including that `krobots_sim` cannot be named
+from here). If a team needs something the api does not give it, that is a
+question for the council, not something to reach around.
+
+A crate boundary cannot stop native code from reading files, using globals
+or looking at its environment. Those stay forbidden by the pre-league
+isolation duty (ref-7 §6 "Isolation"); see the replay contract below.
 
 ## The replay contract
 

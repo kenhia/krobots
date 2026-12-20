@@ -10,15 +10,17 @@
 //! - This file is the registry: [`Program`] names every team the runner and
 //!   the window can field, and builds it.
 //!
-//! The crate depends on `krobots-sim` only, and a team uses only what the
-//! rules give a controller (README.md, "What a team may use").
+//! The crate depends on `krobots-api` only, so a team can use only what
+//! the rules give a team program (README.md, "What a team may use"); the
+//! compiler holds that boundary ([`boundary`]).
 
+mod boundary;
 pub mod internal;
 
 pub use internal::hunter::Hunter;
 pub use internal::wanderer::Wanderer;
 
-use krobots_sim::segment::TeamProgram;
+use krobots_api::program::TeamProgram;
 
 /// A team program, by name: the registry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

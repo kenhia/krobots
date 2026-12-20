@@ -93,7 +93,9 @@ from. A team's code is at `crates/krobots-teams/src/internal/<team>/` for
 the council's teams (today the test teams Wanderer and Hunter, written as
 reference for managers) and, later, `src/<model_tag>_<team_name>/` for a
 manager's; the crate README says how to find, read and add one. It depends
-on `krobots-sim` only.
+on `krobots-api` only: the compiler-held boundary for team code (the
+program and controller contracts, the picture, designs, public mechanics,
+geometry and helpers), which `krobots-sim` also depends on and re-exports.
 `krobots-run` plays a headless Crossroads segment between two test teams
 (`wanderer` and `hunter`) and prints the result record (labelled `compute:
 unmetered`): the score, the ending, the tallies and metrics, and the
@@ -125,8 +127,10 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - **Stack as ksim:** eframe (wgpu + winit + egui) for the window, not Bevy.
   Simulation on the CPU. A sim crate never depends on a window or a GPU.
-- **Crates:** `krobots-sim` (rules), `krobots-teams` (the teams, kept
-  apart so the boundary a team may touch is a crate boundary), `krobots-run`
+- **Crates:** `krobots-api` (what team code may use; no dependencies),
+  `krobots-sim` (rules), `krobots-teams` (the teams, depending on
+  `krobots-api` alone so the boundary a team may touch is a crate
+  boundary), `krobots-run`
   (headless rounds), `krobots-shell` (the window; binary `krobots`).
 - **Randomness is part of the game**, and the same seed, rosters, controllers
   and build play out identically. Tests pin the build, not just the seed.

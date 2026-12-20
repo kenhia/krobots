@@ -57,7 +57,8 @@ impl TeamProgram for Recorders {
     fn version(&self) -> &str {
         "0"
     }
-    fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        let k = setup.roster_index;
         Box::new(Recorder {
             k,
             log: self.0.clone(),

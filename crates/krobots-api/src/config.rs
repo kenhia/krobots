@@ -131,13 +131,13 @@ impl MatchParams {
     /// Stun grace for a reboot of `reboot_ticks`: `ceil(0.4 × reboot time)`,
     /// in integer arithmetic so no binary fraction can push it up a tick.
     /// The product is taken in `u64`; a grace too long for a tick saturates,
-    /// and [`crate::unit::Rules::check`] refuses rules that produce one.
+    /// and the simulator's rules check refuses rules that produce one.
     pub fn stun_grace(&self, reboot_ticks: u32) -> u32 {
         u32::try_from(self.stun_grace_wide(reboot_ticks)).unwrap_or(u32::MAX)
     }
 
     /// [`Self::stun_grace`] before it is fitted to a tick.
-    pub(crate) fn stun_grace_wide(&self, reboot_ticks: u32) -> u64 {
+    pub fn stun_grace_wide(&self, reboot_ticks: u32) -> u64 {
         (u64::from(reboot_ticks) * u64::from(self.stun_grace_percent)).div_ceil(100)
     }
 

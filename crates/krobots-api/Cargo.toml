@@ -1,0 +1,13 @@
+[package]
+name = "krobots-api"
+description = "The krobots team interface: what a team's code may use, and nothing else."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No dependencies, on purpose. This crate is the boundary the compiler holds
+# for team code: `krobots-teams` depends on it alone, and anything it can
+# reach is something a team may know. `krobots-sim` depends on it, never the
+# other way round. A test in src/lib.rs fails if a dependency is added.
+[dependencies]

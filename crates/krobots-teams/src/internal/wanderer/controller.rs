@@ -6,11 +6,11 @@
 //! view; everything it remembers between ticks is in this struct, and all of
 //! it is declared in [`Controller::replay_state`].
 
-use krobots_sim::geom::Vec2;
-use krobots_sim::movement::{wrap_heading, MoveCommand};
-use krobots_sim::segment::{Aim, Controller, FireRequest, View};
-use krobots_sim::sensing::UnitState;
-use krobots_sim::unit::Emitter;
+use krobots_api::geom::Vec2;
+use krobots_api::movement::{wrap_heading, MoveCommand};
+use krobots_api::program::{Aim, Controller, FireRequest, View};
+use krobots_api::sensing::UnitState;
+use krobots_api::unit::Emitter;
 
 /// Waypoints as fractions of the field's width and height. Fractions, not
 /// metres, because a controller is told the field's size (`view.arena`)

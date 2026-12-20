@@ -5,11 +5,11 @@
 //! telling another what to do. There is no coach yet; this is coordination
 //! by shared information alone.
 
-use krobots_sim::geom::Vec2;
-use krobots_sim::movement::{wrap_heading, MoveCommand};
-use krobots_sim::segment::{Aim, Controller, FireRequest, FriendStatus, View};
-use krobots_sim::sensing::{Observation, TeamLabel, UnitState};
-use krobots_sim::unit::Emitter;
+use krobots_api::geom::Vec2;
+use krobots_api::movement::{wrap_heading, MoveCommand};
+use krobots_api::program::{Aim, Controller, FireRequest, FriendStatus, View};
+use krobots_api::sensing::{Observation, TeamLabel, UnitState};
+use krobots_api::unit::Emitter;
 
 /// A firing reveal older than this many ticks is no longer chased: the
 /// enemy that fired has had time to move well away.

@@ -35,7 +35,8 @@ impl TeamProgram for Gunners {
     fn version(&self) -> &str {
         "0"
     }
-    fn controller(&self, k: usize, _: &UnitSpec) -> Box<dyn Controller> {
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        let k = setup.roster_index;
         Box::new(Gunner {
             k,
             plan: self.0,
