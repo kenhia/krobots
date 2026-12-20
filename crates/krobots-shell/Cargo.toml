@@ -1,0 +1,16 @@
+[package]
+name = "krobots-shell"
+description = "The krobots window: plays a segment live and draws ground truth."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "krobots"
+path = "src/main.rs"
+
+[dependencies]
+krobots-sim = { path = "../krobots-sim" }
+krobots-run = { path = "../krobots-run" }
+eframe = "0.38"

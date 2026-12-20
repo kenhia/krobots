@@ -65,8 +65,10 @@ under fog of war, two to five teams to a field. Teams are meant to be
 optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
-**Status: a scored segment with shooting plays headless** (sprints 001,
-002 and 003 shipped; the viewer and the box score are next).
+**Status: a scored segment with shooting plays headless, and the window
+`krobots` watches one live** (sprints 001 to 004 shipped). Next: iterating
+the viewer's look with Ken (unit shapes first), per-team fog-of-war views,
+the inset map, and the box score (work item 5574).
 The ruleset is draft v10 and the numbers are ref-9, and the simulator
 follows both (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
@@ -86,6 +88,11 @@ unscored.
 unmetered`): the score, the ending, the tallies and metrics, and the
 final-state hash; `--scripted-hits` plays the life-cycle demonstration
 instead, with every team holding fire.
+`krobots-shell` (binary `krobots`) plays the same segment live in a window
+and draws ground truth: the field, plain unit shapes with their state,
+beams, lobs, pan and zoom, playback and a score overlay. It reads the
+segment through read-only accessors (`Segment::field`, `rules`,
+`unit_spec`, `pads`) that a controller's `View` cannot reach.
 
 ### The council
 
@@ -126,6 +133,12 @@ every note of Ken's (verbatim) and every review is kept beside it.
   `--reverse-obstacles` reverse the field's arrays; none may change the hash.
   `--scripted-hits` plays the life-cycle demonstration script.
   `--help` lists the reference rosters.
+- `cargo run -p krobots-shell -- --seed N` opens the window (same match
+  options as `krobots-run`; `--help` lists the keys). `--screenshot FILE
+  --at-tick T [--fight | --view X,Y,SCALE]`, repeatable, runs it unattended:
+  it plays to each tick, saves a PNG and exits. That is how to check the
+  window with nobody watching; read the PNGs. `just watch` and `just shots`
+  wrap both.
 - Replay tests pin the build: a hash is only comparable within one build.
 - The toolchain is pinned in `rust-toolchain.toml`, mirrored from ksim.
 
@@ -134,7 +147,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
 - `sprints/planning/ruleset/ruleset.md` — the rules. This is the spec.
 - `sprints/planning/ruleset/README.md` — how the council works.
 - `sprints/planning/roadmap.md` — Now / Next / Later.
-- `docs/look.md` — how the viewer should look, and what it takes from ksim.
+- `docs/look.md` — how the viewer should look, and what it takes from ksim;
+  `docs/viewer/` holds its latest screenshots.
 
 ### Gotchas
 
