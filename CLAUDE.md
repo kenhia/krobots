@@ -66,9 +66,13 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 005 shipped). Next: iterating
-the viewer's look with Ken (unit shapes first), per-team fog-of-war views,
-the inset map, and the box score (work item 5574).
+`krobots` watches one live** (sprints 001 to 005 shipped), and every
+team's code lives in `krobots-teams`, one folder per team. Next: the coach
+and orders interface (roadmap step 3), designed with a manager-facing
+boundary in `krobots-sim` that the compiler can hold (sprint 005's
+interface findings); alongside it, iterating the viewer's look with Ken,
+per-team fog-of-war views, the inset map, and the box score (work item
+5574).
 The ruleset is draft v10 and the numbers are ref-9, and the simulator
 follows both (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
@@ -84,9 +88,12 @@ target, box-score metrics per team and per unit, and the tick. Tests can
 also land scripted hits (`Segment::script_hits`), which make a segment
 unscored.
 `krobots-teams` holds every team, one folder each, with a registry
-(`Program`) that the runner and the window field teams from; the council's
-test teams, Wanderer and Hunter, are in `src/internal/`, written as
-reference for managers (see its README). It depends on `krobots-sim` only.
+(`Program`, in `src/lib.rs`) that the runner and the window field teams
+from. A team's code is at `crates/krobots-teams/src/internal/<team>/` for
+the council's teams (today the test teams Wanderer and Hunter, written as
+reference for managers) and, later, `src/<model_tag>_<team_name>/` for a
+manager's; the crate README says how to find, read and add one. It depends
+on `krobots-sim` only.
 `krobots-run` plays a headless Crossroads segment between two test teams
 (`wanderer` and `hunter`) and prints the result record (labelled `compute:
 unmetered`): the score, the ending, the tallies and metrics, and the
@@ -131,7 +138,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
 - `just check` is the gate: `cargo fmt --check`, clippy with warnings as
   errors, `cargo test`. Extend it; do not weaken it.
 - `cargo run -p krobots-run -- --seed N` plays one headless segment
-  (`--program1`/`--program2` pick the test teams, `--ticks N` a shorter
+  (`--program1`/`--program2` pick teams from the `krobots-teams` registry, `--ticks N` a shorter
   fixture, 1 to 6000, recorded as an override);
   `--shuffle KEY` reorders teams and units, and `--reverse-gates` and
   `--reverse-obstacles` reverse the field's arrays; none may change the hash.

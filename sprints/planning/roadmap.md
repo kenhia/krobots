@@ -54,8 +54,12 @@ The fuller version of this plan, with what each step has to prove, is
   council's test teams, Wanderer and Hunter, moved there unchanged (every
   hash the same) and are documented as reference for managers
   ([crates/krobots-teams/](../../crates/krobots-teams/README.md)).
-- **Next: iterate the look with Ken, the rest of the viewer, and the box
-  score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
+- **Next: the coach and orders interface** (step 3), with a
+  manager-facing boundary in `krobots-sim` the compiler can hold, a way
+  from a broadcast cell back to the field, and a heading helper (sprint
+  005's interface findings), and a decision on where the spec scout's fixed
+  controller lives. **Alongside: iterate the look with Ken, the rest of the
+  viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
 
