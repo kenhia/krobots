@@ -144,3 +144,13 @@ random-stream parts Ken accepted), T17 (the simulator builds the scout's
 controller; Claude's reading of "inspect"), T18 (the scout's contract), T19
 (reference rosters and programs recorded separately), T20 (lob targeting
 annotation).
+
+## The log shows the random streams
+
+2026-12-19, after accepting the random streams: "Oh, and the log result
+*should* show the random number streams."
+
+Recorded in ruleset 10.3 as [Ken]. Claude's reading: the log records every
+draw a team program makes (program, tick, draw number, value), available to
+the result, viewer and replay tools and never to a team during play. This
+overrides the council's "no need to record every individual draw".

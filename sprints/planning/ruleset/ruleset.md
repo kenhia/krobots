@@ -1258,6 +1258,12 @@ identities and draw counters. Its construction, input encoding and conversion
 to returned values are fixed for a build and covered by reproducibility tests.
 Replay records containing seed material are outside the live team interface.
 
+v11 [Ken, 2026-12-19]: The log and result show the random number streams.
+Record every draw a team program makes: the entrant, the program (coach or
+roster position), the tick, the draw number and the value. These records
+are available to the result, viewer and replay tools and never to a team
+during play. [The list of fields is Claude's reading; council]
+
 The replay and result records do not enlarge the live observation interface.
 
 ### 10.4 Reference configuration
