@@ -77,3 +77,16 @@ Astra agrees for V0, with a qualification Claude accepts: the notice
 carries the tick of the refusal only, not the reason or the refused order,
 and is delivered once. The text is in as [council]; Ken has not ruled on the
 delivery details.
+
+2026-12-19, on the refusal notice as Astra and Claude wrote it (told once,
+tick only, no reason, the coach not told): "Accept the notice"
+
+## 5. What a team may know (T10)
+
+2026-12-19: "Accept decision 5. If we don't have a "for later" WI, I foresee
+during league play it might be interesting to publish a field and notify
+teams in advance of the exact layout...the teams would not know what gate
+they will be assigned. Thinking it would be interesting to see games where
+the teams know the terrain."
+
+Held for later in ruleset 11.2 and as a parked korg work item.

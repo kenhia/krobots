@@ -1289,6 +1289,10 @@ configurations and then optimizing fresh entries under the new one.
   picture and the coach's orders, could suit more advanced teams. Held
   for after v0. Whatever is allowed must keep the coach necessary.
 
+- v11 [Ken, 2026-12-19]: **Known-terrain games.** In league play, publish
+  a field in advance and tell the teams its exact layout, but not which
+  gate each will be assigned. Held for the league; v0 fields stay unknown.
+
 ## 12. Questions
 
 ### Settled
