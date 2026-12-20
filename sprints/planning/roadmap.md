@@ -10,16 +10,15 @@ The fuller version of this plan, with what each step has to prove, is
 
 - **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-8, with the ruleset at draft v9. Ken accepted ref-2 as the V0
+  ref-9, with the ruleset at draft v10. Ken accepted ref-2 as the V0
   configuration on 2026-12-18, and on 2026-12-19 reviewed and accepted every
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
   reachability margin, a starting survey and one contact identity per enemy
-  unit. As of sprint 002, the simulator follows draft v9 and ref-8 for the
-  simulation core, sensing, unit life cycle and weapons. Firing reveals, hit
-  reports, scoring, arena broadcasts and segment end are scheduled for
-  sprint 003. Coaches, orders and the spec scout's fixed controller follow
-  later.
+  unit. As of sprint 003 the simulator follows draft v10 and ref-9: the
+  simulation core, sensing, unit life cycle, weapons, firing reveals, hit
+  reports, scoring, arena broadcasts and segment end. Coaches, orders and
+  the spec scout's fixed controller follow later.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
@@ -31,13 +30,19 @@ The fuller version of this plan, with what each step has to prove, is
   [record](../002-combat-life-cycle-beams-lobs.md)). The ref-8 catch-up,
   the unit life cycle, firing requests with private results and ready
   ticks, beams and lobs, reviewed over four rounds by Claude and Astra.
-- **Rules for sprint 003: written** (ruleset draft v10, reference
-  configuration ref-9). Astra read the reveal, scoring, broadcast and
-  segment-end rules for gaps before the build and supplied the text
-  ([review](reference-config/reviews/sprint-003-pre-astra.md)). All of it is
-  marked [council]; Ken's review of it is korg work item 5566.
-- **Sprint 003, combat scoring and segment end: next** (korg proposal
-  5555).
+- **Sprint 003, combat: reveals, hit reports, scoring and segment end:
+  shipped** (korg proposal 5555, work items 5552 and 5553;
+  [record](../003-combat-reveals-hit-reports-scoring-segment-end.md)). A
+  full Crossroads segment with shooting plays headless between two test
+  teams (Wanderer and the new Hunter), ends at the tick limit or early once
+  one team is left, and prints an exact score, the tallies, the scoring
+  record and the metrics, the same under every reordering. Rules in draft
+  v10 and ref-9, with Ken's ruling that stunned units count in arena
+  broadcasts (korg work item 5566). Reviewed over three rounds by Claude and
+  Astra.
+- **Next: the viewer and the box score** (steps 4 and 5 below). There are
+  now real matches to show; both need Ken's eyes and suit interactive work
+  with him better than an unattended build.
 
 ## Next
 
@@ -48,8 +53,9 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    a test.
    - ~~Sprint 002 (korg proposal 5554)~~: done: ref-8 catch-up, integrity,
      stun, grace, reboot, disable, beams and lobs.
-   - Sprint 003 (korg proposal 5555): firing reveals, hit reports, credit,
-     fouls, last team standing, arena broadcasts, segment end.
+   - ~~Sprint 003 (korg proposal 5555)~~: done: firing reveals, hit
+     reports, credit, fouls, last team standing, arena broadcasts, segment
+     end.
 3. Coach and the controller interface; the spec scout's fixed controller.
 4. Viewer: watch a segment through a pan-and-zoom viewport, with per-team fog of war and a whole-field inset
    map. Units have character (see `docs/look.md`).
@@ -59,7 +65,9 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    balanced, scout-and-artillery, fast evasive, ambush, hider.
 8. First council review of play.
 
-Steps 4 and 5 can start now: step 1 has something moving.
+Steps 4 and 5 come next, ahead of step 3: since sprint 003 a scored
+segment with shooting plays, so there is something worth watching and
+counting.
 
 ## Later / Ideas
 

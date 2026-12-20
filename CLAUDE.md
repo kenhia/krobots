@@ -65,23 +65,27 @@ under fog of war, two to five teams to a field. Teams are meant to be
 optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
-**Status: sim core, unit life cycle, beams and lobs** (sprints 001 and
-002 shipped; sprint 003, scoring and segment end, is next).
+**Status: a scored segment with shooting plays headless** (sprints 001,
+002 and 003 shipped; the viewer and the box score are next).
 The ruleset is draft v10 and the numbers are ref-9, and the simulator
-follows them (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`) as of
-sprint 003's second checkpoint. `krobots-sim`
+follows both (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
 sensing, the team picture, the unit life cycle (integrity, stun, grace,
 reboot, disable), firing requests (ready ticks in the friendly report,
 private request results), beams (first contact with a 1e-9 m tolerance,
 accuracy draws, fouls), lobs (aim limits, flight, scatter, blast, with a
-1e-9 m tolerance), the per-hit record and the tick. Tests can also land
-scripted hits (`Segment::script_hits`).
-`krobots-run` plays a headless Crossroads segment with a drive, look and
-shoot test team and prints the result record (labelled `compute:
-unmetered`) and its final-state hash; `--scripted-hits` plays the
-life-cycle demonstration instead, with every team holding fire.
+1e-9 m tolerance), the per-hit record, firing reveals and hit reports,
+exact fractional scoring with fouls and the last-team-standing bonus, arena
+broadcasts, firing closure and segment end, a scoring record by shot and
+target, box-score metrics per team and per unit, and the tick. Tests can
+also land scripted hits (`Segment::script_hits`), which make a segment
+unscored.
+`krobots-run` plays a headless Crossroads segment between two test teams
+(`wanderer` and `hunter`) and prints the result record (labelled `compute:
+unmetered`): the score, the ending, the tallies and metrics, and the
+final-state hash; `--scripted-hits` plays the life-cycle demonstration
+instead, with every team holding fire.
 
 ### The council
 
@@ -115,7 +119,9 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - `just check` is the gate: `cargo fmt --check`, clippy with warnings as
   errors, `cargo test`. Extend it; do not weaken it.
-- `cargo run -p krobots-run -- --seed N` plays one headless segment;
+- `cargo run -p krobots-run -- --seed N` plays one headless segment
+  (`--program1`/`--program2` pick the test teams, `--ticks N` a shorter
+  fixture, 1 to 6000, recorded as an override);
   `--shuffle KEY` reorders teams and units, and `--reverse-gates` and
   `--reverse-obstacles` reverse the field's arrays; none may change the hash.
   `--scripted-hits` plays the life-cycle demonstration script.
