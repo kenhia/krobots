@@ -36,7 +36,7 @@ crates/krobots-teams/
   README.md            this file
   src/
     lib.rs             the registry: program names to constructors
-    boundary.rs        tests that hold the boundary of what a team may use
+    boundary.rs        negative compile tests: what team code cannot name
     internal/          built by the council, open to every manager as reference
       README.md
       units/           canned controllers for one kind of unit (none yet)
@@ -69,8 +69,10 @@ The simulator, field definitions, competition setup, random machinery,
 hidden identity mappings, scoring records, replay internals and viewer are
 outside this interface. The api exposes no handle, conversion or callback
 through which a team can obtain them, and the compiler holds the boundary:
-`krobots-api` has no dependencies, this crate depends on nothing else, and
-`src/boundary.rs` tests both. If a team needs something the api does not
+`krobots-api` has no dependencies and this crate depends on nothing else,
+which `crates/krobots-run/tests/boundary.rs` checks, and this crate's
+`src/boundary.rs` holds the negative compilation examples (team code
+cannot name the simulator). If a team needs something the api does not
 give it, that is a question for the council, not something to reach
 around.
 
@@ -101,9 +103,9 @@ no random draw, and a program keeps no mutable state between constructions:
 each segment starts fresh.
 
 **This sprint only:** the XS spec scout runs your team's controller, like
-any other unit. From sprint 007 the simulator gives every XS spec scout a
-fixed controller of its own, never calls your factory for one, and the
-scout acts on its scout order alone.
+any other unit. From sprint 007 the simulator supplies the fixed scout
+controller. It uses its permitted observations and its scout order, makes
+no random decisions, and receives no other team-program input.
 
 ### The coach
 
@@ -151,12 +153,17 @@ resulting standing orders on its next call.
 `program::Controller` runs one unit. Each tick it is active, `command`
 (movement) and then `fire` (firing requests) are called with the same
 `View`: the unit itself (`OwnUnit` and its `UnitSpec`), the team's roster
-and reports, the team picture, the arena, the public mechanics, last
-tick's firing results, its own **standing order** (`view.order`) and, once,
-a pending **refusal notice** (`view.refused`: the tick a replacement for
+and reports, the team picture, the arena, the public mechanics, its
+firing results (below), its own **standing order** (`view.order`) and,
+once, a pending **refusal notice** (`view.refused`: the tick a replacement for
 this unit was refused). A notice is delivered on the unit's next execution,
 to both portions of it, and then cleared; a later accepted replacement
 clears it first, and a disabled unit gets none.
+
+The controller receives the firing-request results from its previous
+execution, in request order. A stun preserves undelivered results until
+reboot. These results describe acceptance or refusal only. They do not
+reveal whether a shot hit anything.
 
 It returns a `movement::MoveCommand` and a list of `program::FireRequest`s
 (`FireRequest::beam(emitter, heading)` or `FireRequest::lob(emitter,
@@ -187,7 +194,9 @@ way round from one heading to another), and
 ## The replay contract
 
 A segment with the same seed, rosters, programs and build plays out
-identically, and the final state hash proves it. For a team that means:
+identically. The final state hash is a deterministic comparison of the
+recorded simulation state, including the private state each program
+declares. For a team that means:
 
 - **Randomness.** Use the private random stream supplied by the simulator
   or deterministic computation from permitted inputs and declared private

@@ -1130,7 +1130,12 @@ impl Segment {
                     Ok(c) => c,
                     Err(message) => {
                         failures.push((team.id.0, slot.index, Operation::BuildController, message));
-                        continue;
+                        // A failed factory is never invoked again, not even
+                        // for this team's next unit due on the same tick
+                        // (ruleset 8, K1). Slots run in roster order, so
+                        // this is the team's lowest failing position. Other
+                        // teams' factories are independent and still run.
+                        break;
                     }
                 };
                 let declared = match guarded(|| controller.replay_state()) {

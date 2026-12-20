@@ -4,12 +4,10 @@ Status: draft v11, 2026-12-19. This is v10 plus the text Astra and Claude
 agreed before the coach and orders build, so that build would not have to
 guess
 ([../reference-config/reviews/coach-orders-pre-astra.md](../reference-config/reviews/coach-orders-pre-astra.md),
-T1 to T20). Each addition is marked "v11 [council]" with its T number; Ken
-has not ruled on any of them. Nothing is deleted except step 3 of §10.1,
+T1 to T20). Each addition is marked "v11 [council]" with its T number. Ken's rulings on the coach and orders text are recorded in `ken-on-coach-orders-text.md`. Sprint 006 implements draft v11 and ref-10, with the fixed XS spec scout controller deferred to sprint 007. Nothing is deleted except step 3 of §10.1,
 which was council text. Where a v11 passage makes an older sentence exact
 (the coach period in §8), the older sentence is left in place above it. v10
-is frozen as `drafts/ruleset-v10.md`. The simulator implements v10; the v11
-text is built in the coach and orders sprint.
+is frozen as `drafts/ruleset-v10.md`.
 
 Draft v10, 2026-12-19, markers updated 2026-12-19 after Ken reviewed
 the council text added for the combat build and for sprint 003
@@ -725,6 +723,11 @@ outputs. Record the failure at the lowest gate number and then lowest roster
 position among failures in that phase. Previously completed phases and
 attempted calls may remain in the diagnostic record. The failed tick is not
 counted as completed.
+
+v11 [council] (sprint 006 final review, K1): Finish collecting outcomes from
+independent programs in the failing phase. Once a program instance has failed,
+do not invoke it again, including for another construction operation in that
+phase.
 
 ## 9. Scoring and conduct
 

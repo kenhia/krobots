@@ -109,6 +109,9 @@ struct Plan {
     declare_panic: Option<(Option<usize>, u64)>,
     /// Identification (`name`) panics.
     name_panics: bool,
+    /// Instead of `bad_request`'s one request, this many requests for
+    /// emitter 99 on each tick (K3: distinguishable submissions).
+    requests: Option<fn(u32) -> usize>,
 }
 
 impl Default for Plan {
@@ -123,6 +126,7 @@ impl Default for Plan {
             random_turn: true,
             declare_panic: None,
             name_panics: false,
+            requests: None,
         }
     }
 }
@@ -223,7 +227,9 @@ impl Controller for Seer {
             panic!("seer {} gives up", self.k);
         }
         let mut out = Vec::new();
-        if self.plan.bad_request {
+        if let Some(n) = self.plan.requests {
+            out.extend((0..n(view.tick)).map(|_| FireRequest::beam(99, 0.0)));
+        } else if self.plan.bad_request {
             out.push(FireRequest::beam(99, 0.0));
         }
         if self.plan.shoot {
@@ -830,8 +836,18 @@ fn orders_notices_results_state_and_streams_carry_through_stun_and_reboot() {
             _ => {}
         }
     }
+    // K3: distinguishable submissions. One request on the stun tick (5),
+    // two on the reboot tick (155), none on the tick after (156): a stale
+    // result list delivered again instead of the latest would show.
+    fn requests(tick: u32) -> usize {
+        match tick {
+            155 => 2,
+            156 => 0,
+            _ => 1,
+        }
+    }
     let plan = Plan {
-        bad_request: true,
+        requests: Some(requests),
         ..Plan::coached(through)
     };
     let (mut s, side) = duel_with(plan, 0, 5);
@@ -864,15 +880,17 @@ fn orders_notices_results_state_and_streams_carry_through_stun_and_reboot() {
         back.results,
         vec![FireResult::Refused(Refusal::NoSuchEmitter)]
     );
-    // The firing portion sees the same results, and the next tick both
-    // portions see the reboot tick's own request result, once.
+    // The firing portion sees the same results; the next tick both
+    // portions see the reboot tick's own two results, once; and the tick
+    // after, the empty list from the tick with no request.
     assert_eq!(call(&side.calls, 0, 155, true).results, back.results);
     for fire in [false, true] {
         assert_eq!(
             call(&side.calls, 0, 156, fire).results,
-            vec![FireResult::Refused(Refusal::NoSuchEmitter)]
+            vec![FireResult::Refused(Refusal::NoSuchEmitter); 2],
+            "{fire}"
         );
-        assert_eq!(call(&side.calls, 0, 157, fire).results.len(), 1);
+        assert_eq!(call(&side.calls, 0, 157, fire).results, vec![], "{fire}");
     }
     assert_eq!(call(&side.calls, 0, 156, false).refused, None);
     // Private state carried over: the seventh call.
@@ -1641,6 +1659,91 @@ fn simultaneous_failures_record_the_lowest_gate_and_position_in_any_order() {
     for (reverse, key) in [(true, None), (false, Some(5)), (true, Some(0xbeef))] {
         assert_eq!(run(reverse, key), first, "{reverse} {key:?}");
     }
+}
+
+/// A factory that logs every construction attempt and, if `brittle`,
+/// fails its first and refuses to be used again.
+struct Fragile {
+    inner: Team,
+    brittle: bool,
+    attempts: Rc<RefCell<Vec<usize>>>,
+    failed: std::cell::Cell<bool>,
+}
+
+impl TeamProgram for Fragile {
+    fn name(&self) -> &str {
+        self.inner.name()
+    }
+    fn version(&self) -> &str {
+        self.inner.version()
+    }
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        self.attempts.borrow_mut().push(setup.roster_index);
+        assert!(!self.failed.get(), "a failed factory was re-entered");
+        if self.brittle {
+            self.failed.set(true);
+            panic!("no controller for {}", setup.roster_index);
+        }
+        self.inner.controller(setup)
+    }
+}
+
+/// K1 (Astra, sprint 006 final review): "Once a program instance has
+/// failed, do not invoke it again, including for another construction
+/// operation in that phase." With a deployment interval of zero every unit
+/// is due on tick 0; gate 2's factory fails building position 0 and is
+/// not called again for position 1, while gate 1's independent factory
+/// still builds both of its units. Nothing deploys, and the failure and
+/// hash are the same with the teams stored the other way round.
+#[test]
+fn a_failed_factory_is_not_re_entered_for_a_simultaneous_deployment() {
+    let run = |reverse: bool| {
+        let mut rules = duel_rules();
+        rules.params.deployment_interval = 0;
+        rules.params.coach_period = 20;
+        let side = |gate: u32, entrant: u64, brittle: bool| {
+            let attempts = Rc::new(RefCell::new(Vec::new()));
+            let Side { entry, .. } = team(gate, entrant, troopers(2), Plan::default());
+            let inner = Team {
+                gate,
+                plan: Plan::default(),
+                calls: Calls::default(),
+                coach_calls: CoachCalls::default(),
+                got: Gots::default(),
+            };
+            let entry = TeamEntry {
+                program: Box::new(Fragile {
+                    inner,
+                    brittle,
+                    attempts: attempts.clone(),
+                    failed: std::cell::Cell::new(false),
+                }),
+                ..entry
+            };
+            (entry, attempts)
+        };
+        let (one, sturdy) = side(1, 31, false);
+        let (two, brittle) = side(2, 9, true);
+        let mut entries = vec![one, two];
+        if reverse {
+            entries.reverse();
+        }
+        let mut s = Segment::new_unvalidated(rules, duel(), entries, 3).unwrap();
+        s.step();
+        assert!(s.finished());
+        assert_eq!(*brittle.borrow(), vec![0], "the failed factory, once");
+        assert_eq!(*sturdy.borrow(), vec![0, 1], "the other factory, both");
+        assert!(s.units().is_empty(), "no deployment is committed");
+        assert_eq!(s.tick(), 0);
+        let f = s.failure().unwrap().clone();
+        (
+            (f.tick, f.gate, f.operation, f.roster_index),
+            s.state_hash(),
+        )
+    };
+    let first = run(false);
+    assert_eq!(first.0, (0, 2, Operation::BuildController, Some(0)));
+    assert_eq!(run(true), first);
 }
 
 /// J6: "Disablement clears any undelivered order-refusal notice.

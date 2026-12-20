@@ -6,12 +6,13 @@ use krobots_run::records::records;
 use krobots_sim::field::Field;
 use krobots_sim::geom::Vec2;
 use krobots_sim::movement::MoveCommand;
-use krobots_sim::orders::{Order, OrderOutcome, ScoutOrder, UnitOrder};
+use krobots_sim::orders::{same_bits, Order, OrderOutcome, ScoutOrder, Target, UnitOrder};
 use krobots_sim::random::{DrawKind, Role};
 use krobots_sim::reference;
 use krobots_sim::segment::{
     Coach, CoachView, Controller, Draws, Segment, TeamEntry, TeamProgram, UnitSetup, View,
 };
+use krobots_sim::sensing::ContactId;
 use krobots_sim::unit::{Rules, UnitKind};
 use serde_json::Value;
 
@@ -27,25 +28,52 @@ impl Controller for Drawing {
     }
 }
 
+/// A friendly roster position no double holds exactly (2^53 + 1), on a
+/// 64-bit build (K2).
+const HUGE: usize = (1usize << 53) + 1;
+
 /// On tick 0, a scout order for the scout at roster position 0, a refused
 /// order with a NaN payload and a negative zero for the first other unit,
-/// and an accepted one for the next; one draw every call.
+/// and an accepted one for the next. On tick 20, every target kind and
+/// both scout orders: an accepted `GoTo`, a refused one (off the field),
+/// an enemy target (the first contact in sight, accepted, and one never
+/// seen, refused), a friendly target (accepted, and one past 2^53,
+/// refused) and a point target. One draw every call.
 struct Ordering;
 impl Coach for Ordering {
     fn orders(&mut self, v: &CoachView, slots: &mut [Option<Order>], d: &mut dyn Draws) {
         d.next_u64();
+        let units: Vec<usize> = (0..v.roster.len())
+            .filter(|&k| v.roster[k].spec.kind != UnitKind::Scout)
+            .collect();
+        let with = |mode: u8, target: Target| {
+            Some(Order::Unit(UnitOrder {
+                mode,
+                waypoint: Vec2::new(400.0, 300.0),
+                target: Some(target),
+                data: [7, 0, 0, 9],
+            }))
+        };
         if v.tick == 0 {
-            let mut units =
-                (0..v.roster.len()).filter(|&k| v.roster[k].spec.kind != UnitKind::Scout);
-            let (one, two) = (units.next().unwrap(), units.next().unwrap());
             slots[0] = Some(Order::Scout(ScoutOrder::Recall));
-            slots[one] = Some(Order::Unit(UnitOrder {
+            slots[units[0]] = Some(Order::Unit(UnitOrder {
                 mode: 16,
                 waypoint: Vec2::new(f64::from_bits(NAN), -0.0),
                 target: None,
                 data: [1, 2, 3, u32::MAX],
             }));
-            slots[two] = Some(Order::Unit(UnitOrder::new(4, Vec2::new(500.0, 300.0))));
+            slots[units[1]] = Some(Order::Unit(UnitOrder::new(4, Vec2::new(500.0, 300.0))));
+        }
+        if v.tick == 20 {
+            slots[0] = Some(Order::Scout(ScoutOrder::GoTo(Vec2::new(100.0, 200.0))));
+            slots[units[2]] = Some(Order::Scout(ScoutOrder::GoTo(Vec2::new(-1.0, 5.0))));
+            if let Some(seen) = v.picture.contacts.first() {
+                slots[units[3]] = with(2, Target::Enemy(seen.contact));
+            }
+            slots[units[4]] = with(2, Target::Enemy(ContactId(u32::MAX)));
+            slots[units[5]] = with(3, Target::Friend(units[0]));
+            slots[units[6]] = with(3, Target::Friend(HUGE));
+            slots[units[1]] = with(1, Target::Point(Vec2::new(250.5, 0.0)));
         }
     }
 }
@@ -67,7 +95,13 @@ impl TeamProgram for Team {
 }
 
 fn played() -> Segment {
-    let entries = vec![
+    played_as(false, None)
+}
+
+/// The same segment with the teams stored the other way round and, with
+/// a key, the units permuted before every tick.
+fn played_as(reverse: bool, key: Option<u64>) -> Segment {
+    let mut entries = vec![
         TeamEntry {
             entrant: 1,
             gate: 1,
@@ -81,11 +115,67 @@ fn played() -> Segment {
             program: Box::new(Team),
         },
     ];
+    if reverse {
+        entries.reverse();
+    }
     let mut s = Segment::new(Rules::ref9(), Field::crossroads(), entries, 7).unwrap();
     for _ in 0..30 {
+        if let Some(key) = key {
+            s.permute_units(key ^ u64::from(s.tick()));
+        }
         s.step();
     }
     s
+}
+
+fn bits(v: &Value, name: &str) -> f64 {
+    let x = f64::from_bits(hex(&v[format!("{name}_bits").as_str()]));
+    // The readable decimal agrees wherever a decimal can.
+    let shown = v[name].as_str().expect("a decimal string");
+    if x.is_finite() {
+        assert_eq!(shown.parse::<f64>().unwrap().to_bits(), x.to_bits(), "{v}");
+    }
+    x
+}
+
+fn point(v: &Value) -> Vec2 {
+    Vec2::new(bits(v, "x"), bits(v, "y"))
+}
+
+/// An order rebuilt from its JSON alone, every field.
+fn parse_order(v: &Value) -> Order {
+    match v["kind"].as_str().unwrap() {
+        "unit" => {
+            let t = &v["target"];
+            let target = if t.is_null() {
+                None
+            } else if let Some(c) = t.get("enemy") {
+                Some(Target::Enemy(ContactId(c.as_u64().unwrap() as u32)))
+            } else if let Some(k) = t.get("friend") {
+                // A decimal string, so no reader's double rounds it (K2).
+                Some(Target::Friend(
+                    k.as_str().expect("a string").parse().unwrap(),
+                ))
+            } else {
+                Some(Target::Point(point(&t["point"])))
+            };
+            let data: Vec<u32> = v["data"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|w| w.as_u64().unwrap() as u32)
+                .collect();
+            Order::Unit(UnitOrder {
+                mode: v["mode"].as_u64().unwrap() as u8,
+                waypoint: point(&v["waypoint"]),
+                target,
+                data: [data[0], data[1], data[2], data[3]],
+            })
+        }
+        "scout" if v["recall"] == true => Order::Scout(ScoutOrder::Recall),
+        "scout" => Order::Scout(ScoutOrder::GoTo(point(&v["go_to"]))),
+        other => panic!("unknown kind {other}"),
+    }
 }
 
 fn hex(v: &Value) -> u64 {
@@ -167,14 +257,71 @@ fn the_result_log_holds_every_draw_and_order_exactly() {
         .iter()
         .any(|o| o["outcome"] == "accepted" && o["order"]["mode"] == 4));
     assert!(orders.iter().any(|o| o["order"]["recall"] == true));
-    // Each record matches the simulator's, in order.
+    // Each record, rebuilt from its JSON alone, is the simulator's, field
+    // for field and bit for bit (K3).
     for (o, r) in orders.iter().zip(s.order_records()) {
         assert_eq!(o["tick"].as_u64(), Some(u64::from(r.tick)));
         assert_eq!(o["gate"].as_u64(), Some(u64::from(r.gate)));
         assert_eq!(o["roster_position"].as_u64(), Some(r.roster_index as u64));
+        assert!(same_bits(&parse_order(&o["order"]), &r.order), "{o}");
+        match &r.outcome {
+            OrderOutcome::Accepted => {
+                assert_eq!(o["outcome"], "accepted");
+                assert!(o.get("retained").is_none() && o.get("reason").is_none());
+            }
+            OrderOutcome::Refused {
+                reason,
+                invalid,
+                retained,
+            } => {
+                assert_eq!(o["outcome"], "refused");
+                assert_eq!(o["reason"].as_str(), Some(format!("{reason:?}").as_str()));
+                let fields: Vec<String> = invalid.iter().map(|f| format!("{f:?}")).collect();
+                assert_eq!(o["invalid"], serde_json::json!(fields));
+                assert!(same_bits(&parse_order(&o["retained"]), retained), "{o}");
+            }
+        }
+    }
+    // Every target kind and both scout orders are there, accepted and
+    // refused as intended.
+    let find = |pred: &dyn Fn(&Order) -> bool, accepted: bool| {
+        s.order_records()
+            .iter()
+            .any(|r| pred(&r.order) && (r.outcome == OrderOutcome::Accepted) == accepted)
+    };
+    let target = |o: &Order| match o {
+        Order::Unit(u) => u.target,
+        Order::Scout(_) => None,
+    };
+    let go_to = |o: &Order| matches!(o, Order::Scout(ScoutOrder::GoTo(_)));
+    assert!(find(&go_to, true) && find(&go_to, false));
+    let enemy = |o: &Order| matches!(target(o), Some(Target::Enemy(_)));
+    assert!(find(&enemy, false));
+    let friend = |o: &Order| matches!(target(o), Some(Target::Friend(k)) if k < HUGE);
+    assert!(find(&friend, true));
+    let huge = |o: &Order| target(o) == Some(Target::Friend(HUGE));
+    assert!(find(&huge, false));
+    let at = |o: &Order| matches!(target(o), Some(Target::Point(_)));
+    assert!(find(&at, true));
+    // K2: the huge friendly position is a string in the log, exact.
+    let huge_line = orders
+        .iter()
+        .find(|o| o["order"]["target"]["friend"].as_str() == Some(HUGE.to_string().as_str()))
+        .expect("the huge friendly target");
+    assert_eq!(huge_line["reason"], "InvalidTarget");
+    assert!(text.contains(&format!("{{\"friend\":\"{HUGE}\"}}")));
+}
+
+/// K3: equivalent executions write the same log, byte for byte, however
+/// the teams are stored and the units ordered.
+#[test]
+fn the_result_log_is_the_same_bytes_under_reordering() {
+    let first = records(&played());
+    for (reverse, key) in [(true, None), (false, Some(3)), (true, Some(0xfeed))] {
         assert_eq!(
-            o["outcome"] == "accepted",
-            r.outcome == OrderOutcome::Accepted
+            records(&played_as(reverse, key)),
+            first,
+            "{reverse} {key:?}"
         );
     }
 }

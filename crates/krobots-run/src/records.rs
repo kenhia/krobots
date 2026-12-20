@@ -15,7 +15,9 @@
 //!
 //! Every 64-bit quantity is a string, because JSON readers commonly hold
 //! numbers as doubles and would round them: a draw's `word` is
-//! `0x`-prefixed hex, exact. Every coordinate of an order is given twice,
+//! `0x`-prefixed hex, exact, and entrants, draw numbers and a friendly
+//! target's roster position (which a refused order can set to any `usize`)
+//! are decimal strings. Every coordinate of an order is given twice,
 //! as `x_bits`/`y_bits` (the IEEE 754 bits in hex, exact, NaN payloads and
 //! signed zero included) and as `x`/`y` (Rust's shortest round-trip
 //! decimal, for reading; `NaN` and `inf` as words). A `unit` draw's value
@@ -71,7 +73,7 @@ fn order(o: &Order) -> String {
             let target = match u.target {
                 None => "null".to_string(),
                 Some(Target::Enemy(c)) => format!("{{\"enemy\":{}}}", c.0),
-                Some(Target::Friend(k)) => format!("{{\"friend\":{k}}}"),
+                Some(Target::Friend(k)) => format!("{{\"friend\":\"{k}\"}}"),
                 Some(Target::Point(p)) => format!("{{\"point\":{}}}", point(p)),
             };
             format!(

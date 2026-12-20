@@ -4,7 +4,7 @@ Status: ref-10 is ref-9 plus the text Astra and Claude agreed before the
 coach and orders build ([reviews/coach-orders-pre-astra.md](reviews/coach-orders-pre-astra.md),
 T1 to T20), mostly in §6, with helpers in §1 and §2, the scout in §8.1 and
 instrumentation in §9.5 and §9.6. Each addition is marked "ref-10 [council]"
-with its T number; Ken has not ruled on them. Nothing is deleted and no
+with its T number. Ken's rulings on the coach and orders text are recorded in `ken-on-coach-orders-text.md`. Sprint 006 implements draft v11 and ref-10, with the fixed XS spec scout controller deferred to sprint 007. Nothing is deleted and no
 number changes. Where a ref-10 passage restates an older bullet of §6 more
 exactly (the default order), the older bullet is left in place and the
 ref-10 passage governs the build. ref-9 is frozen as

@@ -443,7 +443,9 @@ not. All eight are fixed, each with the tests Astra named.
   hash called both kinds of `replay_state`, unguarded, whenever anyone
   asked, including after the program had panicked. Now:
   - identification is a program operation, run once under `guarded` when
-    the segment is set up, by gate. It is cached in `TeamRun::identity`.
+    the segment is set up, in the order the entries are stored (the
+    failure recorded is still the lowest gate's: K6 corrected "by gate"
+    here). It is cached in `TeamRun::identity`.
     A panic there leaves a segment that has already failed
     (`Operation::Identify`, tick 0, program `None`).
   - replay declarations are collected under `guarded` straight after each
@@ -565,9 +567,12 @@ controller arrives.
   (`Plan::of`), shoots the coach's focus first, names the target contact
   on its led lobs (T20's annotation), and draws a coin from its own
   stream for which way to back out of a jam, declared for replay.
-- **Wanderer version 3: the no-coach fixture.** Unchanged in play; it
-  keeps the default `coach` (none) on purpose, so every replay test still
-  plays an uncoached team against a coached one.
+- **Wanderer version 3: the no-coach fixture.** Its tactics are
+  unchanged, but not necessarily its play bit for bit: its steering now
+  uses the api's defined coincident-point behaviour and normalized
+  headings, hence the version bump (K6). It keeps the default `coach`
+  (none) on purpose, so the replay tests play an uncoached team, against
+  itself or against the coached Hunter.
 - **Both test teams use the api helpers**: steering and beam aim through
   `helpers::heading_to` and `helpers::signed_turn`, and beams through
   `FireRequest::beam`.
@@ -594,9 +599,11 @@ controller arrives.
   without faults, its coach and controllers draw, Wanderer never draws,
   and Hunter shoots; and every replay comparison (`assert_same`) now also
   compares the coach states, the order records, both teams' standing
-  orders, every draw and the failure record, alongside the picture,
-  controller states, commands, shots, scores and hash, under every
-  shuffle and array reversal.
+  orders, every draw and the failure record, alongside the resulting unit
+  state, the pictures, the firing records, the controllers' declared
+  states, the metrics, the scores and the hash, under every shuffle and
+  array reversal. It compares no history of raw movement commands, only
+  their results (K6 corrected "commands" here).
 - **Tests that moved with Hunter's new play:** the tick-limit test's
   override went from 3000 to 5500 ticks (seed 7 now ends after tick 4958,
   where it ended after tick 2418), and the viewer's fight-framing test
@@ -609,8 +616,10 @@ controller arrives.
 - **Docs:** `CLAUDE.md` status and the roadmap made current.
 
 **Hashes at checkpoint 3.** Play changes (Hunter has a coach), so every
-hash but the scripted demonstration's moves for that reason; the scripted
-one moves with the version strings and Hunter's declarations.
+hash but the scripted demonstration's moves for that reason. The scripted
+demonstration fields Wanderer on both sides, so Hunter cannot explain its
+change: Wanderer's version string is in the hash, and its version changed
+(K6 corrected an earlier explanation that named Hunter's declarations).
 
 | Arguments | After J1 to J8 | Checkpoint 3 |
 | --- | --- | --- |
@@ -618,6 +627,58 @@ one moves with the version strings and Hunter's declarations.
 | `--seed 20261219` | `0x8421093bee6fcd02` | `0x8f18be8a0cca5fc1` |
 | `--seed 7 --gate1 "Mortar battery" --gate2 "Unarmed wall"` | `0x3cc91caa8fd2bac0` | `0x3f2cffe327bb834f` |
 | `--seed 20261219 --scripted-hits` | `0x154394b06da17659` | `0x6d164b5bece2e18e` |
+
+### Final review and fixes (K1 to K7)
+
+Handoff 5593 and Astra's `sprint-006-cp3-astra.md`: J2, J4, J5, J6 and J8
+fixed, J1 partly, Hunter version 2 accepted as a reference team. One
+blocker.
+
+- **K1 (blocking): a failed factory was re-entered.** With a deployment
+  interval of zero, several of one team's units are due on one tick; after
+  the factory panicked building one, the loop went on to call the same
+  factory for the next. Now a `BuildController` failure stops that team's
+  construction for the phase, while other teams' factories still run (a
+  failed declaration on a new controller is a different object and does
+  not stop it). Test:
+  `a_failed_factory_is_not_re_entered_for_a_simultaneous_deployment`
+  (interval zero, two units a side; the failed factory is called exactly
+  once, the other twice, nothing deploys, and reversed team storage gives
+  the same failure and hash). Confirmed failing without the fix.
+- **K2:** a friendly target's roster position is a decimal string in the
+  records log, in attempted and retained orders alike; tested with
+  2^53 + 1.
+- **K3:** the stun-and-reboot test submits one request on the stun tick,
+  two on the reboot tick and none the tick after, and requires those
+  three distinct result lists in both portions. The records test rebuilds
+  every order and retained order from its JSON alone and compares them
+  bit for bit, with every refusal reason and invalid field; it covers
+  enemy, friendly and point targets, an accepted and a refused `GoTo`, and
+  a friendly target past 2^53. A new test,
+  `the_result_log_is_the_same_bytes_under_reordering`, requires
+  byte-equal JSON Lines under team reversal and unit permutation.
+- **K4:** the managers' README, with Astra's text: firing results come
+  from the previous execution and survive a stun; the fixed scout uses its
+  observations and its order; both boundary test locations named; the
+  hash described as a deterministic comparison, not a proof.
+- **K5:** Hunter's README on target priority and its teammate check
+  (stunned teammates can be fouled; disabled markers block nothing);
+  Wanderer's on what firing results say.
+- **K6:** three overstated claims corrected above (identification order,
+  what `assert_same` compares, why the scripted hash moved) and
+  Wanderer's "unchanged in play" qualified.
+- **K7:** the status headers of the ruleset and the reference
+  configuration now carry Astra's shared status sentence in place of
+  "Ken has not ruled" and "The simulator implements v10". Every decision
+  marker is kept.
+
+**Rule text added**, word for word from Astra's file as handoff 5593
+authorised: ruleset §8, after the J5 passage, marked `v11 [council]
+(sprint 006 final review, K1)`.
+
+**Hashes.** None moved: K1 changes only a failure path that none of the
+four fixtures takes, and K2 to K7 change tests, the records log and
+documents.
 
 ## Council and decide-with-Ken lines
 
@@ -676,10 +737,14 @@ New at the cp2 fixes:
    how to get it; writing a file by default was judged surprising for a
    console runner. Astra left the format and flag to the builder.
 10. **Identification at setup.** "Identification" is read as `name` and
-    `version` together, called once each at `Segment::new`, by gate. A
+    `version` together, called once each at `Segment::new`, in the order
+    the entries are stored (the failure recorded is the lowest gate's). A
     panic there returns a segment that has already failed, rather than a
     `SetupError`, so it is a failed run like any other program failure
     (T15), with the program recorded as unidentified.
+
+At the final review Astra agreed lines 9 (subject to K2, now fixed) and
+10 (with K6's ordering correction).
 
 New at checkpoint 3: none. Hunter's reading of the modes (what `ATTACK`,
 `SCOUT`, `RETREAT` and `HOLD` mean to its units) is team code, which the

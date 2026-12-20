@@ -49,8 +49,10 @@ ignored.
   teammate first is a beam foul and costs the team score; Wanderer pays
   that. A lob's blast tags teammates too, and Wanderer does not look.
 - **No reading of firing results.** It never looks at `view.results`, so it
-  does not know whether it hit, missed or was refused. It does not track
-  cooldowns or energy either: a refused request costs nothing.
+  does not know whether its requests were accepted or refused. (Those
+  results would not say whether a shot hit anything either: hits come
+  through the shared observations and hit reports.) It does not track
+  cooldowns or energy: a refused request costs nothing.
 - **No leading.** Beams and lobs aim where the enemy is, not where it will
   be.
 - **No target choice beyond distance.** It shoots stunned enemies as

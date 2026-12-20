@@ -57,7 +57,7 @@ tick (`Plan::of`):
 
 | Order | What the unit does |
 | --- | --- |
-| `ATTACK` | hunts: heads for the best evidence of an enemy it holds, the waypoint when it has none, and stops to fight inside reach. The order's enemy target is shot first whenever it is in sight. |
+| `ATTACK` | hunts: heads for the best evidence of an enemy it holds, the waypoint when it has none, and stops to fight inside reach. The order's enemy target has priority among visible targets suitable for the emitter. |
 | `SCOUT`, or a scout's `GoTo` | hunts the same way but never stops to fight |
 | `RETREAT`, or a scout's `Recall` (to its pad) | drives to the waypoint without stopping; still shoots on the way |
 | `HOLD` (the default) and every other mode | drives to the waypoint, stays within 10 m of it, and fights anything in reach |
@@ -96,11 +96,11 @@ random stream decides. The direction is declared for replay.
 
 - **No use of refusal notices.** Its coach sends only well-formed orders,
   so it never expects one; it does not read `view.refused`.
-- **Only a partial check for teammates in the line of fire.** It holds a
-  beam for *active* teammates near the line, from their last report. It
-  ignores stunned and disabled teammates, which can still be in the way,
-  and it does not check a lob's landing point for teammates, although a
-  lob's blast tags them.
+- **Only a partial check for teammates in the line of fire.** Hunter
+  checks active teammates' reported positions before requesting a beam.
+  It can still foul a stunned teammate, whose current position is absent
+  from the friendly report. Disabled markers block nothing. Hunter does
+  not check a lob's landing point for teammates.
 - **No reading of firing results**, cooldowns or energy, like Wanderer.
 - **No memory of where it has been.** Everything but getting unstuck is
   worked out afresh from the picture and the order each tick.
