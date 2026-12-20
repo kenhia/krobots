@@ -66,8 +66,9 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 003 shipped, 004, the first
-viewer slice, in review; the box score is next).
+`krobots` watches one live** (sprints 001 to 004 shipped). Next: iterating
+the viewer's look with Ken (unit shapes first), per-team fog-of-war views,
+the inset map, and the box score (work item 5574).
 The ruleset is draft v10 and the numbers are ref-9, and the simulator
 follows both (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`). `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,

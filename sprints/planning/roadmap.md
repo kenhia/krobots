@@ -40,14 +40,18 @@ The fuller version of this plan, with what each step has to prove, is
   v10 and ref-9, with Ken's ruling that stunned units count in arena
   broadcasts (korg work item 5566). Reviewed over three rounds by Claude and
   Astra.
-- **Sprint 004, viewer, first slice: in review** (korg proposal 5576, work
+- **Sprint 004, viewer, first slice: shipped** (korg proposal 5576, work
   item 5575; [record](../004-viewer-watch-a-live-segment.md)). The window
-  `krobots` plays a Crossroads segment live with ground truth: plain unit
-  shapes with their state, beams, lobs, pan and zoom, playback, a score
-  overlay and unattended screenshots ([docs/viewer/](../../docs/viewer/README.md)).
-- **Next: iterate the look with Ken, then the box score** (step 4's
-  remainder and step 5). Unit shapes first (docs/look.md,
-  docs/unit-study/); the box score is work item 5574.
+  `krobots` (`cargo run -p krobots-shell -- --seed N`, or `just watch`)
+  plays a Crossroads segment live with ground truth: plain unit shapes with
+  their state, beams, lobs, pan and zoom, playback, a score overlay and
+  unattended screenshots ([docs/viewer/](../../docs/viewer/README.md)).
+  Its colours, state lights and keys are provisional choices for Ken (the
+  record's "Decide with Ken").
+- **Next: iterate the look with Ken, the rest of the viewer, and the box
+  score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
+  docs/unit-study/), then per-team fog-of-war views and the inset map; the
+  box score is work item 5574.
 
 ## Next
 
