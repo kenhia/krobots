@@ -891,6 +891,9 @@ v10 [council], replacing the three bullets that stood here:
   the next tick. This applies also when no team remains in contention.
 - At the tick limit, lobs still in flight remain recorded as unresolved. They
   produce no subsequent impact, award or report. No additional tick is played.
+
+v10 [council]: Record the termination reason as `TickLimit` whenever the final tick played is the configured last tick, including when firing is also closed and no lobs remain in flight. Record `FiringClosed` only when the segment ends before that limit. Record the firing-closure tick independently. The termination reason does not affect bonus eligibility or scoring.
+
 - **Last team standing.** [Ken that the final survivor earns a steep bonus;
   formula council] When elimination leaves exactly one team in contention at
   segment end, that team scores a bonus of `min(B, 2 × H)`, where B is the

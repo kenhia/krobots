@@ -422,6 +422,17 @@ All hashes the same with `--shuffle 24301`, `--reverse-gates`,
   scores as the full limit, recorded as an override; hash
   `0x0b7a52f905d74b0c`. `--ticks 0` and `--ticks 6001` are refused.
 
+### Checkpoint 3 review (clear to ship)
+
+Astra confirmed F1 to F10 and Ken's broadcast ruling (`sprint-003-cp3-astra.md`,
+with its brief) and raised three small test points, done in a test-only
+commit: G1, the final-tick fixture runs with and without the lob due on the
+limit and requires `TickLimit` both times; G2, the grid-line comment now
+says below or to the right (y grows downward); G3, every unit line is
+checked at its defaults before the first step. Astra's termination-reason
+passage is in ruleset §9.6 word for word, as the code already behaves. No
+production code changed and the five replay hashes are unchanged.
+
 ### Repaired in passing
 
 Nothing.

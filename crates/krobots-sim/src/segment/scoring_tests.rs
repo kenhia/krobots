@@ -668,37 +668,53 @@ fn closure_refuses_new_shots_and_waits_for_lobs_in_flight() {
 /// due exactly on tick `N`. A 66-tick segment: gate 2's mortar is finished
 /// on 65, the last tick, so the segment ends at its limit with gate 1 alone
 /// in contention and paid the bonus; gate 1's own lob due on 66 = `N`
-/// never lands, while one due on 65 does.
+/// never lands, while one due on 65 does. G1 of the checkpoint 3 review and
+/// ruleset v10 §9.6 [council]: "Record the termination reason as
+/// `TickLimit` whenever the final tick played is the configured last tick,
+/// including when firing is also closed and no lobs remain in flight." So
+/// the fixture runs with and without the lob due on `N`: without it both
+/// conditions hold, and the reason, closure tick, contenders and bonus are
+/// the same.
 #[test]
 fn an_elimination_on_the_last_tick_and_a_lob_due_on_tick_n() {
-    let log = Calls::default();
-    let mut s = mortars(holds, &log, 66);
-    stun_and_finish(&mut s, 2, 1);
-    let me = pos(&s, 1, 0);
-    lob_at(&mut s, 66, (1, 0, 1), 41, me);
-    lob_at(&mut s, 65, (1, 0, 1), 40, Vec2::new(500.0, 500.0));
-    let put = s.in_flight().len() as u64;
-    while !s.finished() {
-        s.step();
+    let mut endings = Vec::new();
+    for due_on_n in [true, false] {
+        let log = Calls::default();
+        let mut s = mortars(holds, &log, 66);
+        stun_and_finish(&mut s, 2, 1);
+        let me = pos(&s, 1, 0);
+        if due_on_n {
+            lob_at(&mut s, 66, (1, 0, 1), 41, me);
+        }
+        lob_at(&mut s, 65, (1, 0, 1), 40, Vec2::new(500.0, 500.0));
+        let put = s.in_flight().len() as u64;
+        while !s.finished() {
+            s.step();
+        }
+        assert_eq!(s.tick(), 66);
+        assert_eq!(s.firing_closed(), Some(65));
+        let ending = s.ending().unwrap();
+        assert_eq!(
+            (ending.reason, ending.last_tick, ending.tick_limit),
+            (EndReason::TickLimit, 65, 66)
+        );
+        assert_eq!(ending.contenders, vec![1]);
+        assert_eq!(ending.bonus.as_ref().map(|b| b.0), Some(1));
+        assert_eq!(s.metrics().teams[&2].eliminated_on, Some(65));
+        let unresolved = usize::from(due_on_n);
+        assert_eq!(s.in_flight().len(), unresolved);
+        if due_on_n {
+            assert_eq!(s.in_flight()[0].lands_on, 66);
+        }
+        assert_eq!(
+            s.metrics().teams[&1].lobs_landed,
+            put - unresolved as u64,
+            "all but the one due on N"
+        );
+        assert!(score(&s, 1).friendly.is_zero());
+        endings.push(ending.clone());
     }
-    assert_eq!(s.tick(), 66);
-    assert_eq!(s.firing_closed(), Some(65));
-    let ending = s.ending().unwrap();
-    assert_eq!(
-        (ending.reason, ending.last_tick, ending.tick_limit),
-        (EndReason::TickLimit, 65, 66)
-    );
-    assert_eq!(ending.contenders, vec![1]);
-    assert_eq!(ending.bonus.as_ref().map(|b| b.0), Some(1));
-    assert_eq!(s.metrics().teams[&2].eliminated_on, Some(65));
-    assert_eq!(s.in_flight().len(), 1);
-    assert_eq!(s.in_flight()[0].lands_on, 66);
-    assert_eq!(
-        s.metrics().teams[&1].lobs_landed,
-        put - 1,
-        "all but the one due on N"
-    );
-    assert!(score(&s, 1).friendly.is_zero());
+    assert_eq!(endings[0], endings[1]);
 }
 
 /// S11: "Lob due on tick 6000: No impact or credit." Ruleset v10 §9.6: "At
@@ -1442,6 +1458,16 @@ fn every_unit_keeps_its_own_requests_and_refusals() {
         4,
     )
     .unwrap();
+    // G3: every line exists, at its defaults, before the first step.
+    assert_eq!(
+        s.metrics().units.keys().copied().collect::<Vec<_>>(),
+        vec![(1, 0), (1, 1), (1, 2), (2, 0)]
+    );
+    assert!(s
+        .metrics()
+        .units
+        .values()
+        .all(|u| *u == UnitTally::default()));
     run_to(&mut s, 50);
     let m = s.metrics();
     assert_eq!(m.units.len(), 4, "every roster position, from the start");
@@ -1461,9 +1487,10 @@ fn every_unit_keeps_its_own_requests_and_refusals() {
 }
 
 /// F8: ref-9 §2's grid on Crossroads (1400 × 900): `column = min(3,
-/// floor(4x/W))`, `row = min(3, floor(4y/H))`. A centre exactly on a grid
-/// line belongs to the cell above and to the right of it; one a hair short
-/// belongs to the one before; the far edges stay in the last cell.
+/// floor(4x/W))`, `row = min(3, floor(4y/H))`. A centre exactly on an
+/// internal grid line belongs to the cell below or to the right of it
+/// (field y increases downward; checkpoint 3 review G2). One a hair short
+/// belongs to the cell before; the far edges stay in the last cell.
 #[test]
 fn crossroads_grid_lines_fall_in_the_higher_cell() {
     let f = Field::crossroads();
