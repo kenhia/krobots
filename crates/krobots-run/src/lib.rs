@@ -15,6 +15,8 @@
 //! cycle (stun, grace, reboot, disable) in a whole segment;
 //! `krobots-run --scripted-hits` plays it, with every team holding fire.
 
+pub mod records;
+
 use krobots_sim::config::CONFIG_VERSION;
 use krobots_sim::field::Field;
 use krobots_sim::metrics::BeamTally;
@@ -209,6 +211,12 @@ pub fn survivor_standing(scores: &[TeamScore], gate: u32) -> (bool, bool) {
 /// team's entrant, roster, prices and program, how the segment ended, the
 /// score, the tallies and metrics, and the final-state hash.
 pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
+    report_with(m, shuffle, s, None)
+}
+
+/// [`report`], naming the file the result log ([`records::records`]) was
+/// written to, if it was.
+pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&str>) -> String {
     let mut out = String::new();
     let mut line = |l: String| {
         out.push_str(&l);
@@ -259,7 +267,7 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         line(format!(
             "FAILED RUN: gate {} program {} failed in {:?}{} on tick {}: {}",
             f.gate,
-            f.program,
+            f.program.as_deref().unwrap_or("(unidentified)"),
             f.operation,
             f.roster_index
                 .map_or(String::new(), |k| format!(" (roster position {k})")),
@@ -271,7 +279,9 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
     for (t, (_, _, roster)) in sorted_teams(m, s) {
         line(format!(
             "gate {}: entrant {}, roster {:?} ({} units, {} deployed), program {} v{}; picture: {} contacts, {} blocks, {} gates, {} pads, {} firing reveals, {} hit reports, {} broadcasts",
-            t.gate, t.entrant, t.roster, t.roster_units, t.deployed, t.program, t.version,
+            t.gate, t.entrant, t.roster, t.roster_units, t.deployed,
+            t.program.as_deref().unwrap_or("(unidentified)"),
+            t.version.as_deref().unwrap_or("?"),
             t.contacts, t.blocks, t.gates, t.pads, t.reveals, t.hit_reports, t.broadcasts
         ));
         // Ruleset v11 §10.3: coach faults reported apart from controller
@@ -467,6 +477,17 @@ pub fn report(m: &Match, shuffle: Shuffle, s: &Segment) -> String {
         draws.len(),
         streams.iter().filter(|p| p.2 > 0).count(),
         streams.len()
+    ));
+    // Astra, sprint 006 checkpoint 2, J3: every draw and replacement in
+    // full belongs in a machine-readable log, not the console.
+    line(format!(
+        "records: {} draws and {} order replacements, {}",
+        draws.len(),
+        s.order_records().len(),
+        match records {
+            Some(path) => format!("each written to {path} (JSON Lines)"),
+            None => "not written (--records FILE writes each one, as JSON Lines)".to_string(),
+        }
     ));
     let faults: u64 = units.iter().map(|u| u.command_faults).sum();
     let calls: u64 = units.iter().map(|u| u.controller_calls).sum();

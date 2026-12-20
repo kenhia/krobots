@@ -104,6 +104,28 @@
 //! use krobots_api::random::Stream;
 //! ```
 //!
+//! A program borrows its stream for one call and cannot keep it (Astra,
+//! sprint 006 checkpoint 2, J7 "Interface isolation"); rustc refuses it as
+//! a lifetime error, which has no error code:
+//!
+//! ```compile_fail
+//! use krobots_api::movement::MoveCommand;
+//! use krobots_api::program::{Controller, FireRequest, View};
+//! use krobots_api::random::Draws;
+//! struct Keeper<'a> {
+//!     kept: Option<&'a mut dyn Draws>,
+//! }
+//! impl<'a> Controller for Keeper<'a> {
+//!     fn command(&mut self, _: &View, draws: &mut dyn Draws) -> MoveCommand {
+//!         self.kept = Some(draws);
+//!         MoveCommand { target_speed: 0.0, turn: 0.0 }
+//!     }
+//!     fn fire(&mut self, _: &View, _: &mut dyn Draws) -> Vec<FireRequest> {
+//!         Vec::new()
+//!     }
+//! }
+//! ```
+//!
 //! What a team may use, through the same harness:
 //!
 //! ```

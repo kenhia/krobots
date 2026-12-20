@@ -192,7 +192,9 @@ eight fixed in one round before checkpoint 2.
   temporary switch, seed 7's whole result record is identical line for
   line except the hash (the ulps never changed an outcome there); seed
   20261219 diverges (a one-ulp heading difference grows, and the segment
-  now ends with firing closed on tick 2245 instead of at the tick limit).
+  now ends with firing closed on tick 2245 instead of at the tick limit;
+  the last tick played is 2255, so 2256 ticks are played, as Astra's cp2
+  review corrected).
   The replay test that needs a tick-limit fixture now uses seed 3.
 - **H5: cell membership and bounds disagreed on fractional fields.**
   `of` used `floor(4x/W)` and `bounds` used `c × W/4`; with `W = 1400.1`
@@ -281,9 +283,13 @@ Built to Astra's "Checkpoint 2 implications" (cp1 review) as direction.
 - `Rules::check` refuses a zero `coach_period`.
 - Failed runs (T15): every program operation is run under `catch_unwind`.
   A panic records a `Failure` (tick, gate, program, operation, roster
-  position, message), ends the run, and leaves the failed tick unplayed:
-  nothing moves, fires or deploys. `scored()` is then false, and the
-  runner prints `FAILED RUN` and exits with an error.
+  position, message) and ends the run. The phase it failed in is
+  finished, its outputs are not applied and no later phase begins; earlier
+  phases of the tick (deployment, for one) stay in the diagnostic state,
+  and the tick is not counted as played. `scored()` is then false, and
+  the runner prints `FAILED RUN` and exits with an error. (Corrected after
+  the cp2 review, J5: this said nothing of the failed tick moved, fired or
+  deployed.)
 - The state hash adds:
   - the coach period, whether the coach has been built, and the coach's
     declared state;
@@ -291,7 +297,8 @@ Built to Astra's "Checkpoint 2 implications" (cp1 review) as direction.
   - every standing order and pending notice, by roster position;
   - every controller stream's identity and position;
   - each unit's controller calls, every order record and the failure.
-  The draw log is not hashed: the positions determine it.
+  (At checkpoint 2 the draw log was not hashed, on the claim that the
+  positions determine it. They do not: J2 below.)
 - Records for the result and replay: `order_records`, `standing_orders`,
   `pending_notices`, `draws` (canonical: tick, entrant, coach then roster
   position, draw number), `stream_positions` and `coach_states`.
@@ -384,9 +391,9 @@ Also tested:
   `refusals_take_the_first_reason_and_list_every_field`,
   `negative_zero_is_made_positive` and
   `the_hash_sees_every_field_of_an_order`.
-- T15: `a_panicking_program_fails_the_run_and_nothing_of_its_tick_is_played`
-  covers coach construction, a coach call, a controller and controller
-  construction.
+- T15: `a_panicking_program_fails_the_run_and_its_phase_is_not_played`
+  (renamed after the cp2 review, J5) covers coach construction, a coach
+  call, a controller and controller construction.
 - T20: `a_lobs_targeting_annotation_is_recorded_and_changes_nothing`.
 
 Every compile-fail doc test was also compiled as an ordinary test once, to
@@ -423,6 +430,113 @@ The hashes change because the hash now covers the new state.
   of its own";
 - versions bumped to `draft-11` and `ref-10`, and the hashes re-pinned.
 
+### Checkpoint 2 review and fixes (J1 to J8)
+
+The review is korg handoff 5591 and Astra's
+`sprints/planning/reference-config/reviews/sprint-006-cp2-astra.md`
+(committed with its brief). Verdict FIX FIRST: J1 to J3 blocking, J4 to J8
+not. All eight are fixed, each with the tests Astra named.
+
+- **J1 (blocking): identification and replay declarations ran outside the
+  failure contract, and a failed program was re-entered.** `fail()` called
+  `program.name()`, results called `name()` and `version()`, and the state
+  hash called both kinds of `replay_state`, unguarded, whenever anyone
+  asked, including after the program had panicked. Now:
+  - identification is a program operation, run once under `guarded` when
+    the segment is set up, by gate. It is cached in `TeamRun::identity`.
+    A panic there leaves a segment that has already failed
+    (`Operation::Identify`, tick 0, program `None`).
+  - replay declarations are collected under `guarded` straight after each
+    construction and after each successful call, before any of that
+    call's outputs are applied: the coach's into `TeamRun::coach_declared`,
+    a controller's into `Unit::declared`. A panic is
+    `Operation::DeclareCoach` or `Operation::DeclareController`, in the
+    same phase as the call it follows.
+  - the state hash, `coach_states`, `controller_states`, `teams` and the
+    failure report read the caches and never call team code.
+    `Failure::program`, `TeamSummary::program` and `version` are now
+    `Option<String>`.
+  - Tests: `a_panicking_identification_fails_the_run_at_setup`,
+    `a_panicking_replay_declaration_fails_the_run_where_it_is_collected`
+    (the coach after construction and after a call, a controller after
+    construction, on its deployment tick and after an execution), and
+    `a_failed_program_is_never_re_entered`. The test programs now panic if
+    anything, a replay declaration included, calls them after their
+    failure, and every accessor is called after each failure.
+- **J2 (blocking): the draw log was not in the hash.** Each stream now
+  keeps a running digest of its history (number, tick, kind and word of
+  every draw), and the state hash covers every stream's identity,
+  position and digest, sorted by entrant and then program rather than
+  visited per gate. Test: `the_hash_covers_when_and_how_each_draw_was_made`
+  (a coach discarding one draw on tick 0, on tick 1, or as a unit value:
+  same counters, same play, three different hashes).
+- **J3 (blocking): the runner kept only counts.** New module
+  `krobots_run::records` and `krobots-run --records FILE`: a JSON Lines
+  result log with a header (build, versions, random service, segment
+  seed, ticks played, final hash), then every draw in canonical order,
+  then every order replacement with its outcome, reason, invalid fields
+  and retained order. 64-bit words are hex strings, and every coordinate
+  is given as its IEEE bits (exact, NaN payloads and signed zero
+  included) and as a readable decimal. The report's new `records:` line
+  gives the counts and the file, or says how to write one. Tests in
+  `crates/krobots-run/tests/records.rs`: every line parses, each draw and
+  order matches the simulator's record, a NaN payload and a `-0.0` survive
+  exactly, and the report points at the log.
+- **J4: diagnostic records compared by float equality.** `OrderRecord`
+  and `OrderOutcome` now compare bit for bit (`orders::same_bits`); `Order`
+  itself keeps float equality for play. Test:
+  `order_records_compare_bit_for_bit` (same NaN payload equal, different
+  payloads unequal, signed zeros unequal, in the submission, a point
+  target, the retained order and a scout destination).
+- **J5: the failed-tick description overstated the rollback.** The record
+  above, the comments and the test name are corrected. New tests:
+  `a_controller_failing_on_its_deployment_tick_leaves_its_deployment_on_record`
+  and `simultaneous_failures_record_the_lowest_gate_and_position_in_any_order`
+  (every unit of both teams panics on one tick; gate 1, position 0 is
+  recorded whatever the entry order and unit storage).
+- **J6: a disabled unit could keep an undeliverable notice.** Disablement
+  in step 6 now clears the unit's pending notice; the refusal's record
+  stays. Test: `disablement_clears_an_undelivered_notice` (refused during
+  stun, finished after grace, refused again after).
+- **J7: acceptance rows strengthened.**
+
+  | Row | Now |
+  | --- | --- |
+  | Extra draws | `extra_team_draws_change_no_lob` (lob_tests): two light mortars land accepted lobs among the enemy; one draws 1,000 more numbers per call; lobs (scatter, flight, impact), hits, units, scores and the scoring record are identical |
+  | Gate storage | `entrants_keep_their_streams_whatever_gate_they_play_from`: entrants 9000 and 17 swap gates; each program's received values match its own entrant's stream, from a segment seed computed independently |
+  | Independent programs | `received_as_recorded`: the test programs now tap their stream, logging what they actually received; that is checked against the records and against the stream recomputed from the entrant the test assigned. Used in the independent-programs, fairness and gate-storage tests |
+  | Replay coverage | `the_hash_covers_standing_orders_and_order_records_separately` |
+  | Stun and reboot | the stun test now checks the firing portion's results on the reboot tick, and both portions' results on the next two ticks |
+  | Refusal notice | `two_refusals_before_delivery_deliver_the_newer`, and the J6 test |
+  | Fairness | left for checkpoint 3's fighting coached team, as the handoff allows |
+  | Interface isolation | a compile-fail doc test keeping the borrowed `Draws` in the controller (checked: a lifetime error) |
+  | T20 | `annotations_on_beams_and_refused_launches_are_ignored` (the whole state hash is unchanged) and `an_annotation_naming_a_stale_moving_contact_records_it_so` |
+
+- **J8: the version contract.** `TeamProgram`'s documentation now states
+  that every method is a program operation and when each is called, and
+  the version contract: a version names the coach and every controller
+  together, and a parameter the version does not determine (the
+  reference teams' `hold_fire`, which the runner records as `fire held`)
+  is recorded beside it.
+
+**Rule text added**, word for word from Astra's file as handoff 5591
+authorised, each marked `[council] (sprint 006 checkpoint 2, …)`: ruleset
+§8 after T15 (J1 and J5); ruleset §10.3 after T16 (J8) and after Ken's
+draw-record paragraph (J2); reference configuration §6 after T6 (line 1),
+after the refusal-notice paragraph (J6) and after T14 (line 4); and §9.6
+after T20 (line 7).
+
+**Hashes after the fixes.** Play is unchanged; the hash now covers the
+programs' identities, the draw histories and the cached declarations, in
+a new stream order.
+
+| Arguments | Checkpoint 2 | After J1 to J8 |
+| --- | --- | --- |
+| `--seed 7` | `0x371615f30cbfc7a6` | `0xc1eb0a8e03f87fb0` |
+| `--seed 20261219` | `0xc6330dc7347ad632` | `0x8421093bee6fcd02` |
+| `--seed 7 --gate1 "Mortar battery" --gate2 "Unarmed wall"` | `0x4384cc1fdb048db6` | `0x3cc91caa8fd2bac0` |
+| `--seed 20261219 --scripted-hits` | `0xf1e04bdf7ff5910b` | `0x154394b06da17659` |
+
 ## Council and decide-with-Ken lines
 
 None at checkpoint 1. At checkpoint 2, readings the text does not quite
@@ -443,9 +557,11 @@ none needing Ken):
    fixed controller: one line in `runs_team_code`.
 4. **What counts as a controller call (T14).** One execution, `command`
    and `fire` together, counts as one call.
-5. **Several programs failing on one tick (T15).** Every program due that
-   tick is still called, and the failure recorded is the lowest gate, then
-   the lowest roster position. The text asks only to "record the failure".
+5. **Several programs failing on one tick (T15).** Every program in the
+   failing phase is still called, and the failure recorded is the lowest
+   gate, then the lowest roster position. The text asks only to "record
+   the failure". (At checkpoint 2 this line said every program due that
+   tick; J5 corrected it to the phase.)
 6. **A panic in `replay_state` is not a recorded failure.** Astra's T15
    reasoning includes replay-state operations, but `state_hash` and the
    result accessors take `&self` and are called by tools as well as by
@@ -458,6 +574,30 @@ none needing Ken):
    rather than at segment setup, so that a panic there is a failed run
    like any other. T3 says only "Each segment starts with fresh coach
    state".
+
+**Astra's rulings at the cp2 review** (handoff 5591): 1 agree (with J6;
+rule text added), 2 agree (accepted coordinates canonical, refused ones
+keep their submitted bits), 3 agree for this transitional build only
+(sprint 007 removes the scout's stream with the fixed controller), 4
+agree (rule text added), 5 agree with the phase ordering (description
+fixed, J5), 6 **disagree**: T15 covers it, fixed by J1 (rule text added),
+7 agree (rule text added), 8 agree. Lines 1 to 8 are settled at the
+council level; none needs Ken.
+
+New at the cp2 fixes:
+
+9. **The result log's format and flag (J3).** JSON Lines, from
+   `krobots-run --records FILE`, written by hand rather than with serde
+   (the runner gains no dependency). Words as `0x` hex strings and
+   coordinates as bits plus a decimal string, so no JSON reader's double
+   rounds them. Without the flag nothing is written and the report says
+   how to get it; writing a file by default was judged surprising for a
+   console runner. Astra left the format and flag to the builder.
+10. **Identification at setup.** "Identification" is read as `name` and
+    `version` together, called once each at `Segment::new`, by gate. A
+    panic there returns a segment that has already failed, rather than a
+    `SetupError`, so it is a failed run like any other program failure
+    (T15), with the program recorded as unidentified.
 
 ## Repaired in passing
 

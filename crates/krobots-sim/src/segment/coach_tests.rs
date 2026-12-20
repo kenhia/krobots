@@ -41,6 +41,49 @@ struct CoachCall {
 }
 type CoachCalls = Rc<RefCell<Vec<CoachCall>>>;
 
+/// One value a program received from its stream, as the program saw it:
+/// the word, or the unit-interval value's bits.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Got {
+    tick: u32,
+    role: Role,
+    kind: DrawKind,
+    bits: u64,
+}
+type Gots = Rc<RefCell<Vec<Got>>>;
+
+/// The stream a program is lent, tapped: what the program receives is
+/// logged against the program that actually received it.
+struct Tap<'a> {
+    inner: &'a mut dyn Draws,
+    tick: u32,
+    role: Role,
+    got: &'a Gots,
+}
+
+impl Draws for Tap<'_> {
+    fn next_u64(&mut self) -> u64 {
+        let w = self.inner.next_u64();
+        self.got.borrow_mut().push(Got {
+            tick: self.tick,
+            role: self.role,
+            kind: DrawKind::Word,
+            bits: w,
+        });
+        w
+    }
+    fn unit_f64(&mut self) -> f64 {
+        let u = self.inner.unit_f64();
+        self.got.borrow_mut().push(Got {
+            tick: self.tick,
+            role: self.role,
+            kind: DrawKind::Unit,
+            bits: u.to_bits(),
+        });
+        u
+    }
+}
+
 /// A coach's decisions: the view, the slots, its stream and its memory.
 type Script = fn(&CoachView, &mut [Option<Order>], &mut dyn Draws, &mut [u64]);
 
@@ -61,6 +104,11 @@ struct Plan {
     panic: Option<(Operation, u32, Option<usize>)>,
     /// Controllers turn by their first draw of each call.
     random_turn: bool,
+    /// A replay declaration panics: the coach's (`None`) or a roster
+    /// position's, after this many calls (0: straight after construction).
+    declare_panic: Option<(Option<usize>, u64)>,
+    /// Identification (`name`) panics.
+    name_panics: bool,
 }
 
 impl Default for Plan {
@@ -73,6 +121,8 @@ impl Default for Plan {
             shoot: false,
             panic: None,
             random_turn: true,
+            declare_panic: None,
+            name_panics: false,
         }
     }
 }
@@ -85,8 +135,11 @@ impl Plan {
         }
     }
 
+    /// Whether `op` panics on `tick` for roster position `k`. A planned
+    /// unit operation with no position panics for every unit.
     fn panics(&self, op: Operation, tick: u32, k: Option<usize>) -> bool {
-        self.panic == Some((op, tick, k))
+        self.panic
+            .is_some_and(|(o, t, pk)| o == op && t == tick && (pk.is_none() || pk == k))
     }
 }
 
@@ -95,7 +148,11 @@ struct Seer {
     k: usize,
     plan: Plan,
     log: Calls,
+    got: Gots,
     calls: u64,
+    /// It has panicked once: any further invocation, of any operation,
+    /// panics again (T15: the engine must never re-enter it).
+    failed: bool,
 }
 
 impl Seer {
@@ -115,6 +172,14 @@ impl Seer {
 
 impl Controller for Seer {
     fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
+        assert!(!self.failed, "a failed controller was re-entered");
+        let got = self.got.clone();
+        let draws = &mut Tap {
+            inner: draws,
+            tick: view.tick,
+            role: Role::Controller(self.k),
+            got: &got,
+        };
         self.calls += 1;
         let draw = draws.next_u64();
         let turn = if self.plan.random_turn && draw % 2 == 1 {
@@ -139,6 +204,14 @@ impl Controller for Seer {
     }
 
     fn fire(&mut self, view: &View, draws: &mut dyn Draws) -> Vec<FireRequest> {
+        assert!(!self.failed, "a failed controller was re-entered");
+        let got = self.got.clone();
+        let draws = &mut Tap {
+            inner: draws,
+            tick: view.tick,
+            role: Role::Controller(self.k),
+            got: &got,
+        };
         let u = draws.unit_f64();
         assert!((0.0..1.0).contains(&u));
         self.note(view, true);
@@ -146,6 +219,7 @@ impl Controller for Seer {
             .plan
             .panics(Operation::Controller, view.tick, Some(self.k))
         {
+            self.failed = true;
             panic!("seer {} gives up", self.k);
         }
         let mut out = Vec::new();
@@ -163,6 +237,10 @@ impl Controller for Seer {
     }
 
     fn replay_state(&self) -> Vec<u64> {
+        assert!(!self.failed, "a failed controller was inspected");
+        if self.plan.declare_panic == Some((Some(self.k), self.calls)) {
+            panic!("seer {} cannot say", self.k);
+        }
         vec![self.calls]
     }
 }
@@ -172,10 +250,22 @@ struct ScriptCoach {
     memory: Vec<u64>,
     plan: Plan,
     log: CoachCalls,
+    got: Gots,
+    calls: u64,
+    failed: bool,
 }
 
 impl Coach for ScriptCoach {
     fn orders(&mut self, view: &CoachView, slots: &mut [Option<Order>], draws: &mut dyn Draws) {
+        assert!(!self.failed, "a failed coach was re-entered");
+        let got = self.got.clone();
+        let draws = &mut Tap {
+            inner: draws,
+            tick: view.tick,
+            role: Role::Coach,
+            got: &got,
+        };
+        self.calls += 1;
         assert_eq!(slots.len(), view.roster.len());
         assert!(slots.iter().all(Option::is_none));
         self.log.borrow_mut().push(CoachCall {
@@ -185,12 +275,17 @@ impl Coach for ScriptCoach {
             picture: format!("{:?}", view.picture),
         });
         if self.plan.panics(Operation::Coach, view.tick, None) {
+            self.failed = true;
             panic!("the coach gives up");
         }
         (self.script)(view, slots, draws, &mut self.memory);
     }
 
     fn replay_state(&self) -> Vec<u64> {
+        assert!(!self.failed, "a failed coach was inspected");
+        if self.plan.declare_panic == Some((None, self.calls)) {
+            panic!("the coach cannot say");
+        }
         self.memory.clone()
     }
 }
@@ -200,10 +295,12 @@ struct Team {
     plan: Plan,
     calls: Calls,
     coach_calls: CoachCalls,
+    got: Gots,
 }
 
 impl TeamProgram for Team {
     fn name(&self) -> &str {
+        assert!(!self.plan.name_panics, "no name");
         "coached"
     }
     fn version(&self) -> &str {
@@ -222,7 +319,9 @@ impl TeamProgram for Team {
             k: setup.roster_index,
             plan: self.plan.clone(),
             log: self.calls.clone(),
+            got: self.got.clone(),
             calls: 0,
+            failed: false,
         })
     }
     fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
@@ -235,6 +334,9 @@ impl TeamProgram for Team {
                 memory: self.plan.memory.clone(),
                 plan: self.plan.clone(),
                 log: self.coach_calls.clone(),
+                got: self.got.clone(),
+                calls: 0,
+                failed: false,
             }) as Box<dyn Coach>
         })
     }
@@ -263,11 +365,13 @@ struct Side {
     entry: TeamEntry,
     calls: Calls,
     coach: CoachCalls,
+    got: Gots,
 }
 
 fn team(gate: u32, entrant: u64, roster: Roster, plan: Plan) -> Side {
     let calls = Calls::default();
     let coach = CoachCalls::default();
+    let got = Gots::default();
     Side {
         entry: TeamEntry {
             entrant,
@@ -278,10 +382,50 @@ fn team(gate: u32, entrant: u64, roster: Roster, plan: Plan) -> Side {
                 plan,
                 calls: calls.clone(),
                 coach_calls: coach.clone(),
+                got: got.clone(),
             }),
         },
         calls,
         coach,
+        got,
+    }
+}
+
+/// What each of `entrant`'s programs actually received (`got`, tapped
+/// inside the program) is what the records say that entrant's program drew,
+/// and each is the word its stream gives, computed independently from the
+/// segment seed, the entrant the test assigned and the program that
+/// received it (Astra, sprint 006 checkpoint 2, J7 "Independent
+/// programs").
+fn received_as_recorded(s: &Segment, entrant: u64, got: &Gots) {
+    let mut roles: Vec<Role> = got.borrow().iter().map(|g| g.role).collect();
+    roles.sort();
+    roles.dedup();
+    assert!(!roles.is_empty(), "entrant {entrant} drew");
+    for role in roles {
+        let received: Vec<Got> = got
+            .borrow()
+            .iter()
+            .filter(|g| g.role == role)
+            .copied()
+            .collect();
+        let mut recorded: Vec<DrawRecord> = s
+            .draws()
+            .into_iter()
+            .filter(|d| d.entrant == entrant && d.role == role)
+            .collect();
+        recorded.sort_by_key(|d| d.number);
+        assert_eq!(received.len(), recorded.len(), "{entrant} {role:?}");
+        let stream = Stream::new(s.seed(), entrant, role);
+        for (n, (g, d)) in received.iter().zip(&recorded).enumerate() {
+            let word = stream.word(n as u64);
+            let bits = match g.kind {
+                DrawKind::Word => word,
+                DrawKind::Unit => krobots_api::random::unit_interval(word).to_bits(),
+            };
+            assert_eq!((g.tick, g.kind, g.bits), (d.tick, d.kind, bits), "{d:?}");
+            assert_eq!(d.word, word);
+        }
     }
 }
 
@@ -720,6 +864,16 @@ fn orders_notices_results_state_and_streams_carry_through_stun_and_reboot() {
         back.results,
         vec![FireResult::Refused(Refusal::NoSuchEmitter)]
     );
+    // The firing portion sees the same results, and the next tick both
+    // portions see the reboot tick's own request result, once.
+    assert_eq!(call(&side.calls, 0, 155, true).results, back.results);
+    for fire in [false, true] {
+        assert_eq!(
+            call(&side.calls, 0, 156, fire).results,
+            vec![FireResult::Refused(Refusal::NoSuchEmitter)]
+        );
+        assert_eq!(call(&side.calls, 0, 157, fire).results.len(), 1);
+    }
     assert_eq!(call(&side.calls, 0, 156, false).refused, None);
     // Private state carried over: the seventh call.
     assert_eq!(back.calls, 7);
@@ -846,10 +1000,10 @@ fn coached_crossroads(reverse_teams: bool, unit_key: Option<u64>, reverse_field:
         field.gates.reverse();
         field.obstacles.reverse();
     }
-    let mut entries = vec![
-        team(1, 9_000, reference::full_mixed(), Plan::coached(busy)).entry,
-        team(3, 17, reference::scout_net(), Plan::coached(busy)).entry,
-    ];
+    let a = team(1, 9_000, reference::full_mixed(), Plan::coached(busy));
+    let b = team(3, 17, reference::scout_net(), Plan::coached(busy));
+    let (a_got, b_got) = (a.got.clone(), b.got.clone());
+    let mut entries = vec![a.entry, b.entry];
     if reverse_teams {
         entries.reverse();
     }
@@ -861,6 +1015,8 @@ fn coached_crossroads(reverse_teams: bool, unit_key: Option<u64>, reverse_field:
         s.step();
     }
     draws_match_their_streams(&s);
+    received_as_recorded(&s, 9_000, &a_got);
+    received_as_recorded(&s, 17, &b_got);
     (
         s.state_hash(),
         s.order_records().to_vec(),
@@ -969,6 +1125,8 @@ fn every_program_has_its_own_stream_and_both_portions_share_one() {
     rules.params.coach_period = 1;
     let a = team(1, 101, troopers(2), Plan::coached(draw));
     let b = team(2, 102, troopers(2), Plan::coached(draw));
+    let a_got = a.got.clone();
+    let b_got = b.got.clone();
     let mut s = Segment::new_unvalidated(rules, duel(), vec![a.entry, b.entry], 3).unwrap();
     play_to(&mut s, 3);
     let draws = s.draws();
@@ -1000,6 +1158,9 @@ fn every_program_has_its_own_stream_and_both_portions_share_one() {
     sorted.sort_by_key(|d| (d.tick, d.entrant, d.role, d.number));
     assert_eq!(sorted, draws);
     draws_match_their_streams(&s);
+    // And each value went to the program the record names (J7).
+    received_as_recorded(&s, 101, &a_got);
+    received_as_recorded(&s, 102, &b_got);
 }
 
 /// T13 "Extra draws": "One controller consumes 1,000 additional draws and
@@ -1108,6 +1269,7 @@ fn a_reused_program_starts_every_segment_fresh() {
         plan: plan.clone(),
         calls: Calls::default(),
         coach_calls: CoachCalls::default(),
+        got: Gots::default(),
     });
     let play = |program: Box<dyn TeamProgram>, ticks: u32, seed: u64| {
         let entries = vec![
@@ -1138,6 +1300,7 @@ fn a_reused_program_starts_every_segment_fresh() {
             plan,
             calls: Calls::default(),
             coach_calls: CoachCalls::default(),
+            got: Gots::default(),
         }),
         60,
         7,
@@ -1153,9 +1316,13 @@ fn a_reused_program_starts_every_segment_fresh() {
 /// A failed invocation is not retried within the segment and its partially
 /// produced commands are not played." "Record the failure and, where
 /// available, the program, operation, roster position and tick at which it
-/// occurred."
+/// occurred." These failures fall on ticks without a deployment, so nothing
+/// at all changes on them; a failure on a deployment tick keeps the
+/// deployment (step 1, an earlier phase) on record, as
+/// `a_controller_failing_on_its_deployment_tick_leaves_its_deployment_on_record`
+/// shows.
 #[test]
-fn a_panicking_program_fails_the_run_and_nothing_of_its_tick_is_played() {
+fn a_panicking_program_fails_the_run_and_its_phase_is_not_played() {
     fn advance(v: &CoachView, slots: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {
         if v.tick == 0 {
             slots.fill(Some(order(4)));
@@ -1195,12 +1362,385 @@ fn a_panicking_program_fails_the_run_and_nothing_of_its_tick_is_played() {
             (at, 2, operation, k),
             "{operation:?}"
         );
-        assert_eq!(failure.program, "coached");
+        assert_eq!(failure.program.as_deref(), Some("coached"));
         assert!(!failure.message.is_empty());
         assert_eq!(s.tick(), at, "the failed tick is not completed");
-        // Nothing moved, fired or deployed on the failed tick.
+        // Nothing moved, fired or deployed on the failed tick: none of these
+        // is a deployment tick.
         assert_eq!(places(&s), before, "tick {at}");
         assert!(!s.scored());
         assert!(s.ending().is_none());
+    }
+}
+
+// ------------------------------- checkpoint 2 review (Astra, J1 to J7) ---
+
+/// Every read-only accessor a result, viewer or replay tool uses. None of
+/// them may invoke team code (J1).
+fn inspect_everything(s: &Segment) {
+    let _ = (s.state_hash(), s.teams(), s.units(), s.draws());
+    let _ = (
+        s.coach_states(),
+        s.controller_states(),
+        s.stream_positions(),
+    );
+    let _ = (
+        s.order_records().len(),
+        s.picture(2),
+        s.metrics(),
+        s.failure(),
+    );
+    let _ = (s.scores(), s.events().len(), s.finished(), s.scored());
+}
+
+/// J1: identification is a program operation (ruleset v11 §8, T15 [council]
+/// (sprint 006 checkpoint 2, J1): "Program operations include
+/// identification, construction, ordinary execution and replay-state
+/// declaration. A panic in any of these operations fails the run."). It
+/// runs once, at setup; results read what it returned.
+#[test]
+fn a_panicking_identification_fails_the_run_at_setup() {
+    let plan = Plan {
+        name_panics: true,
+        ..Plan::default()
+    };
+    let (s, side) = duel_with(plan, 0, 20);
+    let failure = s.failure().expect("failed").clone();
+    assert_eq!(
+        (
+            failure.tick,
+            failure.gate,
+            failure.operation,
+            failure.roster_index,
+            failure.program
+        ),
+        (0, 2, Operation::Identify, None, None)
+    );
+    assert_eq!(failure.message, "no name");
+    assert!(s.finished());
+    assert_eq!(s.tick(), 0);
+    inspect_everything(&s);
+    let teams = s.teams();
+    assert_eq!(teams[0].program.as_deref(), Some("coached"));
+    assert_eq!(teams[0].version.as_deref(), Some("0"));
+    assert_eq!(
+        (teams[1].program.as_ref(), teams[1].version.as_ref()),
+        (None, None)
+    );
+    // Nothing else of gate 2's ran.
+    assert!(side.calls.borrow().is_empty());
+}
+
+/// J1: a replay declaration is collected after construction and after
+/// every call, guarded, and a panic in one fails the run at that point:
+/// the coach's after construction and after a call, a controller's after
+/// construction and after an execution.
+#[test]
+fn a_panicking_replay_declaration_fails_the_run_where_it_is_collected() {
+    fn quiet(_: &CoachView, _: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {}
+    let cases = [
+        ((None, 0), 0, Operation::DeclareCoach, None),
+        ((None, 2), 20, Operation::DeclareCoach, None),
+        ((Some(0), 0), 0, Operation::DeclareController, Some(0)),
+        ((Some(1), 0), 46, Operation::DeclareController, Some(1)),
+        ((Some(1), 2), 47, Operation::DeclareController, Some(1)),
+    ];
+    for (declare, at, operation, k) in cases {
+        let plan = Plan {
+            declare_panic: Some(declare),
+            ..Plan::coached(quiet)
+        };
+        let (mut s, _) = duel_with(plan, 46, 20);
+        while !s.finished() {
+            inspect_everything(&s);
+            s.step();
+        }
+        let failure = s.failure().expect("failed").clone();
+        assert_eq!(
+            (
+                failure.tick,
+                failure.gate,
+                failure.operation,
+                failure.roster_index
+            ),
+            (at, 2, operation, k),
+            "{declare:?}"
+        );
+        assert_eq!(failure.program.as_deref(), Some("coached"));
+        assert_eq!(s.tick(), at);
+        inspect_everything(&s);
+    }
+}
+
+/// J1: "Inspection, rendering and result collection read recorded
+/// declarations and do not invoke team programs. Failure reporting must
+/// not require another invocation of the failed program." These programs
+/// panic again if anything calls them after their failure, replay
+/// declarations included.
+#[test]
+fn a_failed_program_is_never_re_entered() {
+    fn quiet(_: &CoachView, _: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {}
+    for (operation, tick, k) in [
+        (Operation::Controller, 3, Some(0)),
+        (Operation::Coach, 20, None),
+    ] {
+        let plan = Plan {
+            panic: Some((operation, tick, k)),
+            ..Plan::coached(quiet)
+        };
+        let (mut s, side) = duel_with(plan, 0, 20);
+        s.run_to_end();
+        let failure = s.failure().expect("failed");
+        assert_eq!((failure.operation, failure.tick), (operation, tick));
+        // The declarations are the last ones collected before the failure.
+        let declared = s.controller_states();
+        inspect_everything(&s);
+        assert_eq!(s.controller_states(), declared);
+        assert_eq!(s.coach_states(), vec![(1, None), (2, Some(vec![0]))]);
+        if operation == Operation::Controller {
+            // Council line 4: the attempted invocation counts once.
+            let unit0 = &s.units()[2];
+            assert_eq!((unit0.gate, unit0.roster_index), (2, 0));
+            assert_eq!(unit0.controller_calls, 4);
+            assert_eq!(declared[2], vec![3], "its declaration from tick 2");
+        }
+        let calls = side.calls.borrow().len();
+        inspect_everything(&s);
+        assert_eq!(side.calls.borrow().len(), calls);
+    }
+}
+
+/// J2: the state hash covers each stream's complete draw history. A
+/// stateless program that discards one draw ends with the same counter
+/// whether it drew on tick 0 or tick 1, and whether it asked for a word or
+/// a unit value; ruleset v11 §10.3 [council] (sprint 006 checkpoint 2,
+/// J2): "Deterministic replay comparison includes the complete
+/// team-program draw record, including the tick and the kind of value
+/// returned."
+#[test]
+fn the_hash_covers_when_and_how_each_draw_was_made() {
+    fn word_on_0(v: &CoachView, _: &mut [Option<Order>], d: &mut dyn Draws, _: &mut [u64]) {
+        if v.tick == 0 {
+            d.next_u64();
+        }
+    }
+    fn word_on_1(v: &CoachView, _: &mut [Option<Order>], d: &mut dyn Draws, _: &mut [u64]) {
+        if v.tick == 1 {
+            d.next_u64();
+        }
+    }
+    fn unit_on_0(v: &CoachView, _: &mut [Option<Order>], d: &mut dyn Draws, _: &mut [u64]) {
+        if v.tick == 0 {
+            d.unit_f64();
+        }
+    }
+    let run = |script: Script| {
+        let (mut s, _) = duel_with(Plan::coached(script), 0, 1);
+        play_to(&mut s, 3);
+        s
+    };
+    let runs = [run(word_on_0), run(word_on_1), run(unit_on_0)];
+    let coach = |s: &Segment| {
+        s.stream_positions()
+            .into_iter()
+            .find(|p| p.1 == Role::Coach)
+            .unwrap()
+            .2
+    };
+    for s in &runs {
+        assert_eq!(coach(s), 1, "the same final counter");
+        assert_eq!(s.units(), runs[0].units(), "the same play");
+        assert_eq!(s.coach_states(), runs[0].coach_states());
+    }
+    assert_ne!(runs[0].state_hash(), runs[1].state_hash(), "tick");
+    assert_ne!(runs[0].state_hash(), runs[2].state_hash(), "kind");
+    assert_ne!(runs[1].state_hash(), runs[2].state_hash());
+}
+
+/// J5: a controller failure on a deployment tick. Deployment (step 1) is
+/// an earlier phase and stays in the diagnostic state; nothing of the
+/// controller phase is played (ruleset v11 §8, T15 [council] (sprint 006
+/// checkpoint 2, J5): "Do not begin a later phase or apply the failed
+/// phase's gameplay outputs. [...] Previously completed phases and
+/// attempted calls may remain in the diagnostic record.").
+#[test]
+fn a_controller_failing_on_its_deployment_tick_leaves_its_deployment_on_record() {
+    let plan = Plan {
+        panic: Some((Operation::Controller, 46, Some(1))),
+        ..Plan::default()
+    };
+    let (mut s, _) = duel_with(plan, 46, 20);
+    play_to(&mut s, 46);
+    let before = s.units();
+    s.step();
+    let failure = s.failure().expect("failed");
+    assert_eq!(
+        (failure.tick, failure.operation, failure.roster_index),
+        (46, Operation::Controller, Some(1))
+    );
+    assert_eq!(s.tick(), 46, "the failed tick is not counted as completed");
+    let after = s.units();
+    // The units already there neither moved nor turned.
+    for b in &before {
+        let a = after
+            .iter()
+            .find(|a| (a.gate, a.roster_index) == (b.gate, b.roster_index))
+            .unwrap();
+        assert_eq!((a.pos, a.heading, a.speed), (b.pos, b.heading, b.speed));
+    }
+    // The deploying unit is on its pad, unmoved, its attempted call
+    // counted once.
+    let new = after
+        .iter()
+        .find(|a| (a.gate, a.roster_index) == (2, 1))
+        .expect("deployed in step 1");
+    let pad = s.teams.iter().find(|t| t.id.0 == 2).unwrap().entries[1].pad;
+    assert_eq!((new.pos, new.speed, new.controller_calls), (pad, 0.0, 1));
+    assert!(s.shots().is_empty());
+    assert!(!s.scored());
+}
+
+/// J5: simultaneous failures in one phase are all collected, and the run
+/// records the lowest gate and then the lowest roster position, however
+/// the teams are listed and the units stored.
+#[test]
+fn simultaneous_failures_record_the_lowest_gate_and_position_in_any_order() {
+    let run = |reverse: bool, key: Option<u64>| {
+        let mut rules = duel_rules();
+        rules.params.coach_period = 20;
+        let fail_all = |gate: u32, entrant: u64| {
+            team(
+                gate,
+                entrant,
+                troopers(2),
+                Plan {
+                    panic: Some((Operation::Controller, 4, None)),
+                    ..Plan::default()
+                },
+            )
+        };
+        let mut entries = vec![fail_all(1, 50).entry, fail_all(2, 7).entry];
+        if reverse {
+            entries.reverse();
+        }
+        let mut s = Segment::new_unvalidated(rules, duel(), entries, 3).unwrap();
+        while !s.finished() {
+            if let Some(key) = key {
+                s.permute_units(key ^ u64::from(s.tick()));
+            }
+            s.step();
+        }
+        let f = s.failure().unwrap().clone();
+        (
+            (f.tick, f.gate, f.operation, f.roster_index),
+            s.state_hash(),
+        )
+    };
+    let first = run(false, None);
+    assert_eq!(first.0, (4, 1, Operation::Controller, Some(0)));
+    for (reverse, key) in [(true, None), (false, Some(5)), (true, Some(0xbeef))] {
+        assert_eq!(run(reverse, key), first, "{reverse} {key:?}");
+    }
+}
+
+/// J6: "Disablement clears any undelivered order-refusal notice.
+/// Subsequent refused replacements for that roster position are recorded
+/// without creating a notice" (ref-10 §6 [council] (sprint 006 checkpoint
+/// 2, J6)). Unit 0 is stunned on tick 5, refused on 50, finished after
+/// grace on 100, and refused again on 110.
+#[test]
+fn disablement_clears_an_undelivered_notice() {
+    fn twice(v: &CoachView, slots: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {
+        if v.tick == 50 || v.tick == 110 {
+            slots[0] = Some(order(99));
+        }
+    }
+    let (mut s, side) = duel_with(Plan::coached(twice), 0, 5);
+    s.script_hits([hit(5, 2, 0, 6), hit(100, 2, 0, 6)]);
+    play_to(&mut s, 100);
+    assert_eq!(s.pending_notices(2).unwrap(), &[Some(50), None]);
+    s.step();
+    assert!(matches!(s.units()[2].life, Life::Disabled { since: 100 }));
+    assert_eq!(s.pending_notices(2).unwrap(), &[None, None]);
+    play_to(&mut s, 120);
+    assert_eq!(s.pending_notices(2).unwrap(), &[None, None]);
+    // Both refusals stay on record, and count as coach faults.
+    let refused: Vec<(u32, usize)> = s
+        .order_records()
+        .iter()
+        .filter(|r| r.outcome != OrderOutcome::Accepted)
+        .map(|r| (r.tick, r.roster_index))
+        .collect();
+    assert_eq!(refused, vec![(50, 0), (110, 0)]);
+    assert_eq!(
+        s.teams()[1].coach_faults,
+        BTreeMap::from([(OrderRefusal::UnsupportedMode, 2)])
+    );
+    assert!(ticks_of(&side.calls, 0).iter().all(|&t| t <= 5));
+}
+
+/// J7 "Refusal notice": two refusals before delivery deliver the newer
+/// tick.
+#[test]
+fn two_refusals_before_delivery_deliver_the_newer() {
+    fn twice(v: &CoachView, slots: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {
+        if v.tick == 0 || v.tick == 20 {
+            slots[1] = Some(order(99));
+        }
+    }
+    let (mut s, side) = duel_with(Plan::coached(twice), 46, 20);
+    play_to(&mut s, 47);
+    assert_eq!(call(&side.calls, 1, 46, false).refused, Some(20));
+    assert_eq!(call(&side.calls, 1, 46, true).refused, Some(20));
+}
+
+/// J7 "Replay coverage": changing only the stored standing order of a
+/// waiting unit changes the hash, and so does changing only its record.
+#[test]
+fn the_hash_covers_standing_orders_and_order_records_separately() {
+    fn once(v: &CoachView, slots: &mut [Option<Order>], _: &mut dyn Draws, _: &mut [u64]) {
+        if v.tick == 0 {
+            slots[1] = Some(order(2));
+        }
+    }
+    let (mut s, _) = duel_with(Plan::coached(once), 46, 20);
+    s.step();
+    let base = s.state_hash();
+    let team = s.teams.iter_mut().find(|t| t.id.0 == 2).unwrap();
+    let kept = team.orders[1];
+    team.orders[1] = order(3);
+    assert_ne!(s.state_hash(), base, "the standing order alone");
+    s.teams.iter_mut().find(|t| t.id.0 == 2).unwrap().orders[1] = kept;
+    assert_eq!(s.state_hash(), base);
+    let kept = s.order_records[0].order;
+    s.order_records[0].order = order(3);
+    assert_ne!(s.state_hash(), base, "the record alone");
+    s.order_records[0].order = kept;
+    assert_eq!(s.state_hash(), base);
+}
+
+/// J7 "Gate storage": entrants moved to other gates keep their own
+/// streams. Each program's received values are the ones its entrant's
+/// stream gives, from a segment seed computed independently for the
+/// assignment.
+#[test]
+fn entrants_keep_their_streams_whatever_gate_they_play_from() {
+    for (gate_a, gate_b) in [(1, 3), (3, 1)] {
+        let a = team(gate_a, 9_000, reference::full_mixed(), Plan::coached(busy));
+        let b = team(gate_b, 17, reference::scout_net(), Plan::coached(busy));
+        let mut s = Segment::new(
+            Rules::ref9(),
+            Field::crossroads(),
+            vec![a.entry, b.entry],
+            20_261_219,
+        )
+        .unwrap();
+        play_to(&mut s, 60);
+        assert_eq!(
+            s.seed(),
+            segment_seed(20_261_219, "Crossroads", &[(gate_a, 9_000), (gate_b, 17)])
+        );
+        received_as_recorded(&s, 9_000, &a.got);
+        received_as_recorded(&s, 17, &b.got);
     }
 }

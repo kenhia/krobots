@@ -90,10 +90,33 @@ pub trait Coach {
 /// Construction supplies no dynamic observation, private random draw or
 /// additional communication channel." A program holds no mutable state that affects
 /// later construction or play (ruleset v11 §10.3 T12 [council]).
+///
+/// **Every method is a program operation** (ruleset v11 §8, T15
+/// [council], sprint 006 checkpoint 2, J1): identification, construction,
+/// each call and each replay declaration. A panic in any of them fails the
+/// run. The engine identifies a program once, when the segment is set up,
+/// and collects replay declarations straight after construction and after
+/// each call; results, the state hash and the viewer read what it
+/// collected and never call team code.
+///
+/// **The version contract** (ruleset v11 §10.3, T16 [council], sprint 006
+/// checkpoint 2, J8): "A single team-program version may identify the
+/// coach and all team-written controllers if it uniquely identifies their
+/// implementations. Record separately every fixed entry parameter not
+/// uniquely determined by that version and the recorded roster and match
+/// configuration." So a version names the whole team implementation, its
+/// coach and every controller: change any of them and the version
+/// changes. A parameter the version does not determine (the reference
+/// teams' `hold_fire` switch is one, recorded by the runner) must be
+/// recorded beside it; when independently configurable programs arrive,
+/// the entry will declare its parameters.
 pub trait TeamProgram {
-    /// The program's name, recorded with every result.
+    /// The program's name, recorded with every result. Called once, when
+    /// the segment is set up.
     fn name(&self) -> &str;
-    /// Its version, recorded with every result (ruleset §10.3).
+    /// Its version, recorded with every result (ruleset §10.3): it
+    /// identifies the coach and every controller together (see above).
+    /// Called once, when the segment is set up.
     fn version(&self) -> &str;
     /// The controller for one roster unit, called once, when it deploys.
     fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller>;

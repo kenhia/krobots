@@ -497,7 +497,10 @@ pub fn team_lines(s: &Segment) -> Vec<TeamLine> {
                 gate: t.gate,
                 colour: palette::team(t.gate),
                 roster: t.roster.clone(),
-                program: t.program.clone(),
+                program: t
+                    .program
+                    .clone()
+                    .unwrap_or_else(|| "(unidentified)".to_string()),
                 raw: scores
                     .iter()
                     .find(|x| x.gate == t.gate)

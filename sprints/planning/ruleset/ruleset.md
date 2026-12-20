@@ -710,6 +710,22 @@ host-time limit does not determine a game outcome. Record the failure and,
 where available, the program, operation, roster position and tick at which it
 occurred.
 
+v11 [council] (sprint 006 checkpoint 2, J1): Program operations include
+identification, construction, ordinary execution and replay-state declaration.
+A panic in any of these operations fails the run. Replay declarations are
+collected at deterministic points in simulation execution. Inspection,
+rendering and result collection read recorded declarations and do not invoke
+team programs. Failure reporting must not require another invocation of the
+failed program.
+
+v11 [council] (sprint 006 checkpoint 2, J5): On a program failure, finish
+collecting outcomes from the current program phase for deterministic failure
+reporting. Do not begin a later phase or apply the failed phase's gameplay
+outputs. Record the failure at the lowest gate number and then lowest roster
+position among failures in that phase. Previously completed phases and
+attempted calls may remain in the diagnostic record. The failed tick is not
+counted as completed.
+
 ## 9. Scoring and conduct
 
 ### 9.1 The v0 game mode: skirmish
@@ -1225,6 +1241,12 @@ versions and fixed parameters required to reproduce each entry, identifying
 the absence of a coach where applicable. Record the version of the fixed scout
 controller with every result.
 
+v11 [council] (sprint 006 checkpoint 2, J8): A single team-program version
+may identify the coach and all team-written controllers if it uniquely
+identifies their implementations. Record separately every fixed entry
+parameter not uniquely determined by that version and the recorded roster and
+match configuration.
+
 v11 [agreed] (refusal notice, after Ken's note on T7); amends T16: Record
 each accepted order replacement with its tick, team, roster position and
 complete order. Record each refused replacement with its tick, team, roster
@@ -1268,6 +1290,12 @@ Record every draw a team program makes: the entrant, the program (coach or
 roster position), the tick, the draw number and the value. These records
 are available to the result, viewer and replay tools and never to a team
 during play. [The list of fields is Claude's reading; council]
+
+v11 [council] (sprint 006 checkpoint 2, J2): Deterministic replay comparison
+includes the complete team-program draw record, including the tick and the
+kind of value returned. Compare records independently of program execution
+order. A recorded underlying word and its return kind are sufficient to
+reproduce the exact returned value.
 
 The replay and result records do not enlarge the live observation interface.
 

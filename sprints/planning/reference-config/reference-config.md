@@ -717,6 +717,11 @@ A controller receives its standing order on every call. Reissuing an identical
 order supplies no additional signal. Team-written controllers determine how to
 act on their orders, including the default order.
 
+ref-10 [council] (sprint 006 checkpoint 2, line 1): Replacements for disabled
+roster positions are validated and recorded normally. An accepted replacement
+updates the standing order available to the coach. A disabled unit never acts
+on that order.
+
 ref-10 [agreed] (T7, refused orders): An order for the wrong kind of unit, an
 unsupported mode, an invalid target reference, or an invalid point is refused.
 The previous standing order remains in force. Record one coach fault for that
@@ -738,6 +743,10 @@ including the current tick if the unit is active. Both the movement and firing
 portions of that execution receive the same notice. Waiting and stunned units
 retain pending notices until deployment or reboot, subject to intervening
 coach decisions. A disabled unit receives no further notices.
+
+ref-10 [council] (sprint 006 checkpoint 2, J6): Disablement clears any
+undelivered order-refusal notice. Subsequent refused replacements for that
+roster position are recorded without creating a notice.
 
 A refusal does not change the standing order. A team-written controller
 decides how to respond to the notice.
@@ -793,6 +802,10 @@ Record coach calls, accepted order replacements and coach faults per team, and
 controller calls and controller faults per unit. Record the unmetered
 designation with every result. Execution timing collected for engineering
 purposes is excluded from game decisions and deterministic replay comparison.
+
+ref-10 [council] (sprint 006 checkpoint 2, line 4): Count one controller
+invocation for the movement and firing portions together. Count an attempted
+invocation once even if it fails.
 
 ref-10 [agreed] (T15): A non-finite movement command is handled by the
 existing whole-command replacement rule. A non-finite firing aim is handled
@@ -1150,6 +1163,9 @@ The annotation has no effect on request validation, firing results, random
 draws, impact, scoring, observations or coach orders. It is retained only for
 instrumentation and replay. Determine whether each hit finished a stunned unit
 independently under the ordinary combat rules.
+
+ref-10 [council] (sprint 006 checkpoint 2, line 7): An annotation supplied
+with a beam request is ignored and produces no fault or targeting record.
 
 ## 10. What the numbers are meant to do
 

@@ -36,6 +36,7 @@
 //! were called in; [`crate::segment::Segment::draws`] merges them into one
 //! canonical order.
 
+use crate::hash::Fnv;
 use hmac::{Hmac, Mac};
 use krobots_api::random::{unit_interval, Draws};
 use sha2::Sha256;
@@ -108,6 +109,9 @@ pub(crate) struct Stream {
     key: HmacSha256,
     next: u64,
     log: Vec<DrawRecord>,
+    /// A running digest of `log`, for the state hash: one word per draw
+    /// would make hashing a long segment's state quadratic.
+    digest: Fnv,
 }
 
 impl Stream {
@@ -131,6 +135,7 @@ impl Stream {
             key: HmacSha256::new_from_slice(&key).expect("any key length"),
             next: 0,
             log: Vec::new(),
+            digest: Fnv::new(),
         }
     }
 
@@ -161,6 +166,12 @@ impl Stream {
         &self.log
     }
 
+    /// The digest of the whole draw history: the number, tick, kind and
+    /// word of every draw, in draw order.
+    pub(crate) fn history_digest(&self) -> u64 {
+        self.digest.finish()
+    }
+
     /// The stream as a program borrows it for one call on `tick`.
     pub(crate) fn lend(&mut self, tick: u32) -> Lent<'_> {
         Lent { stream: self, tick }
@@ -172,6 +183,10 @@ impl Stream {
         let n = self.next;
         let word = self.word(n);
         self.next += 1;
+        self.digest.word(n);
+        self.digest.word(u64::from(tick));
+        self.digest.word(kind as u64);
+        self.digest.word(word);
         self.log.push(DrawRecord {
             tick,
             entrant: self.entrant,

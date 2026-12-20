@@ -169,8 +169,9 @@ fn canonical(order: &Order) -> Order {
     }
 }
 
-/// What became of one replacement.
-#[derive(Clone, Debug, PartialEq)]
+/// What became of one replacement. Compared bit for bit, as
+/// [`OrderRecord`] is.
+#[derive(Clone, Debug)]
 pub enum OrderOutcome {
     /// It is the standing order now (as `order` holds it, made canonical).
     Accepted,
@@ -191,7 +192,13 @@ pub enum OrderOutcome {
 /// with its tick, team, roster position, complete attempted order, reason
 /// for refusal and the standing order retained." A deliberate replacement
 /// with an identical order is recorded; an unchanged slot is not.
-#[derive(Clone, Debug, PartialEq)]
+///
+/// Records compare **bit for bit** (Astra, sprint 006 checkpoint 2, J4): a
+/// refused submission keeps its coordinates exactly, so two records holding
+/// the same NaN payload are equal, and different NaN payloads or signed
+/// zeros are not. Ordinary [`Order`] equality, used for play, is left as
+/// floating-point equality.
+#[derive(Clone, Debug)]
 pub struct OrderRecord {
     /// The coach call's tick.
     pub tick: u32,
@@ -242,6 +249,75 @@ pub(crate) fn hash_order(h: &mut Fnv, order: &Order) {
         Order::Scout(ScoutOrder::Recall) => h.word(3),
     }
 }
+
+/// An order as words, coordinates by their bits: the replay encoding the
+/// hash feeds, for exact comparison.
+fn order_words(order: &Order) -> Vec<u64> {
+    let v = |p: Vec2| [p.x.to_bits(), p.y.to_bits()];
+    let mut w = Vec::with_capacity(12);
+    match order {
+        Order::Unit(o) => {
+            w.extend([1, u64::from(o.mode)]);
+            w.extend(v(o.waypoint));
+            match o.target {
+                None => w.push(0),
+                Some(Target::Enemy(c)) => w.extend([1, u64::from(c.0)]),
+                Some(Target::Friend(k)) => w.extend([2, k as u64]),
+                Some(Target::Point(p)) => {
+                    w.push(3);
+                    w.extend(v(p));
+                }
+            }
+            w.extend(o.data.iter().map(|&d| u64::from(d)));
+        }
+        Order::Scout(ScoutOrder::GoTo(p)) => {
+            w.push(2);
+            w.extend(v(*p));
+        }
+        Order::Scout(ScoutOrder::Recall) => w.push(3),
+    }
+    w
+}
+
+/// Whether two orders are the same bit for bit.
+pub fn same_bits(a: &Order, b: &Order) -> bool {
+    order_words(a) == order_words(b)
+}
+
+impl PartialEq for OrderOutcome {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (OrderOutcome::Accepted, OrderOutcome::Accepted) => true,
+            (
+                OrderOutcome::Refused {
+                    reason: r1,
+                    invalid: i1,
+                    retained: o1,
+                },
+                OrderOutcome::Refused {
+                    reason: r2,
+                    invalid: i2,
+                    retained: o2,
+                },
+            ) => r1 == r2 && i1 == i2 && same_bits(o1, o2),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for OrderOutcome {}
+
+impl PartialEq for OrderRecord {
+    fn eq(&self, other: &Self) -> bool {
+        self.tick == other.tick
+            && self.gate == other.gate
+            && self.roster_index == other.roster_index
+            && same_bits(&self.order, &other.order)
+            && self.outcome == other.outcome
+    }
+}
+
+impl Eq for OrderRecord {}
 
 impl OrderRecord {
     pub(crate) fn hash_into(&self, h: &mut Fnv) {
@@ -500,5 +576,67 @@ mod tests {
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), n);
+    }
+
+    /// J4 (Astra, sprint 006 checkpoint 2): diagnostic records compare bit
+    /// for bit. The same NaN payload is equal to itself, different payloads
+    /// are not, and signed zeros in a refused submission differ.
+    #[test]
+    fn order_records_compare_bit_for_bit() {
+        let nan_a = f64::from_bits(0x7ff8_0000_0000_0001);
+        let nan_b = f64::from_bits(0x7ff8_0000_0000_0002);
+        let retained = unit(0, Vec2::new(1.0, 1.0), None);
+        let refused = |o: Order, retained: Order| OrderRecord {
+            tick: 3,
+            gate: 1,
+            roster_index: 0,
+            order: o,
+            outcome: OrderOutcome::Refused {
+                reason: OrderRefusal::InvalidPoint,
+                invalid: vec![OrderField::Waypoint],
+                retained,
+            },
+        };
+        let with = |x: f64| unit(0, Vec2::new(x, 5.0), None);
+        // Identical NaN payloads: equal, though NaN != NaN as floats.
+        assert_eq!(
+            refused(with(nan_a), retained),
+            refused(with(nan_a), retained)
+        );
+        // Different payloads: not equal.
+        assert_ne!(
+            refused(with(nan_a), retained),
+            refused(with(nan_b), retained)
+        );
+        // Signed zero, in the submission and in a point target: not equal,
+        // though 0.0 == -0.0 as floats.
+        assert_ne!(refused(with(0.0), retained), refused(with(-0.0), retained));
+        let target = |z: f64| {
+            unit(
+                0,
+                Vec2::new(1.0, 1.0),
+                Some(Target::Point(Vec2::new(z, f64::NAN))),
+            )
+        };
+        assert_ne!(
+            refused(target(0.0), retained),
+            refused(target(-0.0), retained)
+        );
+        assert_eq!(
+            refused(target(0.0), retained),
+            refused(target(0.0), retained)
+        );
+        // The retained order is compared bit for bit too.
+        assert_ne!(
+            refused(with(nan_a), with(0.0)),
+            refused(with(nan_a), with(-0.0))
+        );
+        // A scout destination likewise.
+        let go = |x: f64| Order::Scout(ScoutOrder::GoTo(Vec2::new(x, 0.0)));
+        assert_eq!(refused(go(nan_b), retained), refused(go(nan_b), retained));
+        assert_ne!(refused(go(nan_a), retained), refused(go(nan_b), retained));
+        // Ordinary order equality is untouched: floating-point.
+        assert_eq!(with(0.0), with(-0.0));
+        assert_ne!(with(nan_a), with(nan_a));
     }
 }
