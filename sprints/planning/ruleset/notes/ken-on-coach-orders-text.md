@@ -61,3 +61,19 @@ team."
 
 Alternate routes in an order are not added. The manager feedback step is a
 work item.
+
+## 4. A malformed order (T7)
+
+2026-12-19: "Accept. The bad order should be clear in the logs/result. I do
+think that unit affected should be notified...analogy, a QB on a football
+team sees the coach make a hand signal but it's not a valid one; the QB
+still knows that the coach was *trying* to convey something. If you concur,
+get Astra's take as well. Might be something we do for v0, v1+, or strike."
+
+Claude concurs with notifying the unit and has asked Astra
+(`../../reference-config/reviews/coach-orders-t7-notify-*.md`).
+
+Astra agrees for V0, with a qualification Claude accepts: the notice
+carries the tick of the refusal only, not the reason or the refused order,
+and is delivered once. The text is in as [council]; Ken has not ruled on the
+delivery details.

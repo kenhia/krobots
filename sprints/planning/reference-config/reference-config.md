@@ -714,9 +714,30 @@ The previous standing order remains in force. Record one coach fault for that
 roster position on that call, irrespective of how many fields are invalid.
 Other replacements from the same call are considered independently.
 
-Refusal does not cause a retry or an additional coach call. The next coach
-call sees the resulting standing orders. No separate order acknowledgement is
-supplied. A coach fault has no scoring consequence in the pre-league build.
+ref-10 [council] (refusal notice, after Ken's note on T7); amends T7: Refusal
+does not cause a retry or an additional coach call. The next coach call sees
+the resulting standing orders. No separate acknowledgement is supplied to the
+coach. A coach fault has no scoring consequence in the pre-league build.
+
+Each roster position initially has no pending order-refusal notice. A refused
+replacement sets its notice to the current tick, replacing any earlier pending
+notice. An accepted replacement clears any pending notice. An unchanged slot
+leaves it untouched.
+
+The notice is supplied once, on the unit's next controller execution,
+including the current tick if the unit is active. Both the movement and firing
+portions of that execution receive the same notice. Waiting and stunned units
+retain pending notices until deployment or reboot, subject to intervening
+coach decisions. A disabled unit receives no further notices.
+
+A refusal does not change the standing order. A team-written controller
+decides how to respond to the notice.
+
+ref-10 [council] (refusal notice, after Ken's note on T7): Where several
+refusal reasons apply, record the first applicable reason in this order: wrong
+order kind for the unit, unsupported mode, invalid target reference, invalid
+point. Additional invalid fields may be identified in the diagnostic record.
+The replacement incurs exactly one coach fault.
 
 ref-10 [council] (T13, no random service): V0 supplies no random stream or
 random draw to a coach or controller. A program may use a deterministic
@@ -816,6 +837,11 @@ create contacts for avoidance.
 The default `GoTo` follows the same avoidance rule as an issued `GoTo`.
 `Recall` does not apply that rule. Reaching a destination does not cancel the
 standing order.
+
+ref-10 [council] (refusal notice, after Ken's note on T7): The XS spec scout
+ignores order-refusal notices and continues to execute its standing order. A
+refused replacement cannot interrupt or otherwise alter its navigation or
+avoidance behaviour.
 
 ### 8.2 Standard beam unit: the Trooper
 

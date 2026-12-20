@@ -587,12 +587,19 @@ complete roster in deployment order, each roster unit's built design, pad and
 scheduled deployment tick, the friendly reports specified in this section, and
 the same team picture. These are read-only inputs.
 
-The coach additionally receives the standing order for every roster unit, as
-it stood before this coach call. A controller additionally receives its own
-unit's current status, including signed speed, its own standing order and its
-private firing-request results. A controller receives no other unit's orders
-or private firing-request results. Neither program receives another program's
-private memory.
+v11 [council] (refusal notice, after Ken's note on T7); amends T2: The coach
+additionally receives the standing order for every roster unit, as it stood
+before this coach call. A controller additionally receives its own unit's
+current status, including signed speed, its own standing order, any pending
+order-refusal notice and its private firing-request results. A controller
+receives no other unit's orders, order-refusal notices or private
+firing-request results. Neither program receives another program's private
+memory.
+
+An order-refusal notice tells the controller that its coach attempted to
+replace its standing order and that the replacement was refused. It gives the
+tick of the refusal only. It supplies neither the refused order nor the reason
+for refusal.
 
 Earlier friendly reports need not be supplied again. A program may remember
 information it received on an earlier call within the segment.
@@ -1179,10 +1186,18 @@ versions and fixed parameters required to reproduce each entry, identifying
 the absence of a coach where applicable. Record the version of the fixed scout
 controller with every result.
 
-Record each accepted order replacement with its tick, team, roster position
-and complete order, and each refused replacement with its tick, team, roster
-position and reason. Standing defaults are determined by the configuration.
-Keep these records available to the result, viewer and replay tools.
+v11 [council] (refusal notice, after Ken's note on T7); amends T16: Record
+each accepted order replacement with its tick, team, roster position and
+complete order. Record each refused replacement with its tick, team, roster
+position, complete attempted order, reason for refusal and the standing order
+retained. Identify invalid fields in the diagnostic record. Preserve
+non-finite submitted coordinates in a form that permits their diagnosis and
+deterministic replay comparison.
+
+Report coach faults separately from controller faults in the result, with
+counts by refusal reason and access to the individual refusal records.
+Standing defaults are determined by the configuration. Keep these records
+available to the result, viewer and replay tools.
 
 Deterministic state comparison includes the coach period, every team's
 standing orders including those for undeployed units, declared coach and
@@ -1191,6 +1206,10 @@ record. Use stable team identity and roster position for comparison,
 independent of storage order. Include the order kind, optional-target kind and
 presence, all applicable coordinates and identities, and all four data words
 where applicable.
+
+v11 [council] (refusal notice, after Ken's note on T7): Include the presence
+and refusal tick of each pending order-refusal notice, including those for
+waiting and stunned units.
 
 The replay and result records do not enlarge the live observation interface.
 
