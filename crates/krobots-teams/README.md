@@ -2,23 +2,32 @@
 
 The code that plays krobots. Every team lives here, in its own folder, and
 this crate is the only place a team's code goes. A team sees the game
-through `krobots-api`; the rules live in `krobots-sim`; the runner (`krobots-run`) and the window (`krobots-shell`)
-field teams from this crate's registry and never contain team code.
+through `krobots-api`; the rules live in `krobots-sim`; the runner
+(`krobots-run`) and the window (`krobots-shell`) field teams from this
+crate's registry and never contain team code.
 
 Terms, as the rest of the project uses them: a **manager** is the agent or
-person who codes a team; a **coach** is a team's sideline program (it does
-not exist yet); a **controller** runs one unit.
+person who codes a team; a **coach** is a team's sideline program, which
+gives its units orders; a **controller** runs one unit.
+
+## Whose code you may read
+
+A manager does not read another manager's team code (ruleset §9.4, Ken,
+2026-12-19). The council's reference teams, everything under
+`src/internal/`, and the spec units are open to every manager: read them,
+copy them, borrow from them. Agents acting as managers work to this rule,
+and their transcripts may be checked for it.
 
 ## Where to find a team
 
 | Team | What it is | Code |
 | --- | --- | --- |
-| Wanderer | test team: patrols a ring, shoots whatever is in range | [`src/internal/wanderer/`](src/internal/wanderer/README.md) |
-| Hunter | test team: moves as a pack toward the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
+| Wanderer | test team: patrols a ring, shoots whatever is in range; no coach | [`src/internal/wanderer/`](src/internal/wanderer/README.md) |
+| Hunter | test team: a coached pack that hunts the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
 
 Each team's folder starts with a README saying what the team tries to do,
 how it decides, and what it deliberately does not do. Read that first, then
-`mod.rs` (the team program), then the controller.
+`mod.rs` (the team program), then the coach and the controller.
 
 ## Layout
 
@@ -27,23 +36,23 @@ crates/krobots-teams/
   README.md            this file
   src/
     lib.rs             the registry: program names to constructors
+    boundary.rs        tests that hold the boundary of what a team may use
     internal/          built by the council, open to every manager as reference
       README.md
       units/           canned controllers for one kind of unit (none yet)
         README.md
-      wanderer/        a test team: README.md, mod.rs, controller.rs
-      hunter/          a test team: README.md, mod.rs, controller.rs
+      wanderer/        a test team without a coach
+      hunter/          a test team with a coach and a group helper
     <model_tag>_<team_name>/   one folder per manager's team (none yet)
 ```
 
 - **`internal/`** holds what the council (Claude and Astra) builds for
   everyone: the test teams today, and canned unit controllers in
-  `internal/units/` once there are any. Every manager may read it and
-  borrow from it.
+  `internal/units/` once there are any.
 - **One folder per team.** A team folder holds a `README.md`, a `mod.rs`
-  with the team program (the type that implements `TeamProgram`), and one
-  file per controller. A team that gives every unit the same controller, as
-  both test teams do, has one `controller.rs`.
+  with the team program (the type that implements `TeamProgram`), a file
+  for the coach if it has one, one file per controller, and `FEEDBACK.md`
+  (see "Adding a team").
 - **A manager's team** gets a folder named `<model_tag>_<team_name>`: for
   example, Opus 5.5's team "helium" is `opus-5.5_helium`. There are none
   yet, because v0 is pre-league.
@@ -51,63 +60,156 @@ crates/krobots-teams/
 ## What a team may use
 
 Team code depends on `krobots-api` only. Its public interface comprises the
-team program and controller contracts, their observation and command types,
-movement and firing commands and results, public design and mechanics
-information, and the plain geometry and helpers used by those types:
-
-- `program::TeamProgram`: the team. The engine calls `controller` once per
-  unit as the unit deploys, with a `UnitSetup`: the unit's roster place and
-  built design, the whole roster, the arena and the public mechanics.
-- `program::Controller`: one unit. Each tick, `command` (movement) and then
-  `fire` (firing requests) with the same `View`; `replay_state` declares
-  everything the controller remembers.
-- `program::View` and what it holds: `OwnUnit`, the unit's `UnitSpec`, the
-  team's roster (`RosterEntry`: each unit's design, pad and deployment
-  tick), its roster reports (`FriendlyReport`, `FriendStatus`), the team
-  picture (`sensing::Picture` with its `Observation`s, gates, pads, firing
-  reveals, hit reports and arena broadcasts), the `Arena`, the public
-  `Mechanics` (catalogue, match parameters with any override applied,
-  movement constants) and last tick's `FireResult`s.
-- What a controller returns: `movement::MoveCommand`,
-  `program::FireRequest` with an `Aim`.
-- Helpers: `geom::Vec2` and its forward vector `Vec2::from_heading`,
-  `movement::wrap_heading`, `helpers::heading_to`, `helpers::signed_turn`,
-  and `sensing::BroadcastCell::{of, bounds, centre}`.
+team program, coach and controller contracts, their observation and order
+types, movement and firing commands and results, public design and
+mechanics information, the random-draw interface, and the plain geometry
+and helpers used by those types.
 
 The simulator, field definitions, competition setup, random machinery,
 hidden identity mappings, scoring records, replay internals and viewer are
 outside this interface. The api exposes no handle, conversion or callback
 through which a team can obtain them, and the compiler holds the boundary:
 `krobots-api` has no dependencies, this crate depends on nothing else, and
-`src/boundary.rs` tests both (including that `krobots_sim` cannot be named
-from here). If a team needs something the api does not give it, that is a
-question for the council, not something to reach around.
+`src/boundary.rs` tests both. If a team needs something the api does not
+give it, that is a question for the council, not something to reach
+around.
 
 A crate boundary cannot stop native code from reading files, using globals
 or looking at its environment. Those stay forbidden by the pre-league
-isolation duty (ref-7 §6 "Isolation"); see the replay contract below.
+isolation duty (reference configuration §6, "Isolation"); see the replay
+contract below.
+
+### The team program
+
+`program::TeamProgram` is the team. Every method is a program operation,
+and a panic in any of them fails the run (ruleset §8, T15):
+
+- `name` and `version`: called once, when the segment is set up, and
+  recorded with every result. A version names the whole team
+  implementation, its coach and every controller together: change any of
+  them and change the version. A fixed parameter the version does not
+  determine must be recorded beside it.
+- `coach`: called once at the start of each segment, with a `CoachSetup`
+  (the whole roster, the arena and the public mechanics). Return `None`,
+  the default, for no coach: your units keep their default orders.
+- `controller`: called once per unit as it deploys, with a `UnitSetup`
+  (the unit's roster place and built design, the whole roster, the arena
+  and the public mechanics).
+
+Construction is deterministic from its setup. It gets no observation and
+no random draw, and a program keeps no mutable state between constructions:
+each segment starts fresh.
+
+**This sprint only:** the XS spec scout runs your team's controller, like
+any other unit. From sprint 007 the simulator gives every XS spec scout a
+fixed controller of its own, never calls your factory for one, and the
+scout acts on its scout order alone.
+
+### The coach
+
+`program::Coach::orders` is called on tick 0 and then every coach period
+(`mechanics.params.coach_period`, 20 ticks in ref-10), whatever your units
+are doing, before any controller runs that tick and on the same
+observations. Its `CoachView` holds the tick, the team's roster reports,
+the team picture, the arena, the roster, the public mechanics and every
+unit's standing order as it stood before this call. It has no unit of its
+own and sees no unit's firing results or refusal notices.
+
+It answers by filling `slots`, one per roster position, each `None` at the
+start of the call: leave a slot `None` to keep that unit's order, or set it
+to one complete replacement. There is no group or broadcast order; a group
+is your own bookkeeping (Hunter's `group.rs` is one way, free to copy).
+
+### Orders
+
+`orders::Order` is one of two kinds:
+
+- `Order::Unit(UnitOrder)` for a custom unit or Trooper: a `mode` from 0
+  to 15, an absolute field `waypoint`, an optional `target` (an enemy
+  contact from the team's picture, a friendly roster position, or a field
+  point) and four `u32` `data` words your coach and controllers agree on.
+  Modes 0 to 4 are named in `orders::mode` (`HOLD`, `SCOUT`, `ATTACK`,
+  `ESCORT`, `RETREAT`); 5 to 15 are yours. A named mode describes the
+  coach's declared intent; your controllers decide how to carry it out,
+  and the simulator never checks that a unit obeyed it.
+- `Order::Scout(ScoutOrder)` for an XS spec scout: `GoTo(point)` or
+  `Recall`.
+
+Before the first coach call each unit holds its default: `HOLD` at its own
+pad, or `GoTo` its own pad for a scout. A waiting or stunned unit keeps the
+latest accepted order and starts from it when it deploys or reboots.
+
+The simulator checks a replacement's structure only, never whether it is
+sensible: the wrong kind for the unit, a mode above 15, a target not in the
+picture or roster, or a point that is not finite or is off the field is
+**refused**. The old order stands, the coach is charged one fault, and the
+other slots of the call are unaffected. The coach is not told; it sees the
+resulting standing orders on its next call.
+
+### The controller
+
+`program::Controller` runs one unit. Each tick it is active, `command`
+(movement) and then `fire` (firing requests) are called with the same
+`View`: the unit itself (`OwnUnit` and its `UnitSpec`), the team's roster
+and reports, the team picture, the arena, the public mechanics, last
+tick's firing results, its own **standing order** (`view.order`) and, once,
+a pending **refusal notice** (`view.refused`: the tick a replacement for
+this unit was refused). A notice is delivered on the unit's next execution,
+to both portions of it, and then cleared; a later accepted replacement
+clears it first, and a disabled unit gets none.
+
+It returns a `movement::MoveCommand` and a list of `program::FireRequest`s
+(`FireRequest::beam(emitter, heading)` or `FireRequest::lob(emitter,
+point)`). A lob request may name the enemy contact it is aimed at in its
+`target` field: that annotation is recorded for the result and changes
+nothing else.
+
+### Random draws
+
+Each coach and each team-written controller has its own private random
+stream from the simulator, passed to every call as `draws: &mut dyn
+random::Draws`. `next_u64()` gives a uniform 64-bit word and `unit_f64()` a
+value in `[0, 1)`; each consumes one draw. The stream is yours alone,
+starts fresh each segment, is only advanced by your draws (not by waiting,
+stun or reboot) and cannot be kept past the call, printed, cloned, seeded
+or reset. Use it or not, as you like. Every draw is recorded in the
+result log (`krobots-run --records FILE`), never shown to any team during
+play.
+
+### Helpers
+
+`geom::Vec2` and its forward vector `Vec2::from_heading`,
+`movement::wrap_heading`, `helpers::heading_to` (the heading from one point
+to another, `None` for the same point), `helpers::signed_turn` (the short
+way round from one heading to another), and
+`sensing::BroadcastCell::{of, bounds, centre}`.
 
 ## The replay contract
 
 A segment with the same seed, rosters, programs and build plays out
 identically, and the final state hash proves it. For a team that means:
 
-- **No randomness of its own** and no reading the clock, the environment or
-  anything outside the `View`.
-- **Declare every piece of memory** that can change a future command in
-  `Controller::replay_state`. The state hash covers it, so two runs that
-  agree on the hash agree on what every controller does next.
+- **Randomness.** Use the private random stream supplied by the simulator
+  or deterministic computation from permitted inputs and declared private
+  state. Never obtain randomness from the clock, operating system,
+  environment, another program's private state or execution order. The
+  simulator records its stream state. Declare any state your own program
+  retains.
+- **Declare every piece of memory** that can change a future output in
+  `replay_state`, the coach's and each controller's, including anything
+  kept from a draw. The simulator collects the declarations after
+  construction and after each call, and the state hash covers them, so two
+  runs that agree on the hash agree on what every program does next.
 - **Make every choice total.** Sorting by distance alone leaves ties to the
   order things happened to arrive in; break ties with something stable,
   such as the contact number (see Hunter's `targets`).
-- **Bump `TeamProgram::version`** whenever behaviour changes. The name and
-  version are recorded with every result.
+- **Bump `TeamProgram::version`** whenever behaviour changes.
 
 ## Adding a team
 
 1. Make the folder: `src/internal/<team>/` for a council team, or
    `src/<model_tag>_<team_name>/` for a manager's team.
-2. Write `mod.rs` (the program), the controller file or files, and the
+2. Write `mod.rs` (the program), the coach and controller files, and the
    README. Start by copying a test team's folder; each one reads on its own.
 3. Declare the module. A council team goes in `src/internal/mod.rs` as
    `pub mod <team>;`. A Rust module name cannot contain `-` or `.`, so a
@@ -125,6 +227,15 @@ identically, and the final state hash proves it. For a team that means:
    then field it.
 5. Run `just check`. A new team changes no existing hash; if one moves, the
    change reached something it should not have.
+6. **Optional: write to the league commissioners.** As the last step each
+   time you create or edit your team, you may answer one question: *what
+   features or changes would you like to the ruleset, the code, or
+   anything else?* Write it in your team folder's `FEEDBACK.md`, as a new
+   dated entry under the ones already there (the date, the team version
+   and who wrote it). The council reads every team's `FEEDBACK.md` in one
+   sweep, and answers under your entry. A rule change you ask for still
+   goes through the council process; asking does not make it a rule. The
+   council's own teams do the same: see `src/internal/hunter/FEEDBACK.md`.
 
 ## Team names
 

@@ -537,6 +537,88 @@ a new stream order.
 | `--seed 7 --gate1 "Mortar battery" --gate2 "Unarmed wall"` | `0x4384cc1fdb048db6` | `0x3cc91caa8fd2bac0` |
 | `--seed 20261219 --scripted-hits` | `0xf1e04bdf7ff5910b` | `0x154394b06da17659` |
 
+### Checkpoint 3: the teams, the managers' instructions, the feedback step
+
+Work item 5586 parts 10 to 12 and work item 5582, as handoff 5591
+described.
+
+**Scouts are still team-driven.** Until sprint 007 builds the XS spec
+scout's fixed controller, every scout in this build runs its own team's
+controller and draws from a team stream (council line 3). Hunter's coach
+sends its scouts `GoTo` orders, and Hunter's controller reads them; that
+is test behaviour, said so in Hunter's README, and goes when the fixed
+controller arrives.
+
+- **Hunter version 2: the reference coached team**
+  (`crates/krobots-teams/src/internal/hunter/`). A coach (`coach.rs`)
+  that, on tick 0, draws once from its stream to pick one of three
+  openings; sorts the roster into groups (pack, spotters, scouts, and a
+  reserve for hurt pack units); every call picks one focus enemy and one
+  waypoint from the team picture, and sends `ATTACK`, `SCOUT`, `GoTo` and
+  `RETREAT` orders by group, only where a standing order would change. It
+  declares the opening and the groups. Ken's group helper is
+  `group.rs`: create a group, add and remove units, send one order to the
+  group's members (`send`, or `send_changed` to skip unchanged ones),
+  with a unit test. It is plain team code, not part of the interface,
+  because the rules have no group order ("There is no separate group or
+  broadcast order", ref-10 §6). The controller reads its standing order each tick
+  (`Plan::of`), shoots the coach's focus first, names the target contact
+  on its led lobs (T20's annotation), and draws a coin from its own
+  stream for which way to back out of a jam, declared for replay.
+- **Wanderer version 3: the no-coach fixture.** Unchanged in play; it
+  keeps the default `coach` (none) on purpose, so every replay test still
+  plays an uncoached team against a coached one.
+- **Both test teams use the api helpers**: steering and beam aim through
+  `helpers::heading_to` and `helpers::signed_turn`, and beams through
+  `FireRequest::beam`.
+- **The managers' README rewritten** (`crates/krobots-teams/README.md`):
+  whose code a manager may read (ruleset §9.4: not another manager's; the
+  reference teams and spec units are open); the team program, coach,
+  orders, controller, random draws and helpers; the replay contract with
+  Astra's random-stream paragraph replacing "No randomness of its own";
+  and this sprint's scout departure.
+- **The feedback step (5582).** Step 6 of "Adding a team": optional, the
+  last step each time a team is created or edited, answering "what
+  features or changes would you like to the ruleset, the code, or anything
+  else?" as a dated entry in the team folder's `FEEDBACK.md`. The council
+  reads and answers it there; a rule change still goes through the
+  council. The council's teams follow the same step: Hunter's
+  `FEEDBACK.md` carries Ken's seed request, orders that carry alternate
+  routes, and two notes of its own (the size of the order record under
+  group orders; that a coach cannot draw at construction, which the rules
+  state but a manager may not expect). Wanderer's says it has none.
+- **Versions:** `RULES_VERSION` `draft-11`, `CONFIG_VERSION` `ref-10`.
+- **J7 fairness row.** `scored_segments_between_the_fighting_teams_ignore_every_order`
+  (krobots-run replay tests) now plays the coached Hunter against
+  Wanderer and checks that Hunter's coach is called, its orders accepted
+  without faults, its coach and controllers draw, Wanderer never draws,
+  and Hunter shoots; and every replay comparison (`assert_same`) now also
+  compares the coach states, the order records, both teams' standing
+  orders, every draw and the failure record, alongside the picture,
+  controller states, commands, shots, scores and hash, under every
+  shuffle and array reversal.
+- **Tests that moved with Hunter's new play:** the tick-limit test's
+  override went from 3000 to 5500 ticks (seed 7 now ends after tick 4958,
+  where it ended after tick 2418), and the viewer's fight-framing test
+  from seed 20261219 to seed 7 (the first valid hit there is now a short
+  beam, not a long lob). Both assert what they did before.
+- **Viewer screenshots** remade (`just shots`; the two mid-match shots now
+  at tick 1591, where a beam exchange and a lob in flight meet) and read:
+  each shows what `docs/viewer/README.md` says, and the end frame's
+  scores (793.7 and 631.8) match `krobots-run --seed 20261219`.
+- **Docs:** `CLAUDE.md` status and the roadmap made current.
+
+**Hashes at checkpoint 3.** Play changes (Hunter has a coach), so every
+hash but the scripted demonstration's moves for that reason; the scripted
+one moves with the version strings and Hunter's declarations.
+
+| Arguments | After J1 to J8 | Checkpoint 3 |
+| --- | --- | --- |
+| `--seed 7` | `0xc1eb0a8e03f87fb0` | `0x825aa1eb3e0fd183` |
+| `--seed 20261219` | `0x8421093bee6fcd02` | `0x8f18be8a0cca5fc1` |
+| `--seed 7 --gate1 "Mortar battery" --gate2 "Unarmed wall"` | `0x3cc91caa8fd2bac0` | `0x3f2cffe327bb834f` |
+| `--seed 20261219 --scripted-hits` | `0x154394b06da17659` | `0x6d164b5bece2e18e` |
+
 ## Council and decide-with-Ken lines
 
 None at checkpoint 1. At checkpoint 2, readings the text does not quite
@@ -598,6 +680,12 @@ New at the cp2 fixes:
     panic there returns a segment that has already failed, rather than a
     `SetupError`, so it is a failed run like any other program failure
     (T15), with the program recorded as unidentified.
+
+New at checkpoint 3: none. Hunter's reading of the modes (what `ATTACK`,
+`SCOUT`, `RETREAT` and `HOLD` mean to its units) is team code, which the
+rules leave to the team ("Team-written controllers determine how to carry
+it out", ref-10 §6), so it needed no
+council line.
 
 ## Repaired in passing
 

@@ -10,15 +10,16 @@ The fuller version of this plan, with what each step has to prove, is
 
 - **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-9, with the ruleset at draft v10. Ken accepted ref-2 as the V0
+  ref-10, with the ruleset at draft v11. Ken accepted ref-2 as the V0
   configuration on 2026-12-18, and on 2026-12-19 reviewed and accepted every
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
   reachability margin, a starting survey and one contact identity per enemy
   unit. As of sprint 003 the simulator follows draft v10 and ref-9: the
   simulation core, sensing, unit life cycle, weapons, firing reveals, hit
-  reports, scoring, arena broadcasts and segment end. Coaches, orders and
-  the spec scout's fixed controller follow later.
+  reports, scoring, arena broadcasts and segment end. As of sprint 006 it
+  follows draft v11 and ref-10, coaches and orders included. The spec
+  scout's fixed controller follows in sprint 007.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
@@ -54,11 +55,20 @@ The fuller version of this plan, with what each step has to prove, is
   council's test teams, Wanderer and Hunter, moved there unchanged (every
   hash the same) and are documented as reference for managers
   ([crates/krobots-teams/](../../crates/krobots-teams/README.md)).
-- **Next: the coach and orders interface** (step 3), with a
-  manager-facing boundary in `krobots-sim` the compiler can hold, a way
-  from a broadcast cell back to the field, and a heading helper (sprint
-  005's interface findings), and a decision on where the spec scout's fixed
-  controller lives. **Alongside: iterate the look with Ken, the rest of the
+- **Sprint 006, coach and orders: built, awaiting ship** (korg proposal
+  5587, work items 5586 and 5582; [record](../006-coach-and-orders.md)).
+  The manager-facing interface: `krobots-api`, the compiler-held boundary
+  for team code; a coach per team on the coach period; standing orders,
+  refusal notices and the order record; a private random stream per
+  program, every draw recorded (`krobots-run --records FILE`); the
+  failure contract. Hunter is now a coached reference team with a group
+  helper, Wanderer the no-coach fixture, and managers may leave the
+  council a dated note in their team's `FEEDBACK.md`. Reviewed over three
+  rounds by Claude and Astra. Scouts are still driven by their team's own
+  controller.
+- **Next: sprint 007, the XS spec scout's fixed controller** (the rest of
+  step 3): the simulator gives every XS spec scout its own controller,
+  acting on its scout order alone. **Alongside: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
@@ -75,7 +85,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    - ~~Sprint 003 (korg proposal 5555)~~: done: firing reveals, hit
      reports, credit, fouls, last team standing, arena broadcasts, segment
      end.
-3. Coach and the controller interface; the spec scout's fixed controller.
+3. Coach and the controller interface (sprint 006, korg proposal 5587);
+   the spec scout's fixed controller (sprint 007).
 4. Viewer: watch a segment through a pan-and-zoom viewport, with per-team fog of war and a whole-field inset
    map. Units have character (see `docs/look.md`). First slice (live
    ground truth, plain shapes) in sprint 004.

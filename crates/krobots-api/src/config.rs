@@ -5,7 +5,7 @@
 
 /// The reference configuration this build carries. Every recorded result
 /// names it alongside [`crate::RULES_VERSION`].
-pub const CONFIG_VERSION: &str = "ref-9";
+pub const CONFIG_VERSION: &str = "ref-10";
 
 /// Match parameters (ref-6 §2).
 #[derive(Clone, Debug, PartialEq)]

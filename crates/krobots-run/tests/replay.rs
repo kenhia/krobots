@@ -14,6 +14,7 @@
 //! and every controller's state (N8).
 
 use krobots_run::{check_ticks, play, report, setup, survivor_standing, Match, Shuffle};
+use krobots_sim::random::Role;
 use krobots_sim::reference;
 use krobots_sim::scoring::{whole, TeamScore};
 use krobots_sim::segment::EndReason;
@@ -50,6 +51,18 @@ fn assert_same(a: &Segment, b: &Segment, what: &str) {
         b.controller_states(),
         "{what}: controllers"
     );
+    // The coaches, their orders and every team draw (sprint 006).
+    assert_eq!(a.coach_states(), b.coach_states(), "{what}: coaches");
+    assert_eq!(a.order_records(), b.order_records(), "{what}: orders");
+    for gate in [1, 2] {
+        assert_eq!(
+            a.standing_orders(gate),
+            b.standing_orders(gate),
+            "{what}: standing orders {gate}"
+        );
+    }
+    assert_eq!(a.draws(), b.draws(), "{what}: draws");
+    assert_eq!(a.failure(), b.failure(), "{what}: failure");
     assert_eq!(a.scores(), b.scores(), "{what}: scores");
     assert_eq!(a.ending(), b.ending(), "{what}: ending");
     assert_eq!(a.firing_closed(), b.firing_closed(), "{what}: closure");
@@ -448,6 +461,24 @@ fn scored_segments_between_the_fighting_teams_ignore_every_order() {
         for sc in first.scores() {
             assert!(sc.gross() > whole(0), "seed {seed}: {sc:?}");
         }
+        // Hunter is coached (sprint 006; Astra's cp2 review, J7
+        // "Fairness": a coached mixed roster that shoots and scores):
+        // its coach calls, its orders are accepted, its programs draw, and
+        // every reordering below reproduces all of it.
+        let hunter = &first.teams()[1];
+        assert!(hunter.coached && hunter.coach_calls > 0, "{hunter:?}");
+        assert!(hunter.orders_accepted > 0 && hunter.coach_faults.is_empty());
+        assert!(
+            !first.teams()[0].coached,
+            "Wanderer is the no-coach fixture"
+        );
+        let draws = first.draws();
+        assert!(draws
+            .iter()
+            .any(|d| d.role == Role::Coach && d.entrant == 2));
+        assert!(draws.iter().any(|d| matches!(d.role, Role::Controller(_))));
+        assert!(draws.iter().all(|d| d.entrant == 2), "Wanderer never draws");
+        assert!(first.shots().iter().any(|x| x.gate == 2 && x.tick > 0));
         assert_records_reconcile(&first);
         assert_eq!(first.ending().unwrap().tick_limit, 6000);
         assert!(first.teams().iter().all(|t| t.broadcasts > 0));
@@ -498,9 +529,9 @@ fn the_scripted_demonstration_is_labelled_unscored() {
 /// limit separately from the number of ticks actually played. Record any
 /// override of a named configuration needed to reproduce the segment. A
 /// segment must have a positive configured tick limit." Seed 7 ends early
-/// after tick 2418 whatever the limit, but the limit sets the broadcast
-/// schedule, so it is recorded, compared and hashed. A zero limit is
-/// refused by the engine, and `--ticks` allows 1 to 6000.
+/// after tick 4958 whatever the limit (5500 or 6000), but the limit sets
+/// the broadcast schedule, so it is recorded, compared and hashed. A zero
+/// limit is refused by the engine, and `--ticks` allows 1 to 6000.
 #[test]
 fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
     let fighting = |ticks| Match {
@@ -509,21 +540,21 @@ fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
         ..the_match(7)
     };
     let full = play(&fighting(None), Shuffle::default()).unwrap();
-    let short = play(&fighting(Some(3000)), Shuffle::default()).unwrap();
-    assert_eq!((full.tick_limit(), short.tick_limit()), (6000, 3000));
+    let short = play(&fighting(Some(5500)), Shuffle::default()).unwrap();
+    assert_eq!((full.tick_limit(), short.tick_limit()), (6000, 5500));
     assert_eq!(full.tick(), short.tick(), "both end after the same tick");
-    assert_eq!(short.ending().unwrap().tick_limit, 3000);
+    assert_eq!(short.ending().unwrap().tick_limit, 5500);
     assert_ne!(full.teams()[0].broadcasts, short.teams()[0].broadcasts);
     assert_ne!(full.state_hash(), short.state_hash());
-    let r = report(&fighting(Some(3000)), Shuffle::default(), &short);
+    let r = report(&fighting(Some(5500)), Shuffle::default(), &short);
     assert!(
         r.lines()
-            .any(|l| l == "segment tick limit: 3000 (override of ref-9's 6000)"),
+            .any(|l| l == "segment tick limit: 5500 (override of ref-10's 6000)"),
         "{r}"
     );
     let r = report(&fighting(None), Shuffle::default(), &full);
     assert!(
-        r.lines().any(|l| l == "segment tick limit: 6000 (ref-9)"),
+        r.lines().any(|l| l == "segment tick limit: 6000 (ref-10)"),
         "{r}"
     );
     assert!(setup(&fighting(Some(0)), Shuffle::default()).is_err());

@@ -1,7 +1,7 @@
 # Wanderer
 
 A test team, not one anyone should field in a league. Program name
-`wanderer`, version 2. Fielded by default at gate 1 with the `Balanced`
+`wanderer`, version 3. Fielded by default at gate 1 with the `Balanced`
 reference roster; it takes any roster.
 
 ## What it is trying to do
@@ -40,8 +40,11 @@ ignored.
 
 ## What it deliberately does not do
 
-- **No coach.** There is no coach interface yet; every unit acts alone on
-  the shared picture.
+- **No coach.** Wanderer is the no-coach fixture: it supplies none
+  (`TeamProgram::coach` keeps its default), so its units keep their
+  default orders (hold at their pad), which its controller ignores, and
+  every unit acts alone on the shared picture. It never reads its order or
+  a refusal notice, and it makes no random draws.
 - **No check for teammates in the line of fire.** A beam that meets a
   teammate first is a beam foul and costs the team score; Wanderer pays
   that. A lob's blast tags teammates too, and Wanderer does not look.
@@ -54,7 +57,14 @@ ignored.
   readily as active ones and does not avoid protected ones.
 - **No different behaviour per unit kind.** It also drives the XS spec
   scouts, which is test behaviour only: the spec scout's fixed controller
-  comes with the coach and controller interface (roadmap step 3).
+  comes in sprint 007.
+
+## Version 3
+
+Sprint 006 moved its steering and beam aim onto the api's helpers
+(`heading_to`, `signed_turn`). They compute what it computed before, but
+not always to the last bit, so its play can differ by a rounding and the
+version changed.
 
 ## Holding fire
 
@@ -69,3 +79,4 @@ modes must not share a hash.
 - `mod.rs`: the team program, `Wanderer`, which builds one controller per
   unit.
 - `controller.rs`: `WandererUnit`, the controller, and the numbers above.
+- `FEEDBACK.md`: the team's notes to the league commissioners.

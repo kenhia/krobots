@@ -45,7 +45,7 @@ mod tests {
 
     #[test]
     fn rules_and_config_versions_are_named() {
-        assert_eq!(RULES_VERSION, "draft-10");
-        assert_eq!(CONFIG_VERSION, "ref-9");
+        assert_eq!(RULES_VERSION, "draft-11");
+        assert_eq!(CONFIG_VERSION, "ref-10");
     }
 }

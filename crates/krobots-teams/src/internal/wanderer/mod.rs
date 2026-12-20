@@ -28,7 +28,7 @@ impl TeamProgram for Wanderer {
     /// Recorded with every result. Change it whenever the team's behaviour
     /// changes, so two results from different behaviour never look alike.
     fn version(&self) -> &str {
-        "2"
+        "3"
     }
 
     fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
