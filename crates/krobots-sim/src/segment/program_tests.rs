@@ -341,7 +341,7 @@ fn program_inputs_disclose_no_field_name_gate_number_entrant_seed_obstacle_or_op
         Rules::ref9(),
         field,
         [(1, 1), (2, 3)],
-        reference::unarmed_wall(),
+        reference::armed_wall(),
         7,
         ticks,
     );

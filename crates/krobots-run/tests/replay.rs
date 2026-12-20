@@ -434,20 +434,20 @@ fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
 /// the same result and hash under every shuffle (teams, units, gate array,
 /// obstacle array)." S20: "A full segment means a segment played to its
 /// lawful end. Require a separate tick-limit fixture." Wanderer (Balanced)
-/// against Hunter (Scout net): seed 11 ends early, after the last of one
-/// team's units is disabled (ruleset v10 §9.6); seed 1 plays to the tick
-/// limit. Both are scored, both teams earn hostile credit, and every
+/// against Hunter (Scout net): seed 19 ends early, after the last of one
+/// team's armed units is disabled (ruleset v12 §9.6); seed 1 plays to the
+/// tick limit. Both are scored, both teams earn hostile credit, and every
 /// reordering gives the same scores, ending, metrics and hash.
 #[test]
 fn scored_segments_between_the_fighting_teams_ignore_every_order() {
     for (seed, reason) in [
         // Seed 7 ended early until sprint 007 gave scouts the fixed
-        // controller; seed 11 is the early ending since its checkpoint 2,
-        // when the scouts move. Of seeds 1 to 24, 3, 10, 11, 13, 18, 19 and
-        // 22 end early; 11 is the first that ends after tick 4125, so that
-        // a 5500-tick limit's later broadcast schedule shows in the
-        // tick-limit test below.
-        (11, EndReason::FiringClosed),
+        // controller, and seed 11 until sprint 008's armed contention ended
+        // it after tick 4015 instead of 4156. Of seeds 1 to 24, 3, 10, 11,
+        // 12, 13, 18, 19, 20 and 22 end early; 19 (after tick 4378) is the
+        // first that ends after tick 4125, so that a 5500-tick limit's later
+        // broadcast schedule shows in the tick-limit test below.
+        (19, EndReason::FiringClosed),
         // Seed 20261219 played to the tick limit until sprint 006's exact
         // heading wrap (checkpoint 1, H4) moved a heading by an ulp, and
         // seed 3 until the scouts moved (sprint 007 checkpoint 2); seed 1
@@ -546,8 +546,8 @@ fn the_scripted_demonstration_is_labelled_unscored() {
 /// F3: ruleset v10 §10.3 [council]: "Record the configured segment tick
 /// limit separately from the number of ticks actually played. Record any
 /// override of a named configuration needed to reproduce the segment. A
-/// segment must have a positive configured tick limit." Seed 11 ends early
-/// after tick 4156 whatever the limit (5500 or 6000), but the limit sets
+/// segment must have a positive configured tick limit." Seed 19 ends early
+/// after tick 4378 whatever the limit (5500 or 6000), but the limit sets
 /// the broadcast schedule, so it is recorded, compared and hashed. A zero
 /// limit is refused by the engine, and `--ticks` allows 1 to 6000.
 #[test]
@@ -555,7 +555,7 @@ fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
     let fighting = |ticks| Match {
         programs: vec![Program::Wanderer, Program::Hunter],
         ticks,
-        ..the_match(11)
+        ..the_match(19)
     };
     let full = play(&fighting(None), Shuffle::default()).unwrap();
     let short = play(&fighting(Some(5500)), Shuffle::default()).unwrap();

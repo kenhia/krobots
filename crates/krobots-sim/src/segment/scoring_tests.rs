@@ -10,7 +10,7 @@ use super::tests::{duel_rules, hit};
 use super::*;
 use crate::field::{Gate, Inward};
 use crate::metrics::{AimRecord, UnitTally};
-use crate::reference::{minimum_armed, minimum_unit};
+use crate::reference::minimum_armed;
 use crate::scoring::{ratio, whole, Share};
 use crate::sensing::{Broadcast, TeamLabel};
 use crate::unit::UnitChoice;
@@ -19,19 +19,19 @@ use std::cell::RefCell;
 use std::f64::consts::PI;
 use std::rc::Rc;
 
-type Plan = fn(usize, &View) -> Vec<FireRequest>;
+pub(super) type Plan = fn(usize, &View) -> Vec<FireRequest>;
 
 /// What one controller had on one call: tick, gate, roster index, its
 /// request results and its team's broadcasts.
 #[derive(Clone, Debug)]
-struct Call {
-    tick: u32,
-    gate: u32,
-    k: usize,
-    results: Vec<FireResult>,
-    broadcasts: Vec<Broadcast>,
+pub(super) struct Call {
+    pub(super) tick: u32,
+    pub(super) gate: u32,
+    pub(super) k: usize,
+    pub(super) results: Vec<FireResult>,
+    pub(super) broadcasts: Vec<Broadcast>,
 }
-type Calls = Rc<RefCell<Vec<Call>>>;
+pub(super) type Calls = Rc<RefCell<Vec<Call>>>;
 
 struct Stander {
     gate: u32,
@@ -73,11 +73,16 @@ impl TeamProgram for Standers {
     }
 }
 
-fn holds(_: usize, _: &View) -> Vec<FireRequest> {
+pub(super) fn holds(_: usize, _: &View) -> Vec<FireRequest> {
     Vec::new()
 }
 
-fn side(gate: u32, groups: Vec<(usize, UnitChoice)>, plan: Plan, log: &Calls) -> TeamEntry {
+pub(super) fn side(
+    gate: u32,
+    groups: Vec<(usize, UnitChoice)>,
+    plan: Plan,
+    log: &Calls,
+) -> TeamEntry {
     TeamEntry {
         entrant: 100 + u64::from(gate),
         gate,
@@ -87,7 +92,7 @@ fn side(gate: u32, groups: Vec<(usize, UnitChoice)>, plan: Plan, log: &Calls) ->
 }
 
 /// Two light mortars on one L hull, emitters 0 and 1.
-fn twin_mortar() -> UnitChoice {
+pub(super) fn twin_mortar() -> UnitChoice {
     use crate::catalogue::{Chassis, ComponentId::*};
     use crate::unit::{CustomDesign, Part};
     UnitChoice::Custom(CustomDesign::new(
@@ -100,7 +105,7 @@ fn twin_mortar() -> UnitChoice {
 /// 1000 × 600, three gates of three pads: gate 1 at (115, 95), (115, 125),
 /// (115, 155); gate 2 at (915, 95) and down; gate 3 at (915, 415) and down.
 /// Not a valid field.
-fn arena() -> Field {
+pub(super) fn arena() -> Field {
     let rect = |x0, y0, x1, y1| Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1));
     Field {
         name: "arena".into(),
@@ -115,12 +120,12 @@ fn arena() -> Field {
     }
 }
 
-fn place(s: &mut Segment, gate: u32, k: usize, at: Vec2) {
+pub(super) fn place(s: &mut Segment, gate: u32, k: usize, at: Vec2) {
     let i = index(s, gate, k);
     s.units[i].body.pos = at;
 }
 
-fn spec(s: &Segment, gate: u32, k: usize) -> UnitSpec {
+pub(super) fn spec(s: &Segment, gate: u32, k: usize) -> UnitSpec {
     s.teams
         .iter()
         .find(|t| t.id.0 == gate)
@@ -132,7 +137,13 @@ fn spec(s: &Segment, gate: u32, k: usize) -> UnitSpec {
 
 /// A lob from `(gate, k, emitter)` launched on `launch`, landing on
 /// `lands_on` at `at` with the emitter's real power and blast.
-fn lob_at(s: &mut Segment, lands_on: u32, firer: (u32, usize, usize), launch: u32, at: Vec2) {
+pub(super) fn lob_at(
+    s: &mut Segment,
+    lands_on: u32,
+    firer: (u32, usize, usize),
+    launch: u32,
+    at: Vec2,
+) {
     let Emitter::Lob(_, l) = spec(s, firer.0, firer.1).emitters[firer.2] else {
         panic!("not a lob emitter");
     };
@@ -154,7 +165,7 @@ fn lob_at(s: &mut Segment, lands_on: u32, firer: (u32, usize, usize), launch: u3
 
 /// Enough lobs from `(gate, k)` landing together on `lands_on` at `at` to
 /// remove `ip`: alternate emitters, distinct launch ticks.
-fn volley(s: &mut Segment, lands_on: u32, firer: (u32, usize), at: Vec2, ip: u32) {
+pub(super) fn volley(s: &mut Segment, lands_on: u32, firer: (u32, usize), at: Vec2, ip: u32) {
     let Emitter::Lob(_, l) = spec(s, firer.0, firer.1).emitters[0] else {
         panic!("not a lob emitter");
     };
@@ -164,7 +175,7 @@ fn volley(s: &mut Segment, lands_on: u32, firer: (u32, usize), at: Vec2, ip: u32
     }
 }
 
-fn score(s: &Segment, gate: u32) -> TeamScore {
+pub(super) fn score(s: &Segment, gate: u32) -> TeamScore {
     s.scores()
         .into_iter()
         .find(|x| x.gate == gate)
@@ -173,7 +184,7 @@ fn score(s: &Segment, gate: u32) -> TeamScore {
 
 /// F1: the scoring record's signed totals reproduce every team's `H`, `F`
 /// and `Q` exactly, and no value went unpaid.
-fn assert_record_reproduces_scores(s: &Segment) {
+pub(super) fn assert_record_reproduces_scores(s: &Segment) {
     let record = s.scoring_record();
     for score in s.scores() {
         assert_eq!(
@@ -188,7 +199,7 @@ fn assert_record_reproduces_scores(s: &Segment) {
 
 /// F2: every roster position has a line, and each team's unit lines add up
 /// to its team counts.
-fn assert_units_reconcile(s: &Segment) {
+pub(super) fn assert_units_reconcile(s: &Segment) {
     let m = s.metrics();
     for t in s.teams() {
         let lines: Vec<&UnitTally> = (0..t.roster_units)
@@ -233,7 +244,7 @@ fn assert_units_reconcile(s: &Segment) {
     }
 }
 
-fn pos(s: &Segment, gate: u32, k: usize) -> Vec2 {
+pub(super) fn pos(s: &Segment, gate: u32, k: usize) -> Vec2 {
     s.units()
         .into_iter()
         .find(|u| u.gate == gate && u.roster_index == k)
@@ -499,7 +510,7 @@ fn two_fouls_and_a_real_hit_on_one_target() {
 // ------------------------------------------------------- S10, S11 ----
 
 /// Gates 1 and 2 with one twin mortar each, standing on their first pads.
-fn mortars(plan1: Plan, log: &Calls, ticks: u32) -> Segment {
+pub(super) fn mortars(plan1: Plan, log: &Calls, ticks: u32) -> Segment {
     let mut rules = duel_rules();
     rules.params.segment_ticks = ticks;
     let mut s = Segment::new_unvalidated(
@@ -518,7 +529,7 @@ fn mortars(plan1: Plan, log: &Calls, ticks: u32) -> Segment {
 
 /// Stuns gate `target`'s mortar on 5 from `by`, and finishes it on 65, the
 /// first tick after its grace.
-fn stun_and_finish(s: &mut Segment, target: u32, by: u32) {
+pub(super) fn stun_and_finish(s: &mut Segment, target: u32, by: u32) {
     let at = pos(s, target, 0);
     let ip = spec(s, target, 0).ip;
     assert_eq!(spec(s, target, 0).stun_grace_ticks, 60);
@@ -832,41 +843,8 @@ fn a_stunned_survivor_with_a_reboot_takes_the_bonus() {
     ));
 }
 
-/// S11: "Two unarmed teams remain: Play to limit, no bonus". Two teams of
-/// genuinely unarmed units (F8) contend to the limit.
-#[test]
-fn two_contenders_at_the_limit_share_no_bonus() {
-    let log = Calls::default();
-    let mut rules = duel_rules();
-    rules.params.segment_ticks = 30;
-    let mut s = Segment::new_unvalidated(
-        rules,
-        arena(),
-        vec![
-            side(1, vec![(2, minimum_unit())], holds, &log),
-            side(2, vec![(1, minimum_unit())], holds, &log),
-        ],
-        4,
-    )
-    .unwrap();
-    assert!(s
-        .teams
-        .iter()
-        .all(|t| t.roster.units.iter().all(|u| u.emitters.is_empty())));
-    while !s.finished() {
-        s.step();
-    }
-    let ending = s.ending().unwrap();
-    assert_eq!(
-        (ending.reason, ending.last_tick, ending.contenders.clone()),
-        (EndReason::TickLimit, 29, vec![1, 2])
-    );
-    assert_eq!(ending.bonus, None);
-    assert_eq!(s.firing_closed(), None);
-    assert_eq!(s.metrics().last_score_change, None);
-    assert!(s.scores().iter().all(|x| x.raw().is_zero()));
-    assert_units_reconcile(&s);
-}
+// S11's "Two unarmed teams remain: Play to limit, no bonus" is reversed by
+// ruleset v12 §9.6: see `contention_tests`.
 
 // --------------------------------------------------- S13, S14, S15 ----
 
@@ -1442,7 +1420,9 @@ fn every_accepted_lob_is_classed_by_the_contacts_at_its_aim() {
 /// reason kept per unit. Gate 1's three minimum armed units: the first
 /// asks for an emitter it does not have, the second names its B1 twice on
 /// one tick (the second request is refused as a duplicate), and the third
-/// does nothing. The lines differ, and they add up to the team's.
+/// does nothing. The lines differ, and they add up to the team's. Gate 2's
+/// one unit holds fire; it is armed so that the entry is admitted (ruleset
+/// v12 §3.1).
 #[test]
 fn every_unit_keeps_its_own_requests_and_refusals() {
     fn ask(k: usize, v: &View) -> Vec<FireRequest> {
@@ -1458,7 +1438,7 @@ fn every_unit_keeps_its_own_requests_and_refusals() {
         arena(),
         vec![
             side(1, vec![(3, minimum_armed())], ask, &log),
-            side(2, vec![(1, minimum_unit())], holds, &log),
+            side(2, vec![(1, minimum_armed())], holds, &log),
         ],
         4,
     )
