@@ -228,12 +228,12 @@ pub struct Rules {
 }
 
 impl Rules {
-    /// The ref-8 configuration.
-    pub fn ref8() -> Self {
+    /// The ref-9 configuration.
+    pub fn ref9() -> Self {
         Self {
-            catalogue: Catalogue::ref8(),
-            params: MatchParams::ref8(),
-            movement: MovementParams::ref8(),
+            catalogue: Catalogue::ref9(),
+            params: MatchParams::ref9(),
+            movement: MovementParams::ref9(),
         }
     }
 
@@ -622,7 +622,7 @@ mod tests {
 
     #[test]
     fn scout_matches_ref6_8_1() {
-        let s = Rules::ref8().build_scout();
+        let s = Rules::ref9().build_scout();
         assert_eq!(s.price, 30);
         assert_eq!(s.radius, 3.0);
         assert_eq!((s.mass, s.thrust), (30.0, 52.5));
@@ -642,7 +642,7 @@ mod tests {
 
     #[test]
     fn trooper_matches_ref6_8_2() {
-        let t = Rules::ref8().build_trooper();
+        let t = Rules::ref9().build_trooper();
         assert_eq!(t.kind, UnitKind::Trooper);
         assert_eq!(t.parts_price, 144);
         assert_eq!(t.price, 137);
@@ -668,7 +668,7 @@ mod tests {
                 Part::sensor(S2, Mount::Rear),
             ],
         );
-        let u = Rules::ref8().build_custom(&d).unwrap();
+        let u = Rules::ref9().build_custom(&d).unwrap();
         assert_eq!(u.sensors.len(), 3);
         assert_eq!(u.sensors[0].spec.range, 40.0);
         assert_eq!(u.sensors[1].bearing, std::f64::consts::FRAC_PI_2);
@@ -677,7 +677,7 @@ mod tests {
 
     #[test]
     fn recovery_parts_add_reboots_and_shorten_them() {
-        let rules = Rules::ref8();
+        let rules = Rules::ref9();
         let d = CustomDesign::new(
             "tough",
             Chassis::M,
@@ -728,7 +728,7 @@ mod tests {
     fn k5_part_order_does_not_change_the_physics() {
         // ref-6 legal L: D1, three P1, two P2. Summed in list order, 0.5 ×
         // 3 + 1.2 × 2 is 3.9000000000000004 one way and 3.9 the other.
-        let rules = Rules::ref8();
+        let rules = Rules::ref9();
         let orders = [
             vec![P1, P1, P1, P2, P2, D1],
             vec![P2, P2, P1, P1, P1, D1],
@@ -751,8 +751,8 @@ mod tests {
 
     #[test]
     fn ref6_rules_have_no_problems_and_bad_ones_are_reported() {
-        assert_eq!(Rules::ref8().check(), vec![]);
-        let mut r = Rules::ref8();
+        assert_eq!(Rules::ref9().check(), vec![]);
+        let mut r = Rules::ref9();
         r.movement.accel_divisor = 0.0;
         r.movement.speed_cap = f64::NAN;
         r.params.launch_pad_radius = 10.0;
@@ -780,7 +780,7 @@ mod tests {
         use crate::catalogue::ComponentId::{B1, L1};
         use crate::catalogue::ComponentKind;
         let with = |id: ComponentId, change: fn(&mut ComponentKind)| {
-            let mut r = Rules::ref8();
+            let mut r = Rules::ref9();
             let row = r
                 .catalogue
                 .components
@@ -872,7 +872,7 @@ mod tests {
     #[test]
     fn life_cycle_ticks_that_cannot_be_represented_are_refused() {
         let with = |reboot: u32, fast: u32, percent: u32| {
-            let mut r = Rules::ref8();
+            let mut r = Rules::ref9();
             r.params.reboot_ticks = reboot;
             r.params.fast_reboot_ticks = fast;
             r.params.stun_grace_percent = percent;
@@ -908,7 +908,7 @@ mod tests {
                 Part::new(Plate),
             ],
         );
-        let u = Rules::ref8().build_custom(&d).unwrap();
+        let u = Rules::ref9().build_custom(&d).unwrap();
         assert_eq!(u.thrust, 200.0);
         assert_eq!(u.energy_capacity, 350.0);
         assert!((u.recharge - 1.7).abs() < 1e-12);
@@ -924,7 +924,7 @@ mod tests {
     #[test]
     fn every_legal_recovery_combination() {
         // K9: (R1 count, R2 count) → (reboots, reboot ticks, grace).
-        let rules = Rules::ref8();
+        let rules = Rules::ref9();
         let cases = [
             (0, 0, 1, 150, 60),
             (1, 0, 2, 150, 60),
@@ -952,7 +952,7 @@ mod tests {
     fn complete_sensor_and_emitter_records() {
         // K9: the scout's sensor, and every fitted record carried through
         // whole, not just its range.
-        let rules = Rules::ref8();
+        let rules = Rules::ref9();
         let scout = rules.build_scout();
         assert_eq!(scout.sensors.len(), 2);
         assert_eq!(scout.sensors[1].spec, rules.catalogue.scout.sensor);
@@ -1031,7 +1031,7 @@ mod tests {
                 Part::new(B1),
             ],
         );
-        let u = Rules::ref8().build_custom(&d).unwrap();
+        let u = Rules::ref9().build_custom(&d).unwrap();
         let ids: Vec<ComponentId> = u
             .emitters
             .iter()
@@ -1044,7 +1044,7 @@ mod tests {
 
     #[test]
     fn illegal_designs_are_refused_with_every_reason() {
-        let rules = Rules::ref8();
+        let rules = Rules::ref9();
         let no_drive_no_power =
             CustomDesign::new("brick", Chassis::S, vec![Part::new(Plate), Part::new(B1)]);
         let e = rules.build_custom(&no_drive_no_power).unwrap_err();

@@ -13,8 +13,9 @@
 //! unit and team summary, and each team's whole controller-visible picture
 //! and every controller's state (N8).
 
-use krobots_run::{play, report, Match, Shuffle};
+use krobots_run::{play, report, Match, Program, Shuffle};
 use krobots_sim::reference;
+use krobots_sim::segment::EndReason;
 use krobots_sim::segment::Segment;
 
 fn the_match(seed: u64) -> Match {
@@ -26,6 +27,8 @@ fn the_match(seed: u64) -> Match {
         ],
         hits: Vec::new(),
         hold_fire: false,
+        programs: Vec::new(),
+        ticks: None,
     }
 }
 
@@ -45,6 +48,10 @@ fn assert_same(a: &Segment, b: &Segment, what: &str) {
         b.controller_states(),
         "{what}: controllers"
     );
+    assert_eq!(a.scores(), b.scores(), "{what}: scores");
+    assert_eq!(a.ending(), b.ending(), "{what}: ending");
+    assert_eq!(a.firing_closed(), b.firing_closed(), "{what}: closure");
+    assert_eq!(a.metrics(), b.metrics(), "{what}: metrics");
     assert_eq!(a.state_hash(), b.state_hash(), "{what}: hash");
 }
 
@@ -108,6 +115,8 @@ fn a_segment_with_the_life_cycle_replays_identically_and_ignores_every_order() {
     let m = Match {
         hits: krobots_run::demo_hits(),
         hold_fire: true,
+        programs: Vec::new(),
+        ticks: None,
         ..the_match(20261219)
     };
     let first = play(&m, Shuffle::default()).unwrap();
@@ -201,6 +210,8 @@ fn a_different_seed_or_gate_exchange_changes_the_segment_seed() {
         ],
         hits: Vec::new(),
         hold_fire: false,
+        programs: Vec::new(),
+        ticks: None,
     };
     let c = krobots_run::setup(&twins(1, 2), Shuffle::default()).unwrap();
     let d = krobots_run::setup(&twins(2, 1), Shuffle::default()).unwrap();
@@ -323,4 +334,88 @@ fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
     ] {
         assert_same(&first, &play(&m, shuffle).unwrap(), &format!("{shuffle:?}"));
     }
+}
+
+/// WI 5553: "Done when two test teams play a full Crossroads segment with
+/// shooting, the result prints a score, and the same seed and build give
+/// the same result and hash under every shuffle (teams, units, gate array,
+/// obstacle array)." S20: "A full segment means a segment played to its
+/// lawful end. Require a separate tick-limit fixture." Wanderer (Balanced)
+/// against Hunter (Scout net): seed 7 ends early, after the last of one
+/// team's units is disabled (ruleset v10 §9.6); seed 20261219 plays to the
+/// tick limit. Both are scored, both teams earn hostile credit, and every
+/// reordering gives the same scores, ending, metrics and hash.
+#[test]
+fn scored_segments_between_the_fighting_teams_ignore_every_order() {
+    for (seed, reason) in [
+        (7, EndReason::FiringClosed),
+        (20261219, EndReason::TickLimit),
+    ] {
+        let m = Match {
+            programs: vec![Program::Wanderer, Program::Hunter],
+            ..the_match(seed)
+        };
+        let first = play(&m, Shuffle::default()).unwrap();
+        let ending = first.ending().expect("ended").clone();
+        assert_eq!(ending.reason, reason, "seed {seed}");
+        assert!(first.scored());
+        assert_eq!(first.tick(), ending.last_tick + 1);
+        match reason {
+            EndReason::FiringClosed => {
+                assert!(first.tick() < 6000);
+                assert_eq!(ending.contenders.len(), 1);
+                assert!(ending.bonus.is_some());
+                assert!(first.in_flight().is_empty());
+            }
+            EndReason::TickLimit => {
+                assert_eq!(first.tick(), 6000);
+                assert_eq!(ending.contenders, vec![1, 2]);
+                assert!(ending.bonus.is_none());
+            }
+        }
+        for sc in first.scores() {
+            assert!(sc.gross() > Default::default(), "seed {seed}: {sc:?}");
+        }
+        assert!(first.teams().iter().all(|t| t.broadcasts > 0));
+        let r = report(&m, Shuffle::default(), &first);
+        assert!(r.lines().any(|l| l.starts_with("score gate 1: raw")), "{r}");
+        assert!(r.lines().any(|l| l.starts_with("ending: ")), "{r}");
+        assert!(r.lines().any(|l| l == "score: official"), "{r}");
+        for shuffle in [
+            Shuffle {
+                reverse_teams: true,
+                unit_key: Some(0x5c0e),
+                ..Shuffle::default()
+            },
+            Shuffle {
+                reverse_gates: true,
+                ..Shuffle::default()
+            },
+            Shuffle {
+                reverse_obstacles: true,
+                ..Shuffle::default()
+            },
+        ] {
+            assert_same(
+                &first,
+                &play(&m, shuffle).unwrap(),
+                &format!("{seed} {shuffle:?}"),
+            );
+        }
+    }
+}
+
+/// S12: "Retain the existing life-cycle demonstration, clearly labelled
+/// unscored."
+#[test]
+fn the_scripted_demonstration_is_labelled_unscored() {
+    let m = Match {
+        hits: krobots_run::demo_hits(),
+        hold_fire: true,
+        ..the_match(3)
+    };
+    let s = krobots_run::setup(&m, Shuffle::default()).unwrap();
+    assert!(!s.scored());
+    let r = report(&m, Shuffle::default(), &s);
+    assert!(r.lines().any(|l| l.starts_with("score: unscored")), "{r}");
 }

@@ -67,9 +67,9 @@ whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: sim core, unit life cycle, beams and lobs** (sprints 001 and
 002 shipped; sprint 003, scoring and segment end, is next).
-The ruleset is draft v10 and the numbers are ref-9. The simulator follows
-draft v9 and ref-8 (`RULES_VERSION` `draft-9`, `CONFIG_VERSION` `ref-8`);
-v10 and ref-9 add only the text sprint 003 builds. `krobots-sim`
+The ruleset is draft v10 and the numbers are ref-9, and the simulator
+follows them (`RULES_VERSION` `draft-10`, `CONFIG_VERSION` `ref-9`) as of
+sprint 003's second checkpoint. `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
 sensing, the team picture, the unit life cycle (integrity, stun, grace,

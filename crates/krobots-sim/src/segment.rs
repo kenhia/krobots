@@ -1,5 +1,6 @@
 //! One segment: the tick, the controller interface, seeds and the replay
-//! hash (ruleset v9 §10.1, §10.3; ref-8 §6).
+//! hash (ruleset v10 §10.1, §10.3; ref-9 §6), and its score and end
+//! (ruleset v10 §9).
 //!
 //! **Before tick 0** each team's picture receives its starting survey
 //! (ruleset v9 §2, ref-8 §2.2): the static obstacle blocks visible from its
@@ -12,14 +13,18 @@
 //! once, so no team's deployment can be seen or missed because of the order
 //! teams are held in; in the same step each team receives the firing
 //! reveals and hit reports recorded on the previous tick (ruleset v10
-//! §6.1 [council]). Step 3 runs each active unit's controller on that
+//! §6.1 [council]) and, on a scheduled tick, the arena broadcast made from
+//! the same snapshot (ruleset v10 §9.3 [council]), in that order: combat
+//! observations, ordinary sensing and its labels, the broadcast and any
+//! labels it introduces. Step 3 runs each active unit's controller on that
 //! snapshot and collects every command; a stunned or disabled unit's
 //! controller does not run (ruleset §4 v9 [council]). Step 4 resolves all
 //! movement together (stunned units stand still and block, disabled
 //! markers block nothing) and lapses protection for units whose centre left
 //! their gate. Step 5 takes each unit's firing requests in its order
-//! (ref-8 §4.9), answering each with a [`FireResult`] its controller is
-//! given on its next call, and resolves against one snapshot of the
+//! (ref-9 §4.9), answering each with a [`FireResult`] its controller is
+//! given on its next call (once firing has closed, every well-formed
+//! request is refused with [`Refusal::FiringClosed`]), and resolves against one snapshot of the
 //! positions after movement and the life states at the start of the
 //! combat phase both every accepted beam ([`crate::beam`]) and every lob
 //! landing this tick ([`crate::lob`]); a lob accepted this tick is put in
@@ -27,10 +32,17 @@
 //! launch to each opposing team with an active, unprotected unit within the
 //! emitter's reveal radius (ruleset v10 §5.3 [council]). Step 6 adds up
 //! each unit's hits, beams, lobs and scripted ones ([`Segment::script_hits`])
-//! together, and applies the state changes ([`crate::life`]). Step 7
-//! records this tick's reveals and a hit report for every valid weapon hit,
-//! for delivery at the next observation step, and tests for the segment's
-//! end; it makes no second sensing pass.
+//! together, applies the state changes ([`crate::life`]), and scores every
+//! target from its state before combat ([`crate::scoring`]): each valid
+//! hit's share, stun and disable bonuses, and each beam foul's cost on its
+//! own copy of the teammate; then every team's awards and deductions are
+//! combined at once. Step 7 records this tick's reveals and a hit report
+//! for every valid weapon hit, for delivery at the next observation step;
+//! decides contention for every team together, closes firing when at most
+//! one team remains, and ends the segment at the tick limit or once firing
+//! is closed and no lob is in flight, paying the last-team-standing bonus
+//! if exactly one team is still in contention (ruleset v10 §9.6). It makes
+//! no second sensing pass. [`Segment::tick`] is the number of ticks played.
 //!
 //! **Entry.** [`Segment::new`] checks the rules data, then the field
 //! (ref-8 §9.1), before it builds anything.
@@ -51,7 +63,12 @@
 //!
 //! **Replay.** [`Segment::state_hash`] hashes the complete canonical engine
 //! state, every team picture with its identity maps, and each controller's
-//! own declared state ([`Controller::replay_state`]).
+//! own declared state ([`Controller::replay_state`]), and the scores,
+//! scoring histories, closure, ending and metrics.
+//!
+//! **Scoring and metrics** are engine records: no controller or coach sees
+//! a score (ruleset §6.2). A segment given scripted hits is unscored
+//! ([`Segment::scored`], S12).
 //!
 //! What a controller may know (ruleset v8 §2, §6.2 [council], T2 and T3)
 //! is exactly its [`View`]. Nothing else is reachable:
@@ -82,14 +99,19 @@ use crate::geom::{Circle, Rect, Vec2};
 use crate::hash::Fnv;
 use crate::life::{Change, Life, Vitals};
 use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draws};
+use crate::metrics::{mark, AimContact, Metrics, StunEnd, StunRecord};
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
+use crate::scoring::{
+    paid_to, ratio, survivor_bonus, Credit, Ledger, Resolution, Shares, Source, TeamScore,
+};
 use crate::sensing::{
-    sense, survey, FieldBlocks, FiringReveal, HitReport, PadState, Picture, SeenUnit, TeamId,
-    TeamPicture, UnitUid, World,
+    sense_with, survey, BroadcastCell, FieldBlocks, FiringReveal, HitReport, PadState, Picture,
+    SeenUnit, TeamId, TeamPicture, UnitUid, World,
 };
 use crate::unit::{Emitter, Rules, RulesProblem, UnitSpec};
 use crate::validity::{check_field, FieldViolation};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Fewest teams on a field (ruleset §1: two to five).
 pub const MIN_TEAMS: usize = 2;
@@ -336,6 +358,8 @@ struct Unit {
     pending: Vec<FireResult>,
     controller: Box<dyn Controller>,
     command_faults: u64,
+    /// Its unawarded value and contribution histories (ruleset §9.2).
+    ledger: Ledger,
 }
 
 /// A hit applied in step 6 of its tick as though a weapon had landed it:
@@ -407,10 +431,10 @@ pub struct FireRequest {
     pub aim: Aim,
 }
 
-/// Why a firing request was refused (ref-8 §4.9 [council]). Where several
+/// Why a firing request was refused (ref-9 §4.9 [council]). Where several
 /// reasons apply, the first in this order: "nonexistent emitter, duplicate
-/// request, wrong aim kind, non-finite aim, protected unit, emitter not
-/// ready, lob aim outside the field, lob aim outside the emitter's
+/// request, wrong aim kind, non-finite aim, firing closed, protected unit,
+/// emitter not ready, lob aim outside the field, lob aim outside the emitter's
 /// permitted distance, insufficient energy. The first four reasons each
 /// record one controller fault."
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -423,6 +447,11 @@ pub enum Refusal {
     WrongAimKind,
     /// A heading or point that is not finite. A fault.
     NonFiniteAim,
+    /// Firing has closed (ruleset v10 §9.6; ref-9 §4.9 [council]): "every
+    /// otherwise well-formed firing request is refused with
+    /// `FiringClosed`, before the protection, readiness, aim-legality and
+    /// energy checks." Not a fault.
+    FiringClosed,
     /// The unit is under deployment protection.
     Protected,
     /// The emitter's ready tick is later than this tick.
@@ -707,6 +736,31 @@ pub struct TeamSummary {
     pub reveals: usize,
     /// Hit reports delivered (ruleset v10 §5.3).
     pub hit_reports: usize,
+    /// Arena broadcasts received (ruleset v10 §9.3).
+    pub broadcasts: usize,
+}
+
+/// Why a segment ended (ruleset v10 §9.6 [council]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndReason {
+    /// The tick limit was reached.
+    TickLimit,
+    /// Firing had closed and no lobs remained in flight.
+    FiringClosed,
+}
+
+/// How a segment ended, once it has.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ending {
+    /// Why.
+    pub reason: EndReason,
+    /// The last tick played.
+    pub last_tick: u32,
+    /// The teams in contention at the end, by gate.
+    pub contenders: Vec<u32>,
+    /// The last-team-standing bonus, if one team alone was in contention:
+    /// its gate and the amount (zero for no hostile credit).
+    pub bonus: Option<(u32, Credit)>,
 }
 
 /// One segment in play.
@@ -735,6 +789,17 @@ pub struct Segment {
     /// Every weapon hit so far: by tick, then firing gate, roster, emitter,
     /// launch tick, target gate and target roster.
     hits: Vec<HitRecord>,
+    /// Whether any scripted hit was ever added: such a segment is a
+    /// non-competitive simulation and its score is not official (S12).
+    scripted_any: bool,
+    /// Each team's score, by gate.
+    scores: BTreeMap<u32, TeamScore>,
+    /// The tick firing closed on, once it has (ruleset v10 §9.6).
+    firing_closed: Option<u32>,
+    /// How the segment ended, once it has.
+    ending: Option<Ending>,
+    /// The box-score metrics (ruleset v10 §9.5).
+    metrics: Metrics,
 }
 
 impl Segment {
@@ -836,6 +901,7 @@ impl Segment {
         let assignment: Vec<(u32, u64)> = teams.iter().map(|t| (t.id.0, t.entrant)).collect();
         let seed = segment_seed(competition_seed, &field.name, &assignment);
         let blocks = FieldBlocks::new(&field);
+        let gate_numbers: Vec<u32> = teams.iter().map(|t| t.id.0).collect();
         // Each team's picture: its own tie-break salt, then the starting
         // survey before step 1 of tick 0 (ref-8 §2.2), so the first coach
         // and controller calls already have it.
@@ -867,10 +933,25 @@ impl Segment {
             lobs: Vec::new(),
             in_flight: Vec::new(),
             hits: Vec::new(),
+            scripted_any: false,
+            scores: gate_numbers
+                .iter()
+                .map(|&g| (g, TeamScore::new(g)))
+                .collect(),
+            firing_closed: None,
+            ending: None,
+            metrics: Metrics {
+                teams: gate_numbers
+                    .iter()
+                    .map(|&g| (g, Default::default()))
+                    .collect(),
+                ..Metrics::default()
+            },
         })
     }
 
-    /// The next tick to play; equal to the segment length once finished.
+    /// The number of ticks played, which is the next tick to play. After an
+    /// early end following tick 110 it is 111 (S11).
     pub fn tick(&self) -> u32 {
         self.tick
     }
@@ -880,9 +961,60 @@ impl Segment {
         self.seed
     }
 
-    /// Whether every tick has been played.
+    /// Whether the segment has ended (ruleset v10 §9.6 [council]): after
+    /// the tick limit, or once firing has closed and no lob remains in
+    /// flight.
     pub fn finished(&self) -> bool {
-        self.tick >= self.rules.params.segment_ticks
+        self.ending.is_some() || self.tick >= self.rules.params.segment_ticks
+    }
+
+    /// How it ended, once it has.
+    pub fn ending(&self) -> Option<&Ending> {
+        self.ending.as_ref()
+    }
+
+    /// The tick firing closed on, if it has.
+    pub fn firing_closed(&self) -> Option<u32> {
+        self.firing_closed
+    }
+
+    /// Whether the score is official: no scripted hit was ever added (S12:
+    /// "A segment containing scripted hits is a non-competitive simulation
+    /// and must not produce an official score or placement result").
+    pub fn scored(&self) -> bool {
+        !self.scripted_any
+    }
+
+    /// Every team's score so far, by gate. Never shown to a controller or
+    /// coach (ruleset §6.2).
+    pub fn scores(&self) -> Vec<TeamScore> {
+        self.scores.values().cloned().collect()
+    }
+
+    /// The box-score metrics so far.
+    pub fn metrics(&self) -> &Metrics {
+        &self.metrics
+    }
+
+    /// The gates of the teams in contention now (ruleset v10 §9.6
+    /// [council]): with an active unit (protected included), a stunned unit
+    /// (which always has a reboot scheduled), or a unit waiting to deploy.
+    pub fn contenders(&self) -> Vec<u32> {
+        let mut out: Vec<u32> = self
+            .teams
+            .iter()
+            .filter(|team| {
+                let deployed = self.units.iter().filter(|u| u.team == team.id).count();
+                deployed < team.roster.units.len()
+                    || self
+                        .units
+                        .iter()
+                        .any(|u| u.team == team.id && !u.vitals.is_disabled())
+            })
+            .map(|t| t.id.0)
+            .collect();
+        out.sort();
+        out
     }
 
     fn team(&self, id: TeamId) -> &TeamRun {
@@ -912,6 +1044,7 @@ impl Segment {
                     pending: Vec::new(),
                     controller: team.program.controller(slot.index, spec),
                     command_faults: 0,
+                    ledger: Ledger::new(spec.price, spec.ip),
                 });
             }
         }
@@ -927,6 +1060,7 @@ impl Segment {
                 // "It returns with the specified reboot IP and zero speed."
                 // Heading, position, energy and controller state are kept.
                 halt(&mut u.body);
+                u.ledger.reboot(u.vitals.ip());
                 events.push(LifeEvent {
                     tick: t,
                     gate: u.team.0,
@@ -984,9 +1118,52 @@ impl Segment {
         // The previous tick's firing reveals and hit reports arrive in the
         // same step, whether or not any receiving unit is still active
         // (ruleset v10 §6.1 [council]).
+        // A scheduled arena broadcast is made from the same state (ruleset
+        // v10 §9.3 [council]): each team with an active unit, protected
+        // included, and the distinct cells holding those units' centres.
+        let occupancy: Option<Vec<(TeamId, Vec<BroadcastCell>)>> =
+            params.broadcasts_on(t).then(|| {
+                let mut cells: BTreeMap<TeamId, BTreeSet<BroadcastCell>> = BTreeMap::new();
+                for u in self.units.iter().filter(|u| u.vitals.is_active()) {
+                    cells.entry(u.team).or_default().insert(BroadcastCell::of(
+                        u.body.pos,
+                        self.field.width,
+                        self.field.height,
+                    ));
+                }
+                cells
+                    .into_iter()
+                    .map(|(team, c)| (team, c.into_iter().collect()))
+                    .collect()
+            });
+        // Step 2's order (handoff 5569): the previous tick's combat
+        // observations, ordinary sensing and its labels, the broadcast and
+        // any labels it introduces (S15), then the controllers' view.
         for team in &mut self.teams {
             team.picture.deliver_combat();
-            sense(&world, &mut team.picture, t);
+            let wanting: BTreeSet<UnitUid> = self
+                .units
+                .iter()
+                .filter(|u| {
+                    u.team == team.id
+                        && self
+                            .metrics
+                            .units
+                            .get(&(u.team.0, u.roster_index))
+                            .is_none_or(|m| m.first_contact.is_none())
+                })
+                .map(|u| u.uid)
+                .collect();
+            let observers = sense_with(&world, &mut team.picture, t, &wanting);
+            for u in self.units.iter().filter(|u| observers.contains(&u.uid)) {
+                self.metrics.unit(u.team.0, u.roster_index).first_contact = Some(t);
+                let tally = self.metrics.team(u.team.0);
+                tally.first_contact.get_or_insert(t);
+                self.metrics.first_contact.get_or_insert(t);
+            }
+            if let Some(occupancy) = &occupancy {
+                team.picture.receive_broadcast(t, occupancy);
+            }
             team.picture.refresh_view(&mut team.view);
         }
 
@@ -1148,7 +1325,16 @@ impl Segment {
             .iter()
             .take_while(|l| l.lands_on == t)
             .count();
+        let mut landing_lobs: Vec<Source> = Vec::new();
         for lob in self.in_flight.drain(..landed) {
+            self.metrics.team(lob.gate).lobs_landed += 1;
+            landing_lobs.push(Source {
+                gate: lob.gate,
+                roster_index: lob.roster_index,
+                emitter: lob.emitter,
+                launch_tick: lob.tick,
+                weapon: Weapon::Lob,
+            });
             for f in footprints
                 .iter()
                 .filter(|f| in_blast(lob.impact, lob.blast_radius, f.centre))
@@ -1174,12 +1360,23 @@ impl Segment {
             }
         }
         let mut launched: Vec<LobShot> = Vec::new();
+        // Beam fouls: (teammate index, the beam, its power).
+        let mut fouls: Vec<(usize, Source, u32)> = Vec::new();
+        let closed_now = self.firing_closed.is_some();
         for (i, reqs) in requests.into_iter().enumerate() {
             if reqs.is_empty() {
                 continue;
             }
             let spec = spec_of_unit(&self.teams, &self.units[i]);
-            let (accepted, results) = take_requests(&mut self.units[i], spec, reqs, t, &self.field);
+            let (accepted, results) =
+                take_requests(&mut self.units[i], spec, reqs, t, &self.field, closed_now);
+            let tally = self.metrics.team(self.units[i].team.0);
+            tally.requests += results.len() as u64;
+            for r in &results {
+                if let FireResult::Refused(why) = r {
+                    *tally.refusals.entry(*why).or_insert(0) += 1;
+                }
+            }
             self.units[i].pending = results;
             let firer = &self.units[i];
             let others: Vec<Footprint> =
@@ -1206,6 +1403,35 @@ impl Segment {
                     Accepted::Beam(emitter, heading, beam) => (emitter, heading, beam),
                     Accepted::Lob(emitter, aim, distance, lob) => {
                         let from = firer.body.pos;
+                        // The aim against the team's step-2 picture (ref-9
+                        // §9.6 [council]), before scatter.
+                        let view = &self
+                            .teams
+                            .iter()
+                            .find(|x| x.id == firer.team)
+                            .expect("known team")
+                            .view;
+                        let near = |o: &&crate::sensing::Observation| {
+                            !matches!(o.state, crate::sensing::UnitState::Disabled)
+                                && in_blast(aim, lob.blast_radius, o.pos)
+                        };
+                        let class = if view.contacts.iter().filter(near).any(|o| o.tick == t) {
+                            AimContact::Current
+                        } else if view.contacts.iter().filter(near).any(|o| o.tick < t) {
+                            AimContact::StaleOnly
+                        } else {
+                            AimContact::None
+                        };
+                        self.metrics.aim.insert(
+                            Source {
+                                gate: firer.team.0,
+                                roster_index: firer.roster_index,
+                                emitter,
+                                launch_tick: t,
+                                weapon: Weapon::Lob,
+                            },
+                            class,
+                        );
                         let (u, v) = scatter_draws(self.seed, t, firer.uid.0, emitter);
                         let fraction = self.rules.catalogue.lob_scatter_fraction;
                         launched.push(LobShot {
@@ -1245,6 +1471,17 @@ impl Segment {
                                 }
                                 _ => false,
                             };
+                            fouls.push((
+                                key,
+                                Source {
+                                    gate: firer.team.0,
+                                    roster_index: firer.roster_index,
+                                    emitter,
+                                    launch_tick: t,
+                                    weapon: Weapon::Beam,
+                                },
+                                beam.power,
+                            ));
                             BeamOutcome::Foul {
                                 roster_index: target.roster_index,
                                 distance,
@@ -1317,8 +1554,42 @@ impl Segment {
             }
         }
         shots.sort_by_key(|s| (s.gate, s.roster_index, s.emitter));
+        for shot in &shots {
+            let b = &mut self.metrics.team(shot.gate).beams;
+            match shot.outcome {
+                BeamOutcome::Nothing => b.expired += 1,
+                BeamOutcome::Obstacle { .. } => b.obstacle += 1,
+                BeamOutcome::Edge { .. } => b.edge += 1,
+                BeamOutcome::Tie { .. } => b.tie += 1,
+                BeamOutcome::Foul { .. } => b.foul += 1,
+                BeamOutcome::Miss { .. } => b.miss += 1,
+                // Valid or not is settled in step 6.
+                BeamOutcome::Hit { .. } => {}
+            }
+        }
         self.shots.extend(shots);
         launched.sort_by_key(|l| (l.gate, l.roster_index, l.emitter));
+        for l in &launched {
+            let source = Source {
+                gate: l.gate,
+                roster_index: l.roster_index,
+                emitter: l.emitter,
+                launch_tick: l.tick,
+                weapon: Weapon::Lob,
+            };
+            let class = self.metrics.aim.get(&source).copied();
+            let tally = self.metrics.team(l.gate);
+            tally.lobs_launched += 1;
+            match class {
+                Some(AimContact::Current) => tally.blind.current += 1,
+                Some(AimContact::StaleOnly) => {
+                    tally.blind.stale_only += 1;
+                    tally.blind.launches += 1;
+                }
+                Some(AimContact::None) => tally.blind.launches += 1,
+                None => {}
+            }
+        }
         self.lobs.extend(launched.iter().copied());
         self.in_flight.extend(launched);
         self.in_flight.sort_by_key(LobShot::key);
@@ -1335,7 +1606,16 @@ impl Segment {
             .collect();
         self.scripted.retain(|h| h.tick > t);
         let teams = &self.teams;
+        let params = &self.rules.params;
         let mut records: Vec<HitRecord> = Vec::new();
+        let shares = Shares::percent(params.hit_share_percent, params.stun_share_percent);
+        let foul_factor = ratio(i64::from(params.beam_foul_percent), 100);
+        // (target gate, resolution) and (beam, cost) for this tick, combined
+        // after every target has been resolved from its pre-combat state.
+        let mut resolutions: Vec<(u32, Resolution)> = Vec::new();
+        let mut foul_costs: Vec<(Source, Credit)> = Vec::new();
+        let mut stuns: Vec<StunRecord> = Vec::new();
+        let mut stun_ends: Vec<(u32, usize, StunEnd)> = Vec::new();
         for (i, u) in self.units.iter_mut().enumerate() {
             let mut powers: Vec<u32> = landing
                 .iter()
@@ -1349,15 +1629,68 @@ impl Segment {
                 .map(|(_, h)| *h)
                 .collect();
             powers.extend(mine.iter().map(|h| h.power));
-            if powers.is_empty() {
+            let my_fouls: Vec<(Source, u32)> = fouls
+                .iter()
+                .filter(|(k, _, _)| *k == i)
+                .map(|&(_, s, p)| (s, p))
+                .collect();
+            // A target with only beam fouls still needs its foul costs (S7).
+            if powers.is_empty() && my_fouls.is_empty() {
                 continue;
             }
             let team = teams.iter().find(|x| x.id == u.team).expect("known team");
             let spec = &team.roster.units[u.roster_index];
-            let result = u.vitals.apply_hits(t, &powers, u.protection.is_on(), spec);
+            let protected = u.protection.is_on();
+            let (ip_before, life_before) = (u.vitals.ip(), u.vitals.life());
+            // Each foul on its own copy of the teammate before combat: one
+            // hypothetical friendly lob hit of the beam's power, every other
+            // hit and foul excluded; the firing team's newly deducted shares
+            // times the multiplier (ruleset v10 §9.2 [council]).
+            for (source, power) in my_fouls {
+                let mut vitals = u.vitals;
+                let mut ledger = u.ledger.clone();
+                let r = vitals.apply_hits(t, &[power], protected, spec);
+                let valid: Vec<(Source, u32)> = if r.valid.first() == Some(&true) {
+                    vec![(source, power)]
+                } else {
+                    Vec::new()
+                };
+                let hypo = ledger.resolve(ip_before, life_before, &valid, r.change, &shares);
+                foul_costs.push((source, paid_to(&hypo, source.gate) * &foul_factor));
+            }
+            if powers.is_empty() {
+                continue;
+            }
+            let result = u.vitals.apply_hits(t, &powers, protected, spec);
+            let mut valid: Vec<(Source, u32)> = Vec::new();
             for (k, mut h) in mine.into_iter().enumerate() {
                 h.valid = result.valid[scripted + k];
+                if h.valid {
+                    valid.push((h.source(), h.power));
+                }
                 records.push(h);
+            }
+            let resolution =
+                u.ledger
+                    .resolve(ip_before, life_before, &valid, result.change, &shares);
+            resolutions.push((u.team.0, resolution));
+            match result.change {
+                Some(Change::Stunned) => stuns.push(StunRecord {
+                    tick: t,
+                    gate: u.team.0,
+                    roster_index: u.roster_index,
+                    size: spec.size,
+                    r1: spec.reboots.saturating_sub(params.base_reboots),
+                    r2: spec.reboot_ticks != params.reboot_ticks,
+                    beam: valid.iter().any(|(s, _)| s.weapon == Weapon::Beam),
+                    lob: valid.iter().any(|(s, _)| s.weapon == Weapon::Lob),
+                    friendly: valid.iter().any(|(s, _)| s.gate == u.team.0),
+                    end: None,
+                }),
+                Some(Change::Disabled { from_active: false }) => {
+                    stun_ends.push((u.team.0, u.roster_index, StunEnd::Disabled(t)));
+                }
+                _ => {}
             }
             if let Some(change) = result.change {
                 halt(&mut u.body);
@@ -1379,8 +1712,31 @@ impl Segment {
                 e.roster_index,
             )
         });
+        // Reboots this tick end their stuns.
+        for e in &events {
+            if e.change == Change::Rebooted {
+                stun_ends.push((e.gate, e.roster_index, StunEnd::Rebooted(t)));
+            }
+        }
+        for (gate, k, end) in stun_ends {
+            if let Some(s) = self
+                .metrics
+                .stuns
+                .iter_mut()
+                .rev()
+                .find(|s| s.gate == gate && s.roster_index == k && s.end.is_none())
+            {
+                s.end = Some(end);
+            }
+        }
+        stuns.sort_by_key(|s| (s.gate, s.roster_index));
+        self.metrics.stuns.extend(stuns);
         self.events.extend(events);
         records.sort_by_key(HitRecord::key);
+        let first_elimination_pending = self.metrics.first_elimination.is_none();
+        let gross_before: BTreeMap<u32, Credit> =
+            self.scores.iter().map(|(g, s)| (*g, s.gross())).collect();
+        self.combine(t, &records, &landing_lobs, resolutions, foul_costs);
 
         // Step 7: record this tick's combat observations for delivery at
         // the next observation step. Every valid weapon hit gives the hit
@@ -1412,16 +1768,185 @@ impl Segment {
         }
         self.hits.extend(records);
 
+        // Contention, closure and the end, for all teams together once
+        // every target's result is in (ruleset v10 §9.6 [council]).
+        let contenders = self.contenders();
+        for (gate, tally) in self.metrics.teams.iter_mut() {
+            if tally.eliminated_on.is_none() && !contenders.contains(gate) {
+                tally.eliminated_on = Some(t);
+            }
+        }
+        if first_elimination_pending && contenders.len() < self.teams.len() {
+            self.metrics.first_elimination = Some(t);
+            self.metrics.credit_at_first_elimination = self
+                .scores
+                .iter()
+                .map(|(g, s)| {
+                    let before = gross_before[g].clone();
+                    let on = s.gross() - &before;
+                    (*g, (before, on))
+                })
+                .collect();
+        }
+        if self.firing_closed.is_none() && contenders.len() <= 1 {
+            self.firing_closed = Some(t);
+        }
+        let limit = t.saturating_add(1) >= self.rules.params.segment_ticks;
+        let quiet = self.firing_closed.is_some() && self.in_flight.is_empty();
+        if limit || quiet {
+            let bonus = match contenders.as_slice() {
+                [only] => {
+                    let p = &self.rules.params;
+                    let score = self.scores.get_mut(only).expect("known team");
+                    score.bonus = survivor_bonus(p.team_budget, p.bonus_multiplier, &score.gross());
+                    Some((*only, score.bonus.clone()))
+                }
+                _ => None,
+            };
+            self.ending = Some(Ending {
+                reason: if limit {
+                    EndReason::TickLimit
+                } else {
+                    EndReason::FiringClosed
+                },
+                last_tick: t,
+                contenders,
+                bonus,
+            });
+        }
+
         // The segment ends after its last tick. No second sensing pass (T1).
         self.tick += 1;
+    }
+
+    /// Step 6's scoring, combined for every team at once: signs each share
+    /// (a share to the target's own team is a deduction), adds the foul
+    /// costs, and records the tick's statistics.
+    fn combine(
+        &mut self,
+        t: u32,
+        records: &[HitRecord],
+        landing_lobs: &[Source],
+        resolutions: Vec<(u32, Resolution)>,
+        foul_costs: Vec<(Source, Credit)>,
+    ) {
+        let before: BTreeMap<u32, Credit> = self
+            .scores
+            .iter()
+            .map(|(g, s)| (*g, s.net_of_combat()))
+            .collect();
+        for (target_gate, r) in &resolutions {
+            for (source, q) in &r.removed {
+                self.metrics.team(source.gate).ip_removed += q;
+            }
+            for p in &r.payouts {
+                let friendly = p.source.gate == *target_gate;
+                let score = self.scores.get_mut(&p.source.gate).expect("known team");
+                if friendly {
+                    score.friendly += &p.amount;
+                } else {
+                    *score.hostile.get_mut(&p.share).expect("every share") += &p.amount;
+                }
+                let blind = p.source.weapon == Weapon::Lob
+                    && matches!(
+                        self.metrics.aim.get(&p.source),
+                        Some(AimContact::None | AimContact::StaleOnly)
+                    );
+                let team = self.metrics.team(p.source.gate);
+                let by_weapon = team.by_weapon.entry(p.source.weapon).or_default();
+                if friendly {
+                    by_weapon.friendly += &p.amount;
+                } else {
+                    by_weapon.hostile += &p.amount;
+                }
+                if blind {
+                    if friendly {
+                        team.blind.friendly_deductions += &p.amount;
+                    } else {
+                        team.blind.hostile_credit += &p.amount;
+                    }
+                }
+                let unit = self.metrics.unit(p.source.gate, p.source.roster_index);
+                if friendly {
+                    unit.credit.friendly += &p.amount;
+                } else {
+                    unit.credit.hostile += &p.amount;
+                }
+            }
+        }
+        for (source, cost) in foul_costs {
+            self.scores.get_mut(&source.gate).expect("known team").fouls += &cost;
+            let team = self.metrics.team(source.gate);
+            team.by_weapon.entry(Weapon::Beam).or_default().fouls += &cost;
+            self.metrics
+                .unit(source.gate, source.roster_index)
+                .credit
+                .fouls += &cost;
+        }
+        let mut lobs_hit: BTreeSet<Source> = BTreeSet::new();
+        for h in records {
+            let friendly = h.firer_gate == h.target_gate;
+            if !h.valid {
+                match h.weapon {
+                    Weapon::Beam => self.metrics.team(h.firer_gate).beams.invalid += 1,
+                    Weapon::Lob => self.metrics.team(h.firer_gate).lob_invalid_hits += 1,
+                }
+                continue;
+            }
+            if h.weapon == Weapon::Lob {
+                lobs_hit.insert(h.source());
+            }
+            let blind = h.weapon == Weapon::Lob
+                && matches!(
+                    self.metrics.aim.get(&h.source()),
+                    Some(AimContact::None | AimContact::StaleOnly)
+                );
+            let firer = self.metrics.team(h.firer_gate);
+            match h.weapon {
+                Weapon::Beam => firer.beams.valid += 1,
+                Weapon::Lob => firer.lob_valid_hits += 1,
+            }
+            if friendly {
+                firer.friendly_hits += 1;
+            } else {
+                firer.hostile_hits += 1;
+                mark(&mut firer.tags_inflicted, t);
+                if blind {
+                    firer.blind.valid_hostile_hits += 1;
+                }
+            }
+            self.metrics
+                .unit(h.firer_gate, h.firer_roster_index)
+                .valid_hits += 1;
+            let target = self.metrics.team(h.target_gate);
+            target.hits_received += 1;
+            if !friendly {
+                mark(&mut target.tags_received, t);
+            }
+            self.metrics
+                .unit(h.target_gate, h.target_roster_index)
+                .hits_received += 1;
+        }
+        for lob in landing_lobs.iter().filter(|l| lobs_hit.contains(l)) {
+            self.metrics.team(lob.gate).lobs_with_valid_hit += 1;
+        }
+        let changed = self
+            .scores
+            .iter()
+            .any(|(g, s)| s.net_of_combat() != before[g]);
+        if changed {
+            self.metrics.last_score_change = Some(t);
+        }
     }
 
     /// Adds scripted hits (see [`ScriptedHit`]). They may be given in any
     /// order; a hit for a tick already played is ignored.
     pub fn script_hits(&mut self, hits: impl IntoIterator<Item = ScriptedHit>) {
         let t = self.tick;
+        let before = self.scripted.len();
         self.scripted
             .extend(hits.into_iter().filter(|h| h.tick >= t));
+        self.scripted_any |= self.scripted.len() > before;
         self.scripted.sort();
     }
 
@@ -1527,6 +2052,7 @@ impl Segment {
                     pads: p.pads.len(),
                     reveals: p.reveals.len(),
                     hit_reports: p.hit_reports.len(),
+                    broadcasts: p.broadcasts.len(),
                 }
             })
             .collect()
@@ -1583,6 +2109,7 @@ impl Segment {
             let state = u.controller.replay_state();
             h.len(state.len());
             state.iter().for_each(|&w| h.word(w));
+            u.ledger.hash_into(&mut h);
         }
         h.len(self.scripted.len());
         for hit in &self.scripted {
@@ -1611,6 +2138,34 @@ impl Segment {
         for r in &self.hits {
             r.hash_into(&mut h);
         }
+        h.word(u64::from(self.scripted_any));
+        h.len(self.scores.len());
+        self.scores.values().for_each(|s| s.hash_into(&mut h));
+        match self.firing_closed {
+            None => h.word(0),
+            Some(t) => {
+                h.word(1);
+                h.word(u64::from(t));
+            }
+        }
+        match &self.ending {
+            None => h.word(0),
+            Some(e) => {
+                h.word(1 + e.reason as u64);
+                h.word(u64::from(e.last_tick));
+                h.len(e.contenders.len());
+                e.contenders.iter().for_each(|&g| h.word(u64::from(g)));
+                match &e.bonus {
+                    None => h.word(0),
+                    Some((g, c)) => {
+                        h.word(1);
+                        h.word(u64::from(*g));
+                        crate::scoring::hash_credit(&mut h, c);
+                    }
+                }
+            }
+        }
+        self.metrics.hash_into(&mut h);
         h.finish()
     }
 }
@@ -1675,12 +2230,13 @@ fn take_requests(
     reqs: Vec<FireRequest>,
     t: u32,
     field: &Field,
+    closed: bool,
 ) -> (Vec<Accepted>, Vec<FireResult>) {
     let mut named = vec![false; spec.emitters.len()];
     let mut out = Vec::new();
     let mut results = Vec::with_capacity(reqs.len());
     for r in reqs {
-        let verdict = judge(u, spec, &mut named, r, t, field);
+        let verdict = judge(u, spec, &mut named, r, t, field, closed);
         let result = match verdict {
             Ok(shot) => {
                 let (energy, cooldown) = match &shot {
@@ -1713,6 +2269,7 @@ fn judge(
     r: FireRequest,
     t: u32,
     field: &Field,
+    closed: bool,
 ) -> Result<Accepted, Refusal> {
     let emitter = spec.emitters.get(r.emitter).ok_or(Refusal::NoSuchEmitter)?;
     if std::mem::replace(&mut named[r.emitter], true) {
@@ -1733,6 +2290,9 @@ fn judge(
         }
         _ => return Err(Refusal::WrongAimKind),
     };
+    if closed {
+        return Err(Refusal::FiringClosed);
+    }
     if u.protection.is_on() {
         return Err(Refusal::Protected);
     }
@@ -1827,6 +2387,17 @@ impl BeamShot {
 }
 
 impl HitRecord {
+    /// The hit's scoring source.
+    pub fn source(&self) -> Source {
+        Source {
+            gate: self.firer_gate,
+            roster_index: self.firer_roster_index,
+            emitter: self.emitter,
+            launch_tick: self.launch_tick,
+            weapon: self.weapon,
+        }
+    }
+
     /// The canonical order within a tick: firing gate, roster position,
     /// emitter, launch tick, target gate, target roster position (korg:5560
     /// carry-forward: one lob makes several records, and lobs launched on
@@ -1915,6 +2486,8 @@ mod firing_tests;
 mod lob_tests;
 #[cfg(test)]
 mod reveal_tests;
+#[cfg(test)]
+mod scoring_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1989,14 +2562,14 @@ mod tests {
     }
 
     pub(super) fn no_protection() -> Rules {
-        let mut rules = Rules::ref8();
+        let mut rules = Rules::ref9();
         rules.params.protection_ticks = 0;
         rules
     }
 
     #[test]
     fn broken_rules_are_refused_before_anything_is_built() {
-        let mut rules = Rules::ref8();
+        let mut rules = Rules::ref9();
         rules.movement.speed_cap = f64::NAN;
         // The roster would also be refused; the rules are reported, alone.
         let r = Segment::new(
@@ -2017,17 +2590,17 @@ mod tests {
     fn setup_refuses_bad_gate_assignments() {
         let still = || -> Box<dyn Controller> { Box::new(Still) };
         let f = Field::crossroads;
-        let r = Segment::new(Rules::ref8(), f(), vec![entry(1, 1, still)], 0);
+        let r = Segment::new(Rules::ref9(), f(), vec![entry(1, 1, still)], 0);
         assert!(matches!(r, Err(SetupError::TeamCount(1))));
         let r = Segment::new(
-            Rules::ref8(),
+            Rules::ref9(),
             f(),
             vec![entry(1, 1, still), entry(9, 1, still)],
             0,
         );
         assert!(matches!(r, Err(SetupError::UnknownGate(9))));
         let r = Segment::new(
-            Rules::ref8(),
+            Rules::ref9(),
             f(),
             vec![entry(1, 1, still), entry(1, 1, still)],
             0,
@@ -2035,10 +2608,10 @@ mod tests {
         assert!(matches!(r, Err(SetupError::DuplicateGate(1))));
         let mut twin = entry(2, 1, still);
         twin.entrant = 101;
-        let r = Segment::new(Rules::ref8(), f(), vec![entry(1, 1, still), twin], 0);
+        let r = Segment::new(Rules::ref9(), f(), vec![entry(1, 1, still), twin], 0);
         assert!(matches!(r, Err(SetupError::DuplicateEntrant(101))));
         let r = Segment::new_unvalidated(
-            Rules::ref8(),
+            Rules::ref9(),
             close_quarters(),
             vec![entry(1, 2, still), entry(2, 1, still)],
             0,
@@ -2131,7 +2704,7 @@ mod tests {
         // Everyone deploys on tick 0; protection lapses at the start of
         // tick 2, so the observer first looks after the engine's units have
         // been reordered.
-        let mut rules = Rules::ref8();
+        let mut rules = Rules::ref9();
         rules.params.deployment_interval = 0;
         rules.params.protection_ticks = 2;
         let field = Field {
@@ -2183,7 +2756,7 @@ mod tests {
     #[test]
     fn protected_units_do_not_look_until_protection_lapses() {
         let mut s = Segment::new_unvalidated(
-            Rules::ref8(),
+            Rules::ref9(),
             close_quarters(),
             vec![
                 entry(1, 1, || Box::new(Still)),
@@ -2215,7 +2788,7 @@ mod tests {
             }
         }
         let mut s = Segment::new(
-            Rules::ref8(),
+            Rules::ref9(),
             Field::crossroads(),
             vec![
                 entry(1, 1, || Box::new(Forward(2.0))),
@@ -2275,7 +2848,7 @@ mod tests {
         }
         let seen: Seen = Rc::default();
         let mut s = Segment::new(
-            Rules::ref8(),
+            Rules::ref9(),
             Field::crossroads(),
             vec![
                 entry_with(1, 2, Box::new(Looking(seen.clone()))),
@@ -2302,7 +2875,7 @@ mod tests {
         let mut f = Field::crossroads();
         f.obstacles[1].number = f.obstacles[0].number;
         let r = Segment::new(
-            Rules::ref8(),
+            Rules::ref9(),
             f,
             vec![
                 entry(1, 1, || Box::new(Still)),
@@ -2330,7 +2903,7 @@ mod tests {
         }
         let run = |make: fn() -> Box<dyn Controller>| {
             let mut s = Segment::new(
-                Rules::ref8(),
+                Rules::ref9(),
                 Field::crossroads(),
                 vec![entry(1, 1, make), entry(2, 1, make)],
                 7,
@@ -2379,7 +2952,7 @@ mod tests {
                 f.gates.reverse();
             }
             let mut s = Segment::new(
-                Rules::ref8(),
+                Rules::ref9(),
                 f,
                 vec![
                     entry(65536, 2, || Box::new(Forward(1.0))),
@@ -2433,7 +3006,7 @@ mod tests {
             let log = Blocks::default();
             let s = {
                 let mut s = Segment::new(
-                    Rules::ref8(),
+                    Rules::ref9(),
                     Field::crossroads(),
                     vec![
                         entry_with(gate, 1, Box::new(Counting(log.clone()))),
@@ -2466,7 +3039,7 @@ mod tests {
                 f.obstacles.reverse();
             }
             let s = Segment::new(
-                Rules::ref8(),
+                Rules::ref9(),
                 f,
                 vec![
                     entry(1, units, || Box::new(Still)),
@@ -2490,7 +3063,7 @@ mod tests {
     #[test]
     fn the_survey_is_in_the_state_hash() {
         let hash = |radius: f64| {
-            let mut rules = Rules::ref8();
+            let mut rules = Rules::ref9();
             rules.params.survey_radius = radius;
             Segment::new(
                 rules,
@@ -2523,6 +3096,21 @@ mod tests {
             ],
             obstacles: vec![],
         }
+    }
+
+    /// [`duel`] widened to 900 m with a one-pad gate 3 at its far east end,
+    /// some 700 m from the duel: a team there stays in contention and out of
+    /// every sensor, so a test can play on after the duel is decided (S12).
+    pub(super) fn duel_and_bystander() -> Field {
+        let mut f = duel();
+        f.width = 900.0;
+        f.gates.push(Gate::with_cell_pads(
+            3,
+            rect(840.0, 80.0, 870.0, 110.0),
+            Inward::MinusX,
+            30.0,
+        ));
+        f
     }
 
     /// Every unit deploys on tick 0 with no protection.
@@ -2811,12 +3399,13 @@ mod tests {
                         hits.reverse();
                     }
                     s.script_hits(hits);
-                    while s.tick() < 200 {
+                    while !s.finished() {
                         if let Some(k) = key {
                             s.permute_units(k ^ u64::from(s.tick()));
                         }
                         s.step();
                     }
+                    assert_eq!(s.tick(), 161, "the early end: 161 ticks played");
                     let got = (
                         s.units(),
                         s.events().to_vec(),
@@ -2832,6 +3421,9 @@ mod tests {
             }
         }
         let (units, events, ..) = first.unwrap();
+        // Gate 2's last unit is disabled on 160: firing closes and, with
+        // no lob in flight, the segment ends after that tick (S11).
+        assert_eq!(events.last().map(|e| e.tick), Some(160));
         let changes: Vec<(u32, u32, Change)> =
             events.iter().map(|e| (e.tick, e.gate, e.change)).collect();
         assert_eq!(
@@ -2926,12 +3518,15 @@ mod tests {
         let mut headings = Vec::new();
         for turns in [0u32, 8, 16, 24, 31, 45] {
             let seen = Sightings::default();
+            // Gate 3 stays in contention out of sight, so play goes on
+            // after gate 2's only unit is disabled (S12).
             let mut s = Segment::new_unvalidated(
                 duel_rules(),
-                duel(),
+                duel_and_bystander(),
                 vec![
                     entry_with(1, 1, Box::new(Watchers(seen.clone()))),
                     entry_with(2, 1, Box::new(Spinners(turns))),
+                    entry(3, 1, || Box::new(Still)),
                 ],
                 3,
             )
@@ -3065,7 +3660,7 @@ mod tests {
             if reverse_entries {
                 entries.reverse();
             }
-            let s = Segment::new_unvalidated(Rules::ref8(), f, entries, seed).unwrap();
+            let s = Segment::new_unvalidated(Rules::ref9(), f, entries, seed).unwrap();
             [1u32, 2, 3].map(|g| s.team(TeamId(g)).picture.salt())
         };
         let mut orders = std::collections::BTreeSet::new();
@@ -3083,7 +3678,7 @@ mod tests {
                 assert_ne!(base[g], swapped[g], "assignment, gate {}", g + 1);
             }
             let s = Segment::new_unvalidated(
-                Rules::ref8(),
+                Rules::ref9(),
                 Field::crossroads(),
                 (1..=3u32)
                     .map(|g| entry(g, 1, || Box::new(Still)))

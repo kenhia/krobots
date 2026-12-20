@@ -416,7 +416,7 @@ fn every_launched_shot_reveals_whatever_it_meets_and_a_refusal_does_not() {
 /// lapsed in step 4 of tick 1 and it fires on ticks 1 and 60.
 #[test]
 fn a_protected_unit_receives_no_reveal() {
-    let mut rules = Rules::ref8();
+    let mut rules = Rules::ref9();
     rules.params.deployment_interval = 0;
     let rect = |x0, y0, x1, y1| Rect::from_corners(Vec2::new(x0, y0), Vec2::new(x1, y1));
     let field = Field {
@@ -462,7 +462,9 @@ fn a_protected_unit_receives_no_reveal() {
 /// controller of gate 2 runs on tick 2), is still stunned for the shot on
 /// tick 31, reboots on 151 with no reboot left, and is disabled from active
 /// on tick 160 by another scripted hit, in step 6 of the tick it receives
-/// the shot fired on 160.
+/// the shot fired on 160. Gate 3's unit, some 860 m away and outside every
+/// reveal radius, keeps a third team in contention, so the segment does not
+/// end with gate 2 and the tick-160 reveal is delivered on 161 (E1).
 #[test]
 fn a_receiver_counts_as_it_was_at_launch() {
     let log = Looks::default();
@@ -472,6 +474,7 @@ fn a_receiver_counts_as_it_was_at_launch() {
         vec![
             eyes(1, UnitChoice::Trooper, 1, &log, west_on(&[1, 31, 160])),
             eyes(2, UnitChoice::Trooper, 1, &log, holds_fire),
+            eyes(3, UnitChoice::Trooper, 1, &log, holds_fire),
         ],
         5,
     )
@@ -499,6 +502,54 @@ fn a_receiver_counts_as_it_was_at_launch() {
         reveals(&s, 2),
         vec![reveal(1, 115.0, 95.0), reveal(160, 115.0, 95.0)]
     );
+}
+
+/// E1 (handoff 5569), ruleset v10 §10.1: events on the final tick "are
+/// recorded for the result and replay and cause no further observation
+/// step". A ten-tick segment: on its last tick, 9, gate 1 fires west (a
+/// reveal for gate 2, 185 m east of it) and a lob from gate 3's twin mortar
+/// lands on gate 2's unit (a valid hit, so a report). Both stay pending:
+/// never delivered, not in the summary, and no controller runs on tick 10.
+#[test]
+fn observations_from_the_final_tick_stay_pending() {
+    let log = Looks::default();
+    let mut rules = duel_rules();
+    rules.params.segment_ticks = 10;
+    let mut s = Segment::new_unvalidated(
+        rules,
+        open_field(),
+        vec![
+            eyes(1, UnitChoice::Trooper, 1, &log, west_on(&[9])),
+            eyes(2, UnitChoice::Trooper, 1, &log, holds_fire),
+            eyes(3, twin_mortar(), 1, &log, holds_fire),
+        ],
+        5,
+    )
+    .unwrap();
+    run_to(&mut s, 0);
+    place(&mut s, 2, 0, Vec2::new(300.0, 95.0));
+    land(
+        &mut s,
+        9,
+        (3, 0, 0),
+        2,
+        Vec2::new(500.0, 300.0),
+        Vec2::new(300.0, 95.0),
+    );
+    run_to(&mut s, 9);
+    assert!(s.finished());
+    assert_eq!(s.tick(), 10);
+    let ending = s.ending().expect("ended");
+    assert_eq!((ending.reason, ending.last_tick), (EndReason::TickLimit, 9));
+    assert_eq!(s.hits().iter().filter(|h| h.valid).count(), 1);
+    let pending = team(&s, 2).picture.pending_combat();
+    assert_eq!(pending.0, &[reveal(9, 115.0, 95.0)][..]);
+    assert_eq!(pending.1, &[report(0, 9, 2, 500.0, 300.0)][..]);
+    assert!(reveals(&s, 2).is_empty() && reports(&s, 2).is_empty());
+    let summary = s.teams().into_iter().find(|t| t.gate == 2).unwrap();
+    assert_eq!((summary.reveals, summary.hit_reports), (0, 0));
+    assert!(log.borrow().iter().all(|l| l.tick <= 9));
+    assert!(log.borrow().iter().any(|l| l.tick == 9));
 }
 
 // ------------------------------------------------------------ S3, S4 ----

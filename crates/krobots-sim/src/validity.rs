@@ -818,7 +818,7 @@ mod tests {
     use crate::geom::{Circle, Rect};
 
     fn rules() -> Rules {
-        Rules::ref8()
+        Rules::ref9()
     }
 
     fn r1(x: f64) -> f64 {

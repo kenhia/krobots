@@ -149,6 +149,220 @@ the reviewers to see:
   broadcasts, segment end and `FiringClosed` are checkpoint 2). They move
   when it does.
 
+### Checkpoint 1 review (handoff korg:5569)
+
+Astra's review (`sprint-003-cp1-astra.md`, with its brief) found nothing
+blocking. Its test strengthenings landed first, in their own commit:
+
+- **E2**: a contact established, the receiver backed out of sensor range
+  but kept inside the B2 radius, a shot fired: the contact's position,
+  velocity, state and tick are unchanged, and an unknown shooter's reveal
+  leaves `teams_seen` alone.
+- **E3**: a receiver 250.5 m from the shooter before movement and 249.5 m
+  after gets a reveal, the reverse gets none, a moving shooter's launch
+  position is its centre after movement, with a wall between them in one
+  fixture.
+- **E4**: an explicit ordering fixture with the complete expected lists
+  (gate 1 firing from the larger x, gate 3 from the smaller on the same
+  tick, an equal-x different-y shot, simultaneous lob reports with the
+  earlier launch at the larger x), and the same combat histories on every
+  tick when the hidden firing teams are exchanged. Ordinary contacts are
+  left out of that comparison on purpose: which team the receiver sees
+  ordinarily does change when the teams swap roles.
+- **E5**: synthetic lob records name emitters their units really have (a
+  twin mortar, light mortars).
+
+E1 rode with 5553 (below).
+
+### Checkpoint 2: 5553, scoring, broadcasts, segment end
+
+Built against ruleset v10 §9.2, §9.3, §9.5, §9.6 and §10.3, ref-9 §2, §4.9,
+§7 and §9.6, S5 to S20, the rest of S21 and S22, with handoff 5569's step-2
+order.
+
+- **Exact scores** (S8). `scoring::Credit` is `num_rational::BigRational`:
+  reduced fractions of arbitrary-precision integers, so nothing rounds,
+  nothing overflows and equal amounts compare equal however they were
+  assembled. Display rounds to three places (`scoring::show`) and nothing
+  else does. New dependencies: `num-rational`, `num-bigint`, `num-traits`,
+  `num-integer` (all from the `num` project, MIT/Apache).
+- **The ledger** (S5, S6). Each deployed unit carries a `scoring::Ledger`:
+  unawarded value `R` (from its purchase price, so a Trooper starts at 137),
+  the current life's `R₀` and `I₀`, and effective IP removed by source, for
+  the life and for the segment. A source is the shot: firing gate, roster
+  position, emitter, launch tick and weapon. `Ledger::resolve` takes one
+  tick's valid weapon hits with the IP and life state from before combat:
+  `q = p × min(I, P) / P`, `0.4 × R₀ × q / I₀` a hit, the stun's `0.1 × R₀`
+  by the life's removals, and on disable `D/2` by the tick's removals (from
+  active) or equally by distinct finishing team (from stun, split equally
+  among a team's hits for statistics only) and `D/2` by every life's
+  removals. Reboot starts a new life from what is left. Every share is
+  unsigned and attributed to a source.
+- **Signs and totals** (S9). After every target on the tick is resolved,
+  shares are combined at once: a share to the target's own team adds to
+  `F`, any other to `H` by kind (hit, stun, finish, cumulative). Each team
+  keeps `H`, `F`, `Q` and `L`; raw score `H − F − Q + L`, never floored.
+- **Beam fouls** (S7). Each foul takes a copy of the teammate's vitals and
+  ledger from before combat, applies one hypothetical friendly lob of the
+  beam's power and nothing else, and deducts 1.5 times what that pays the
+  firing team. A target hit only by fouls is no longer skipped (the trap
+  Astra named).
+- **Closure and end** (S10, S11). `Refusal::FiringClosed` sits after the
+  four malformed-request checks and before `Protected`; it is not a fault.
+  In step 7, once every result for the tick is in, all teams' contention is
+  decided together (an active, stunned or waiting unit counts; stunned units
+  always have a reboot scheduled). At most one contender closes firing for
+  good. The segment ends after the tick limit or once firing is closed and
+  no lob is in flight; then exactly one contender gets `min(B, 2 × H)` with
+  `B` the configured team budget. `Segment::ending()` records the reason,
+  last tick, contenders and bonus; `tick()` is the number of ticks played.
+  Lobs due after the limit stay in `in_flight`, unresolved.
+- **Scripted hits** (S12). `Segment::scored()` is false once any scripted
+  hit is added; scripted hits never enter a ledger. The runner prints
+  `score: unscored` for the demonstration.
+- **Broadcasts** (S13, S14, S15). `MatchParams::broadcasts_on` implements
+  ref-9's schedule (7 early and 15 late for 6000 ticks; tested for an odd
+  length too). In step 2, after combat delivery and ordinary sensing, the
+  engine lists each team with an active unit (protected included) and the
+  distinct cells of their centres (`BroadcastCell::of`, row-major), and
+  every team receives it (`TeamPicture::receive_broadcast`): teams it has
+  not labelled get labels in the lexicographic order of their cell lists,
+  ties by the observer-local tie-break, into the same `labels` map ordinary
+  sensing uses. `Picture::broadcasts` is the history, entries in label
+  order. No contact is allocated.
+- **Metrics** (S16 to S19, `metrics::Metrics`, collected not presented):
+  first contact by unit, team and segment (`sense_with` keeps testing for
+  units that have not yet made contact themselves, so the result does not
+  depend on which teammate was tested first); first and last hostile tags
+  inflicted and received; the last tick a net score changed through
+  combat; scoreless and all-zero (in the runner); per team: requests,
+  refusals by reason, beams by every ref-9 §9.6 outcome, lobs launched,
+  landed, with a valid hit, valid and invalid lob hits, hostile and
+  friendly hits, hits received, effective IP removed, credit by weapon; per
+  unit: first contact, credit, hits; every stun with chassis, R1 count, R2,
+  cause and friendly involvement, and its end, with both reboot rates; each
+  team's elimination tick and the credit at the first elimination (before
+  and on the tick); every accepted lob's aim class (current contact, stale
+  only, none) against the step-2 picture with the blast tolerance, and the
+  blind-fire tallies.
+- **Hash** (S21). Every unit's ledger, every team score, the scripted flag,
+  closure, ending, metrics, and each picture's broadcast history are in the
+  state hash; rationals are hashed by their reduced numerator and
+  denominator.
+- **S22.** No conduct machinery. Nothing infers collusion or penalises
+  anything; the replay record is what it was.
+- **Hunter**, the second fighting program in `krobots-run` (S20: a
+  genuinely different policy): it hunts as a pack toward its best evidence
+  (current contact, a reveal under 120 ticks old, the latest broadcast cell
+  of another team, a known gate), stops to fight inside 70% of its reach,
+  holds a beam whose line passes within 12 m of a teammate, shoots active
+  targets before stunned ones, leads lobs by observed velocity and lobs at
+  fresh reveals it cannot see. `--program1` and `--program2` choose
+  programs (`wanderer` at gate 1 and `hunter` at gate 2 by default);
+  `--ticks N` plays a shorter segment.
+- **The result record** (S20). The runner prints whether the score is
+  official, each team's designs and prices, spend, unused budget and
+  standard-unit spend, the ending (reason, last tick, ticks played, closure
+  tick, contenders, bonus), each team's raw score with `H` by kind, `F`,
+  `Q` and `L`, the tallies and metrics above, the reboot rates, and the
+  survivor's credit at the first elimination and whether it lost or tied
+  on points.
+- **Versions.** `RULES_VERSION` is `draft-10` and `CONFIG_VERSION` `ref-9`;
+  the `ref8()` constructors are now `ref9()`, and `MatchParams` gains the
+  ref-9 §2 shares, foul multiplier, bonus multiplier and broadcast periods.
+
+Existing tests that played on after an elimination (S12, E1) now keep
+another team in contention or test the early end itself:
+
+- `a_receiver_counts_as_it_was_at_launch` has a third team 860 m away (E1);
+- `a_stationary_units_velocity_carries_no_heading` has a bystander gate 3
+  700 m away (`duel_and_bystander`);
+- `a_stunned_enemy_blocks_and_rolls_and_a_disabled_marker_is_ignored` gives
+  gate 2 a second unit off the beam's line;
+- `the_life_cycle_replays_identically_under_every_shuffle` now plays to the
+  lawful end and requires it to be the early end after tick 160 (161 ticks).
+
+New tests (`scoring.rs`, `config.rs`, `segment/scoring_tests.rs`,
+`segment/reveal_tests.rs`, `krobots-run/tests/replay.rs`), each quoting its
+rule:
+
+- ruleset §9.2's worked example; S5's and S6's regressions; a stunned
+  finish shared by distinct team; S7's whole table (12, 15, 0, 37.5, 52.5);
+  equal amounts from different orders; the bonus cap; display rounding;
+- the broadcast schedule (7 + 15, and an odd segment length);
+- three teams and the target's own team on one overkill, the same under
+  reversed entries and unit storage (S21);
+- S6 in a segment: a disabled unit pays exactly its price;
+- two beam fouls and a real hit on one target, and fouls alone, in either
+  storage order (S21, S7);
+- S11's table: the last opponent disabled (early end, bonus, credit at the
+  first elimination), firing closed with a lob in flight and
+  `FiringClosed` results, a lob due after the limit, simultaneous
+  elimination with and without a lob in flight, an eliminated team's lob
+  denying the bonus, a stunned survivor qualifying, two contenders at the
+  limit;
+- broadcasts: cells, labels by cell list against gate order, omission of a
+  team with no active unit, delivery before the controllers run and to a
+  team with no active unit;
+- S15's identical-cells test over three layouts;
+- first contact recorded for every observer, in either storage order;
+- each of nine hash mutations alone (ledger, `F`, `Q`, closure, ending,
+  metrics, scripted flag, a broadcast);
+- scripted hits leave a segment unscored and earn nothing; C5's scored
+  counterpart with real prior contributions;
+- lob aim classes: current, none and stale only;
+- E1's final-tick fixture: a reveal and a report from the last tick stay
+  pending, are never delivered or counted, and no controller runs after it;
+- in `krobots-run`: Wanderer against Hunter scored to an early end (seed 7)
+  and to the tick limit (seed 20261219), each the same under every shuffle,
+  with scores, ending, closure and metrics now compared too; the
+  demonstration labelled unscored.
+
+Mutation check (each fails at least one test, seen): skipping a target
+hit only by fouls; ending while a lob is still in flight; dropping
+friendly deductions; closing firing only at zero contenders; labelling
+broadcast-discovered teams by gate number.
+
+### Readings taken at checkpoint 2
+
+Wanderer (Balanced, gate 1) against Hunter (Scout net, gate 2), all hashes
+the same with `--shuffle 24301`, `--reverse-gates` and
+`--reverse-obstacles`:
+
+- `cargo run -p krobots-run -- --seed 20261219`: tick limit, 6000 ticks,
+  both in contention, no bonus. Gate 1 raw 629.3 (H 830, F 63, Q 137.7),
+  gate 2 574.4. Hash `0x7498d1accee6ca78`.
+- `cargo run -p krobots-run -- --seed 7`: Scout net's last unit disabled on
+  tick 2418, firing closed and the segment ended (2419 ticks). Gate 1 raw
+  1888.867 (H 989, bonus 1000), gate 2 177.658. Hash `0xfb4b52815a1a40dc`.
+- `cargo run -p krobots-run -- --seed 7 --gate1 "Mortar battery" --gate2
+  "Unarmed wall"`: firing closed on 2780, lobs still in flight until 2814,
+  2815 ticks. Gate 1 raw 1759 (H 912, F 153, bonus 1000). Hash
+  `0x70d25a92f11ac497`.
+- `cargo run -p krobots-run -- --seed 20261219 --scripted-hits`: unscored,
+  to the limit. Hash `0x9c8d52116ebef64d`.
+
+Hashes compare within one build only.
+
+### For the council (checkpoint 2)
+
+Readings taken where the text left a narrow choice; none changes a score:
+
+- A lob hit on a protected unit is counted with the grace-invalid hits as
+  "invalid" in the lob tally (beams never meet a protected unit, so the
+  beam tally's grace-invalid count is exact).
+- A share whose weights are all zero (possible only after scripted hits,
+  which never enter a ledger) is not paid; the value is still used up.
+  Such a segment is unscored anyway.
+- "Last score change" compares each team's `H − F − Q` before and after the
+  tick, so awards and deductions that cancel within a tick are no change.
+- Whether a sole survivor lost or tied on points is computed by the runner
+  from the final scores, not stored by the engine (it is a pure function of
+  them).
+- The optional targeting annotation (ref-9 §9.6) and the tournament-level
+  measures (results by gate assignment, the 0/2/5/10-scout series) are not
+  built: they need the tournament interface.
+
 ### Repaired in passing
 
 Nothing.

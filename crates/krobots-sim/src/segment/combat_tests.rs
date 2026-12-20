@@ -96,7 +96,7 @@ pub(super) fn run_to(s: &mut Segment, tick: u32) {
 
 /// The Trooper's B2 (ref-8 §4.5): power 2, 220 m, cooldown 30, energy 18.
 fn b2() -> crate::catalogue::BeamSpec {
-    match Rules::ref8()
+    match Rules::ref9()
         .build(&crate::unit::UnitChoice::Trooper)
         .unwrap()
         .emitters[0]
@@ -126,7 +126,7 @@ fn a_beam_rolls_once_against_the_enemy_it_meets() {
         (b.power, b.range, b.cooldown, b.energy),
         (2, 220.0, 30, 18.0)
     );
-    let p = BeamAccuracy::ref8().chance(8.0, 27.0, 220.0, 0.0);
+    let p = BeamAccuracy::ref9().chance(8.0, 27.0, 220.0, 0.0);
     assert!((p - 0.9 * (1.0 - 0.6 * 27.0 / 220.0)).abs() < 1e-15);
     let (mut hits, mut misses) = (0, 0);
     for seed in 0..60u64 {
@@ -299,7 +299,8 @@ fn a_beam_meeting_a_teammate_is_a_foul_without_a_roll() {
 /// any valid hit disables the still-stunned unit." Then: "Disabled units
 /// [...] block nothing and are ignored when weapons resolve" — the next
 /// beam runs on to the field edge, 185 m away. The seed is one whose draws
-/// hit on ticks 2 and 62.
+/// hit on ticks 2 and 62. Gate 2's second unit, on its pad (150, 125) off
+/// the beam's line, keeps gate 2 in contention so play goes on (S12).
 #[test]
 fn a_stunned_enemy_blocks_and_rolls_and_a_disabled_marker_is_ignored() {
     fn east(k: usize, v: &View) -> Vec<FireRequest> {
@@ -309,12 +310,12 @@ fn a_stunned_enemy_blocks_and_rolls_and_a_disabled_marker_is_ignored() {
             Vec::new()
         }
     }
-    let p = BeamAccuracy::ref8().chance(8.0, 27.0, 220.0, 0.0);
+    let p = BeamAccuracy::ref9().chance(8.0, 27.0, 220.0, 0.0);
     let build = |seed| {
         let mut s = Segment::new_unvalidated(
             duel_rules(),
             duel(),
-            vec![gunners(1, 1, east), entry(2, 1, || Box::new(Still))],
+            vec![gunners(1, 1, east), entry(2, 2, || Box::new(Still))],
             seed,
         )
         .unwrap();
@@ -365,7 +366,7 @@ fn a_protected_unit_neither_fires_nor_blocks_a_beam() {
             Vec::new()
         }
     }
-    let mut rules = Rules::ref8();
+    let mut rules = Rules::ref9();
     rules.params.deployment_interval = 70;
     let mut s = Segment::new_unvalidated(
         rules,

@@ -428,7 +428,7 @@ fn one_blast_tags_friend_foe_and_shooter_and_records_each() {
 
 /// Rules whose deployment protection has already run out on tick 0.
 fn no_grace() -> MatchParams {
-    let mut p = Rules::ref8().params;
+    let mut p = Rules::ref9().params;
     p.protection_ticks = 0;
     p
 }
@@ -680,7 +680,7 @@ fn a_beam_and_a_lob_land_together_on_one_unit() {
         f
     };
     let target = Vec2::new(300.0, 300.0);
-    let p = crate::catalogue::BeamAccuracy::ref8().chance(8.0, 42.0, 220.0, 0.0);
+    let p = crate::catalogue::BeamAccuracy::ref9().chance(8.0, 42.0, 220.0, 0.0);
     // `on`: the tick both land; `pre`: the scripted hits that set the
     // target up (to 2 IP, or stunned on tick 1).
     let make = |seed: u64, on: u32, pre: ScriptedHit, rev_e: bool, rev_s: bool| {

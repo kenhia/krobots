@@ -939,6 +939,70 @@ impl HitReport {
     }
 }
 
+/// A cell of the arena broadcast grid (ref-9 §2 [council]): four equal
+/// columns and four equal rows, numbered from zero rightward and downward.
+/// Ordered row-major: row first, then column.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct BroadcastCell {
+    /// Row, 0 to 3, increasing downward.
+    pub row: u8,
+    /// Column, 0 to 3, increasing rightward.
+    pub column: u8,
+}
+
+impl BroadcastCell {
+    /// The cell a centre occupies on a `width` × `height` field (ref-9 §2
+    /// [council]): "`column = min(3, floor(4x/W))`, `row = min(3,
+    /// floor(4y/H))`. An internal grid line belongs to the cell on its
+    /// right or below it. The outer right and bottom edges belong to the
+    /// last column and row. Use the centre alone, without footprint,
+    /// rounding or geometric tolerance."
+    pub fn of(pos: Vec2, width: f64, height: f64) -> Self {
+        let index = |v: f64, extent: f64| -> u8 {
+            let i = (4.0 * v / extent).floor();
+            if i >= 3.0 {
+                3
+            } else if i <= 0.0 {
+                0
+            } else {
+                i as u8
+            }
+        };
+        Self {
+            row: index(pos.y, height),
+            column: index(pos.x, width),
+        }
+    }
+}
+
+/// One arena broadcast as one team receives it (ruleset v10 §9.3
+/// [council]): "A broadcast contains only its tick, the receiving team's
+/// local labels for the teams represented, and their occupied cells."
+/// Entries are in increasing local-label order, cells in row-major order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Broadcast {
+    /// The tick it was made and delivered on.
+    pub tick: u32,
+    /// Each team with an active unit: its label and the distinct cells
+    /// holding the centres of its active units.
+    pub teams: Vec<(TeamLabel, Vec<BroadcastCell>)>,
+}
+
+impl Broadcast {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.tick));
+        h.len(self.teams.len());
+        for (label, cells) in &self.teams {
+            h.word(u64::from(label.0));
+            h.len(cells.len());
+            for c in cells {
+                h.word(u64::from(c.row));
+                h.word(u64::from(c.column));
+            }
+        }
+    }
+}
+
 /// What a controller may see of its team's picture (ruleset §6): plain
 /// observation records and nothing that could reveal an engine identity.
 ///
@@ -966,6 +1030,8 @@ pub struct Picture {
     pub reveals: Vec<FiringReveal>,
     /// Every hit report delivered so far, in canonical order.
     pub hit_reports: Vec<HitReport>,
+    /// Every arena broadcast so far, oldest first (ruleset v10 §9.3).
+    pub broadcasts: Vec<Broadcast>,
 }
 
 type ObstacleKnowledge = (ObstacleId, BTreeMap<Cell, BlockShape>);
@@ -993,6 +1059,9 @@ pub(crate) struct TeamPicture {
     /// Combat observations delivered so far, in canonical order.
     reveals: Vec<FiringReveal>,
     reports: Vec<HitReport>,
+    /// Arena broadcasts received, oldest first. They are made and delivered
+    /// in step 2 of their own tick, so none is ever pending.
+    broadcasts: Vec<Broadcast>,
 }
 
 impl TeamPicture {
@@ -1033,6 +1102,7 @@ impl TeamPicture {
             pending_reports: Vec::new(),
             reveals: Vec::new(),
             reports: Vec::new(),
+            broadcasts: Vec::new(),
         }
     }
 
@@ -1046,6 +1116,7 @@ impl TeamPicture {
             teams_seen: self.labels.len() - 1,
             reveals: self.reveals.clone(),
             hit_reports: self.reports.clone(),
+            broadcasts: self.broadcasts.clone(),
         }
     }
 
@@ -1062,6 +1133,54 @@ impl TeamPicture {
         view.reveals.extend_from_slice(&self.reveals[have..]);
         let have = view.hit_reports.len();
         view.hit_reports.extend_from_slice(&self.reports[have..]);
+        let have = view.broadcasts.len();
+        view.broadcasts.extend_from_slice(&self.broadcasts[have..]);
+    }
+
+    /// The team labels this picture has assigned, by engine team.
+    #[cfg(test)]
+    pub(crate) fn labels(&self) -> &BTreeMap<TeamId, TeamLabel> {
+        &self.labels
+    }
+
+    /// The broadcast history, for hash tests.
+    #[cfg(test)]
+    pub(crate) fn broadcasts_mut(&mut self) -> &mut Vec<Broadcast> {
+        &mut self.broadcasts
+    }
+
+    /// Receives one arena broadcast (ruleset v10 §9.3 and §6.1 [council]).
+    /// `occupancy` is every team with an active unit and its distinct
+    /// occupied cells in row-major order, in any team order. Teams this
+    /// picture has not labelled yet get new labels "in lexicographic order
+    /// of their complete ordered lists of occupied cells", identical lists
+    /// falling back to the observing-team-local tie-break. Call after this
+    /// tick's ordinary sensing, which labels first. A broadcast allocates
+    /// no contact and changes no observation.
+    pub(crate) fn receive_broadcast(
+        &mut self,
+        tick: u32,
+        occupancy: &[(TeamId, Vec<BroadcastCell>)],
+    ) {
+        let salt = self.salt;
+        let mut fresh: Vec<&(TeamId, Vec<BroadcastCell>)> = occupancy
+            .iter()
+            .filter(|(t, _)| !self.labels.contains_key(t))
+            .collect();
+        fresh.sort_by(|a, b| {
+            a.1.cmp(&b.1)
+                .then(tiebreak(salt, u64::from(a.0 .0)).cmp(&tiebreak(salt, u64::from(b.0 .0))))
+        });
+        for (t, _) in fresh {
+            let label = TeamLabel(u8::try_from(self.labels.len()).expect("at most five teams"));
+            self.labels.insert(*t, label);
+        }
+        let mut teams: Vec<(TeamLabel, Vec<BroadcastCell>)> = occupancy
+            .iter()
+            .map(|(t, cells)| (self.labels[t], cells.clone()))
+            .collect();
+        teams.sort_by_key(|(label, _)| *label);
+        self.broadcasts.push(Broadcast { tick, teams });
     }
 
     /// Records combat observations for delivery at the next observation
@@ -1195,6 +1314,8 @@ impl TeamPicture {
             h.len(list.len());
             list.iter().for_each(|r| r.hash_into(h));
         }
+        h.len(self.broadcasts.len());
+        self.broadcasts.iter().for_each(|b| b.hash_into(h));
     }
 }
 
@@ -1274,7 +1395,25 @@ fn tiebreak(salt: u64, hidden: u64) -> u64 {
 /// Builds `team`'s observations for `tick` from `world` and adds them to
 /// `picture`. The result does not depend on the order of `world.units`,
 /// the field's gates or its obstacles.
+#[cfg(test)]
 pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
+    sense_with(world, picture, tick, &BTreeSet::new());
+}
+
+/// As [`sense`], and also reports which of the units in `wanting` made an
+/// ordinary observation of at least one enemy unit this tick, each judged
+/// on its own sensors alone (ruleset v10 §9.5 [council]: first contact "by
+/// observing unit"). Ordinary sensing stops testing an enemy once any
+/// teammate has seen it; a unit in `wanting` keeps testing until it has
+/// seen one itself, so the answer does not depend on which teammate was
+/// tested first. The picture is the same whatever `wanting` holds.
+pub(crate) fn sense_with(
+    world: &World,
+    picture: &mut TeamPicture,
+    tick: u32,
+    wanting: &BTreeSet<UnitUid>,
+) -> BTreeSet<UnitUid> {
+    let mut observers: BTreeSet<UnitUid> = BTreeSet::new();
     let team = picture.team;
     let mut statics: Vec<Occ> = world
         .field
@@ -1326,14 +1465,20 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
         .filter(|u| u.team == team && u.state.senses())
     {
         let occ = occluders(&[me.uid]);
+        let wants = wanting.contains(&me.uid);
         for sensor in &me.sensors {
             let eye = Eye::of(me.pos, me.heading, sensor);
             for other in world.units.iter().filter(|u| u.team != team) {
-                if seen_units.contains(&other.uid) || !eye.covers(other.pos) {
+                let needed =
+                    !seen_units.contains(&other.uid) || (wants && !observers.contains(&me.uid));
+                if !needed || !eye.covers(other.pos) {
                     continue;
                 }
                 if eye.clear(other.pos, &occluders(&[me.uid, other.uid])) {
                     seen_units.insert(other.uid);
+                    if wants {
+                        observers.insert(me.uid);
+                    }
                 }
             }
             for (&number, blocks) in &world.blocks.by_obstacle {
@@ -1507,6 +1652,7 @@ pub(crate) fn sense(world: &World, picture: &mut TeamPicture, tick: u32) {
             }
         }
     }
+    observers
 }
 
 /// Adds newly discovered blocks to `picture` (ruleset §6.1), giving each
@@ -1605,7 +1751,7 @@ mod tests {
     use crate::unit::Rules;
 
     fn sensor(id: ComponentId, mount: Mount) -> FittedSensor {
-        let rules = Rules::ref8();
+        let rules = Rules::ref9();
         match rules.catalogue.component(id).kind {
             ComponentKind::Sensor(spec) => FittedSensor {
                 spec,
@@ -1617,7 +1763,7 @@ mod tests {
 
     fn proximity() -> FittedSensor {
         FittedSensor {
-            spec: Rules::ref8().catalogue.proximity,
+            spec: Rules::ref9().catalogue.proximity,
             bearing: 0.0,
         }
     }

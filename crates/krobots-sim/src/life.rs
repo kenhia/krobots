@@ -254,7 +254,7 @@ mod tests {
     use crate::unit::{CustomDesign, Part, Rules};
 
     fn trooper() -> UnitSpec {
-        Rules::ref8().build_trooper()
+        Rules::ref9().build_trooper()
     }
 
     /// An M chassis with a plate (6 IP) and the given recovery parts.
@@ -265,7 +265,7 @@ mod tests {
             Part::new(ComponentId::Plate),
         ];
         list.extend(parts.iter().map(|&id| Part::new(id)));
-        Rules::ref8()
+        Rules::ref9()
             .build_custom(&CustomDesign::new("test", Chassis::M, list))
             .unwrap()
     }
@@ -282,7 +282,7 @@ mod tests {
     /// armor." and "A hit removes IP equal to the weapon's power."
     #[test]
     fn a_hit_removes_ip_equal_to_its_power() {
-        let heavy = Rules::ref8().build(&reference::heavy()).unwrap();
+        let heavy = Rules::ref9().build(&reference::heavy()).unwrap();
         assert_eq!(heavy.ip, 9); // L 7 + plate 2 (ref-8 §9.2)
         let mut v = Vitals::new(&heavy);
         let r = v.apply_hits(70, &[3], false, &heavy);
@@ -419,9 +419,9 @@ mod tests {
     #[test]
     fn a_reboot_returns_half_the_full_ip_and_consumes_a_reboot() {
         for (spec, back) in [
-            (Rules::ref8().build_scout(), 1), // 1 IP: max(1, 1)
+            (Rules::ref9().build_scout(), 1), // 1 IP: max(1, 1)
             (trooper(), 3),                   // 6 IP
-            (Rules::ref8().build(&reference::heavy()).unwrap(), 5), // 9 IP
+            (Rules::ref9().build(&reference::heavy()).unwrap(), 5), // 9 IP
         ] {
             let mut v = stunned_on(&spec, 10);
             assert_eq!(v.start_of_tick(160, &spec), Some(Change::Rebooted));
