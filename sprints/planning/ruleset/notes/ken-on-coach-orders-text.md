@@ -1,0 +1,42 @@
+# Ken on the coach and orders council text
+
+Ken's rulings, in his words, on the new decisions in ruleset v11 and
+reference configuration ref-10 (korg work item 5581). Source text:
+`../../reference-config/reviews/coach-orders-pre-astra.md`.
+
+## 1. What the coach and controllers receive (T2)
+
+2026-12-19: "Accept, but I see some more advanced teams (we can defer for
+v0) that could thrive on inter-unit communication. The balance (which we can
+also defer for later) is we want to keep the coach necessary. Not sure we
+need a WI for this as it feels a bit YAGNI."
+
+No work item filed, at Ken's word. The idea is recorded here and in ruleset
+11.2 only.
+
+## 2. How orders are addressed (T4)
+
+2026-12-19: "Accept. One of our examples should include a simple
+implementation of a group within coach code (create_group,
+add_unit_to_group, remove_unit_from_group, send_group_order or something
+similar, the send_group_order would simply send the order to each unit in
+the group)"
+
+To do in the coach and orders build: one reference team's coach carries
+such a group helper, written as an example for managers.
+
+## The spec scout's controller is open to read (T17)
+
+2026-12-19, on the summary line "A team can't replace or inspect it": "I do
+think all teams should be able to inspect the scouts (and any future "spec"
+unit we provide). It's knowing how the spec unit will act that gives the
+team manager the knowledge to make the decision to use this or build their
+own scout on a S chasis; it also gives a concrete example of coding a scout
+unit. I see this as analogous to spec components in F1 racing, the team
+can't change the component (for some of them anyway), but they are given
+all the specs."
+
+Recorded in ruleset 3.2 as a [Ken] passage. Claude's reading of how it sits
+with the council text: "inspect" there meant a team's program reading a
+running scout's private memory during a segment, which stays closed; the
+source and specification are published to every manager.

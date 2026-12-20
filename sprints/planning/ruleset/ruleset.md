@@ -275,6 +275,15 @@ input beyond the ordinary controller observations is its permitted scout
 order. Changes to the fixed controller are versioned league changes subject to
 council review. All teams in a match use the same version.
 
+v11 [Ken, 2026-12-19]: The source and specification of the fixed scout
+controller, and of any spec unit the league supplies later, are published
+to every manager. A manager needs to know how a spec unit behaves to
+choose between buying it and building their own, and it serves as a worked
+example of a unit controller. A spec part cannot be changed, but its
+specification is open. "Inspect" in the paragraph above therefore means
+only that a team's program has no access to a running scout's private
+memory during a segment. [That reading of "inspect" is Claude's; council]
+
 ### 3.3 Standard package
 
 Free and massless on every unit: [Ken for the idea; list council]
@@ -1256,6 +1265,10 @@ configurations and then optimizing fresh entries under the new one.
   another chance against something behind or beside its first target.
   [agreed, v9] Retain the existing first-contact rule for V0 and consider
   this experiment after observing play.
+
+- v11 [Ken, 2026-12-19]: Communication between units, beyond the shared
+  picture and the coach's orders, could suit more advanced teams. Held
+  for after v0. Whatever is allowed must keep the coach necessary.
 
 ## 12. Questions
 
