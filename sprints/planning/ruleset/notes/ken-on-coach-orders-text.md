@@ -40,3 +40,24 @@ Recorded in ruleset 3.2 as a [Ken] passage. Claude's reading of how it sits
 with the council text: "inspect" there meant a team's program reading a
 running scout's private memory during a segment, which stays closed; the
 source and specification are published to every manager.
+
+## 3. What makes an order legal (T5)
+
+2026-12-19: "Accept. Somewhat interestingly, I'm looking at Rattle in
+another session, a "research preview" of a language based on Rust syntax
+that includes proofs...with Rattle it might be possible to prove the code
+only produced valid orders (could do with Rust, just more setup).
+
+The example you gave, waypoint inside an obstacle, does make me think about
+"real movement orders". At times they included alternate routes for both
+real possible issues and contrived ones (during an exercise a bridge might
+be marked with tape as "destroyed"). Might be something to add later...but
+I'm thinking we make the team managers ask for it...so the WI from this is
+not to allow alternatives, but to have as part of the instructions to team
+managers "what features/changes would you like to the ruleset/code/etc.?"
+and have them (at their option) write a feedback to the "league
+commissioners" as one of the wrap-up items when they create/edit their
+team."
+
+Alternate routes in an order are not added. The manager feedback step is a
+work item.
