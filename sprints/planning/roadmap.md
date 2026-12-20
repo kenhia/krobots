@@ -81,10 +81,10 @@ counting.
 
 ## Later / Ideas
 
-- The league: team builders, a sanitized Team Ruleset, compute metering,
+- The league: team managers, a sanitized Team Ruleset, compute metering,
   team repositories with results and game film.
 - Before a league, the council ruleset must stop being readable by team
-  builders: it holds the exploit watch-list (ruleset §14.1).
+  managers: it holds the exploit watch-list (ruleset §14.1).
 - Everything in ruleset §11: objective game modes, the bench, field captain,
   counter-battery sensor, mines, known fields, scouting reports.
 - Possibly merging with ksim.

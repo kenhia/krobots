@@ -78,6 +78,21 @@ Markers:
 Every number is a first guess for testing to change. "v0" means the first
 playable build (the POC). "v1+" means later.
 
+## Terms
+
+[Ken, 2026-12-19] Three words that are easy to mix up:
+
+- **Manager** (team manager): the agent or person who designs and codes a
+  team: its roster, its coach and its controllers. A manager works between
+  matches and takes no part in one.
+- **Coach**: the team's sideline program. It runs during a match, less often
+  than every tick, and directs the team's units (§8).
+- **Controller**: the program that runs one unit, tick by tick (§8).
+
+Earlier drafts and notes say "team builder" or "team author" for the
+manager. Ken's own notes before this date sometimes say "controller" for
+the manager; they are kept verbatim.
+
 ## 0. Pillars
 
 1. **Sport, not war.** [Ken] Combat is laser tag. Units are disabled, never
@@ -1101,10 +1116,10 @@ configurations and then optimizing fresh entries under the new one.
   season that mixes known and unknown fields.
 - **Scouting reports**: a manager agent sees the season's results so far and
   adjusts its team between matches.
-- **Team repositories**: each team's builder works in its own repository, and
+- **Team repositories**: each team's manager works in its own repository, and
   the league delivers results into it. That could be just the coach's log and
   the box score, or full replays (game film). How much practice and data a
-  team gets is decided when teams are first handed to builders.
+  team gets is decided when teams are first handed to managers.
 - v6: **Starting formations**: give a team a set amount of space at its gate
   and let it arrange its own pads. Watch in V0 how long teams take to form
   up and whether formations help.
@@ -1185,17 +1200,17 @@ them.
 This document is the council's. It holds the rules, the reasons for them, the
 exploits the council is worried about and ideas for rules not yet in force.
 The last two must not go to the agents that build teams: describing a
-suspected weakness, or a rule we expect to need, invites builders to exploit
+suspected weakness, or a rule we expect to need, invites managers to exploit
 it before it is closed.
 
 Teams receive a **Team Ruleset**: a sanitized copy holding the rules in force
 and the reference configuration, with no rationale, watch-list or future
 rules. It is produced from this document when teams are first handed to
-builders. To keep that practical, rationale and concerns in this document stay
+managers. To keep that practical, rationale and concerns in this document stay
 in sentences and blocks of their own, apart from the rule text. [council]
 
 When the first Team Ruleset is prepared, the sections and blocks meant for
-builders are identified explicitly and the Team Ruleset is produced from those
+managers are identified explicitly and the Team Ruleset is produced from those
 and the matching reference configuration. Both carry the same rules version.
 The test: every legal action, observation and scoring consequence can be
 understood from the Team Ruleset alone. In the pre-league build, one
@@ -1207,7 +1222,7 @@ recorded. [council]
 
 [Ken]
 
-- No teams are handed to outside builders in V0.
+- No teams are handed to outside managers in V0.
 - Claude and Astra each write teams, separately and together, that should be
   interesting or instructive: a minimal swarm, a very heavy team, a balanced
   team, and so on. These overlap with the reference opponents of §9.5.

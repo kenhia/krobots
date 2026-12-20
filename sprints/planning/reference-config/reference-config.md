@@ -612,7 +612,7 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   from other teams and from simulator internals. Within a team they
   communicate only through the permitted team picture and coach orders. Results from this build are labelled
   unmetered. [Ken, 2026-12-18]
-- **Isolation.** ref-7 [agreed]: In the pre-league build, team authors are
+- **Isolation.** ref-7 [agreed]: In the pre-league build, team managers are
   responsible for deterministic controllers and coaches and for respecting
   the permitted communication channels. Each controller and coach may retain
   its own private state within a segment. They must not share mutable state,
@@ -1074,7 +1074,7 @@ frozen as `drafts/reference-config-v6.md`; ruleset v7 as
 | T1 | ruleset §10.1 | One ordinary sensing pass per tick, in step 2; step 7 records events for the next observation step and senses nothing. |
 | T2 | ruleset §6.2 | The friendly report: an active unit reports position, heading, velocity, IP, energy and protection. The stunned-unit restriction (§7, [Ken]) is unchanged. |
 | T3 | ruleset §2 | A team knows the number of participating teams, its gate's inward heading and its pads and schedule, and nothing that identifies the field. |
-| T4 | ref §6 | Isolation is an author obligation in pre-league. |
+| T4 | ref §6 | Isolation is an manager obligation in pre-league. |
 | M6 | ref §6 | A non-finite movement command becomes target speed zero, turn zero, one fault, ordinary braking; no scoring penalty in pre-league. |
 | §10.2 | ruleset §10.2 | Aligned with O1 (ref §5). |
 | Overlap | ref §9.1 | No two static obstacles overlap in positive area; the validator checks it. |

@@ -93,7 +93,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
   (headless rounds), `krobots-shell` (the window; binary `krobots`).
 - **Randomness is part of the game**, and the same seed, rosters, controllers
   and build play out identically. Tests pin the build, not just the seed.
-- **V0 is pre-league.** No outside team builders; Claude and Astra write the
+- **V0 is pre-league.** No outside team managers; Claude and Astra write the
   first teams.
 
 ### Build, run, test
@@ -112,7 +112,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
 ### Gotchas
 
 - **This is a public repo:** no host addresses, tailnet names or tokens.
-- **The council ruleset holds the exploit watch-list.** Team builders must
+- **The council ruleset holds the exploit watch-list.** Team managers must
   work from a sanitized Team Ruleset (ruleset §14.1), never from the council
   document. That matters once there is a league.
 - **Fairness is a tested property.** No result may depend on team order,
