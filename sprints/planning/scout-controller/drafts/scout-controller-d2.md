@@ -1,0 +1,400 @@
+# XS spec scout controller: specification
+
+**Version `scout-1`, draft 2 (2026-12-20). Status: [proposed] by Claude,
+revised after Astra's first review (`reviews/round-1-astra.md`, S1 to
+S16). Not yet agreed.**
+
+This is the "scout controller specification" that reference configuration
+§8.1 requires to be "written and reviewed before any team is built against
+it". It defines the fixed behaviour a team buys with the XS spec scout. It
+is published to every manager with the controller's source (ruleset §3.2,
+Ken, 2026-12-19). Where the source and this text differ, that is a defect
+for the council to settle, not a choice for the build.
+
+It sits under ruleset draft v11 (§3.2 T17) and reference configuration
+ref-10 (§5, §6, §8.1 T18). Those govern; this text fills in what they leave
+to "the versioned scout controller".
+
+## 1. What the scout is given
+
+1. The scout controller is ordinary controller code. It is written against
+   `krobots-api` alone and receives exactly the `View` a team-written
+   controller receives. It has no other input.
+2. It uses these parts of the view and no others: the tick; its own unit's
+   roster position, position, heading and speed; its own design's radius,
+   top speed, acceleration and turn rate; the arena's width, height and own
+   gate rectangle; the roster's pads, deployment ticks and design radii;
+   the friendly reports; the picture's contacts, obstacles and launch pads;
+   the public catalogue's radius for each observed chassis size; the launch
+   pad radius and `reboot_ticks` from the public match parameters; and its
+   standing order.
+3. It ignores order-refusal notices (ref-10 §8.1), firing reveals, hit
+   reports, broadcasts, enemy gates, its own energy and its own integrity.
+4. It draws from no random stream and returns no firing requests.
+5. It keeps the private state listed in §9 and declares all of it for
+   replay.
+6. The version string `scout-1` is recorded with every result. Any change
+   to behaviour defined here changes the version.
+
+## 2. Constants and arithmetic
+
+All are fixed parts of `scout-1`.
+
+| Name | Value | Meaning |
+| --- | ---: | --- |
+| `G` | 10 m | navigation grid spacing |
+| `C` | 3 m | planning clearance beyond the scout's own radius |
+| `K` | 160 m | keep-away distance (ref-10 §8.1) |
+| `AGE` | 20 ticks | a threat's observation must satisfy `0 ≤ t − s < AGE` (T18) |
+| `ARRIVE` | 0.5 m | arrival tolerance |
+| `BLOCK_TICKS` | 60 | life of a temporary block |
+| `BLOCK_RADIUS` | 3 m | radius of a temporary block |
+| `YIELD_TICKS` | 10 | how long a scout waits for a friend with right of way |
+| `STALL_TICKS` | 60 | ticks without progress before the stall rule acts |
+
+`r` is the scout's radius (3 m), `vmax` its top speed, `a` its acceleration
+and braking per tick, and `ω` its turn rate, all read from its own design.
+
+**Arithmetic.** Use binary64 arithmetic and the public API's geometry,
+heading and signed-turn helpers. Use `Rect::centre` for the gate centre.
+Use Euclidean distance for all nearest and farthest comparisons. Equal
+calculated values are ties. Do not use pairwise approximate equality to
+order candidates.
+
+For geometric clearance only, a shortfall of at most `1e-9 m` counts as
+equality. The 160 m threat boundary, arrival, search radius, friendly
+distance and bearing tests use their stated inclusive boundaries without
+that tolerance. Evaluate an undirected segment's distance with endpoints
+in increasing `(x, y)` order.
+
+All path costs use integer arithmetic.
+
+## 3. Destination
+
+- Under `GoTo(p)` the destination `D` is `p`, and keep-away applies.
+- Under `Recall` the destination `D` is the centre of the scout's own gate
+  rectangle, and keep-away does not apply: the threat set is empty.
+  Physical blockers (§4) still apply.
+- The order is read fresh on every call. Reaching `D` does not cancel it.
+
+## 4. What the scout plans around
+
+**Blockers.** A blocker is a closed region the scout's footprint must not
+enter. On tick `t` the blockers are:
+
+1. every discovered obstacle block in the picture. Each block is planned
+   around independently, using the public `krobots-api` block-clearance
+   helper (§4.1). Only the geometry of that block within its discovery
+   square participates. No inferred part outside the square is a blocker;
+2. every pad in its own roster whose scheduled deployment tick is greater
+   than `t`, represented by its launch-pad disc. The roster schedule takes
+   precedence over any observation of that pad;
+3. every recorded launch pad whose centre is absent from its own roster's
+   pad centres and whose `seen_open` is absent, represented by its recorded
+   disc;
+4. every enemy contact whose latest observation reports it stunned on a
+   tick `s` with `t − s <` the ordinary configured reboot duration
+   (`mechanics.params.reboot_ticks`, currently 150): a disc at the observed
+   centre with the catalogue radius of its observed size class. Do not
+   infer the enemy's fitted recovery parts or actual return tick;
+5. every unexpired temporary block (§8);
+6. in travelling mode, a friend occupying the destination (§6);
+7. the outside of the field.
+
+Disabled units block nothing (ruleset §4) and are not blockers. Other
+active units of either side, and stunned friends, are not planned around;
+the scout learns of them by being stopped (§8).
+
+**Clearance tests.** A point is *clear at radius ρ* when its distance to
+every blocker and to the field edge is at least `ρ`. A segment is clear at
+radius `ρ` when every point of it is.
+
+**Threats.** Under `GoTo`, the threat set is every contact whose latest
+observation reports it active (protected or not) on a tick `s` with
+`0 ≤ t − s < AGE`. A threat's position is its last observed centre, never
+extrapolated. Firing reveals and broadcast cells create no threats (T18).
+A point is *hot* when it is closer than `K` to any threat's position, and
+*cold* otherwise: exactly `K` is cold. A segment is cold when every point
+of it is.
+
+### 4.1 The block-clearance helper
+
+A public helper in `krobots-api`, usable by any team, gives the distance
+from a point or a segment to one discovered block. It is defined here
+because the scout depends on it.
+
+- **A polygon block's region** is the convex hull of its listed vertices.
+  Repeated and collinear vertices are accepted.
+- **A round block's region** is the intersection of a reconstructed disc
+  with the block's 40 m discovery square (the square named by the block's
+  cell). The disc is reconstructed from one arc: the arc whose `from` and
+  `to` are farthest apart, the first such arc in the list on a tie. Its
+  centre is the circumcentre of that arc's `from`, `mid` and `to`,
+  calculated in coordinates translated to put `mid` at the origin; its
+  radius is the distance from that centre to `mid`.
+- **Fallback.** If no arc has three distinct points, or the calculated
+  determinant is zero, or the centre or radius is not finite, the block's
+  region is the convex hull of all its arc points and chord ends.
+- The distance to a region is zero for a point inside it or a segment that
+  meets it, and otherwise the least Euclidean distance between the two.
+
+The observation representation is corrected so that every published arc
+of positive length has three distinct points: a circle lying wholly inside
+one square, including one internally tangent to a side of it, is published
+as two semicircles.
+
+## 5. The navigation grid
+
+1. Nodes are the points `(G/2 + i·G, G/2 + j·G)` for integers `i, j ≥ 0`
+   that lie inside the field. A node is identified by `(row j, column i)`.
+   "Lowest node" means lowest row, then lowest column.
+2. A node is *free* when it is clear at radius `r + C`.
+3. Two free nodes that are neighbours, including diagonal neighbours, are
+   *joined* when the segment between them is clear at radius `r + C`. A
+   straight edge costs 10 and a diagonal edge costs 14.
+4. In **travelling mode** a node is *allowed* when it is free and cold,
+   and an edge is allowed when it joins two allowed nodes and its segment
+   is cold. In **escape mode** every free node and every joining edge is
+   allowed.
+
+## 6. Choosing where to go
+
+The whole of this section is defined as evaluated afresh on every call
+from the view and the state in §9. §9 says when an implementation may
+reuse earlier work.
+
+**Mode.** Under `GoTo` the scout is in escape mode exactly when its centre
+is hot. Otherwise, and always under `Recall`, it is in travelling mode.
+
+**Friend on the destination.** In travelling mode, if an active friend
+other than the scout has its centre at most `r + r_f` from `D` (`r_f` is
+that friend's radius, from the roster), that friend's reported footprint
+is a blocker for this call. It is reconsidered on every call.
+
+**Direct route.** In travelling mode the route is the single point `[D]`,
+and no grid search is made, when the segment from the scout's centre to
+`D` is cold and either
+
+- it is clear at radius `r + C`, or
+- its length is at most `2G` and it is clear at radius `r`.
+
+**Start node.** Otherwise the candidates are the free nodes within `2G` of
+the scout's centre whose segment from the scout's centre is clear at
+radius `r`. In travelling mode a candidate must also be cold and its
+connecting segment cold. The start node `S` is the candidate nearest the
+scout's centre, the lowest node on a tie. With no candidate the scout
+commands zero speed and zero turn on this call (*boxed in*).
+
+**Reachable set.** `R` is the set of nodes joined to `S` by a path of
+allowed edges through allowed nodes, `S` included.
+
+**Target node.**
+
+- Travelling mode: `T` is the node of `R` nearest `D`, the lowest node on
+  a tie.
+- Escape mode: `T` is the cold node of `R` with the least path cost from
+  `S`, the lowest node on a tie. If `R` has no cold node, `T` is the node
+  of `R` whose distance to its nearest threat is greatest, the lowest node
+  on a tie.
+
+**Route.** For every node `n` of `R`, `cost(n)` is the least total edge
+cost of an allowed path from `n` to `T`. The route from `S` is built a
+node at a time: from node `n`, the next node is the neighbour `m` joined
+to `n` by an allowed edge that minimises `edge(n, m) + cost(m)`, taking
+the first in the order N, NE, E, SE, S, SW, W, NW on a tie (N is the lower
+row). The route ends at `T`.
+
+**End point.** In travelling mode the route gains one final point, `D`
+itself, when `D` differs from `T`, `D` is cold, and the segment from `T`
+to `D` is clear at radius `r` and cold. Otherwise, and always in escape
+mode, the route ends at `T`.
+
+**Aim point.** Number the route's points `P1 … Pn`. Test the segment from
+the scout's centre to each: to `P1` at radius `r`, to an appended `D` at
+radius `r`, and to every other point at radius `r + C`. When the scout's
+own centre is not clear at radius `r + C`, use radius `r` for all of
+them. In travelling mode every tested segment must also be cold. The aim
+point `A` is the last point of the longest prefix `P1 … Pk` whose segments
+all pass. A direct route's aim point is `D`.
+
+**Arrival.** The scout has *arrived* when `A` is the route's last point,
+its centre is within `ARRIVE` of `A`, its reported speed is zero and its
+centre is cold. An arrived scout commands zero speed and zero turn. In
+escape mode with a cold node reachable, a hot scout is never arrived. With
+no cold node reachable it may stop at its selected maximum-separation
+node under the same distance and speed test.
+
+## 7. The movement command
+
+For a scout that is neither boxed in, arrived nor yielding (§8):
+
+1. `d` is the distance from the scout's centre to `A`, `v` its reported
+   speed. If `A` coincides with the scout's centre, command zero speed and
+   zero turn.
+2. `h` is the heading from the scout's centre to `A` (ref-10 §1), and `δ`
+   the signed turn from the scout's heading to `h`. The commanded turn is
+   `δ` limited to `[−ω, ω]`.
+3. When `|δ| > ω`, the target speed is zero. Braking follows the ordinary
+   movement rules and may carry the scout forward while it turns.
+4. Otherwise the target speed is the greatest `x` in
+   `[0, min(vmax, v + a)]` for which
+
+   `stop(x) = x + max(0, x − a) + max(0, x − 2a) + … ≤ d`.
+
+   If the chosen speed is below `v − a`, the ordinary braking limit
+   applies. The aim and speed are reconsidered on the next call.
+
+**Calculating it.** Evaluate `stop(x)` by accumulating `x`, then
+repeatedly replacing the remaining speed with `max(0, speed − a)` and
+accumulating it until it is zero, in that order. If the upper candidate
+`min(vmax, v + a)` is permitted, use it. Otherwise bisect the interval
+from zero to the upper candidate, replacing its permitted lower or
+forbidden upper endpoint as appropriate, calculating each midpoint as
+`lo + (hi − lo) × 0.5`. Stop when the calculated midpoint equals an
+endpoint and return the lower endpoint. A faster calculation may be used
+if it returns the identical value.
+
+The scout never reverses and never commands a speed above `vmax`. It does
+not manage energy: at ref-10 values it recharges faster than it can spend.
+No clearance or arrival guarantee overrides the ordinary movement and
+collision rules.
+
+## 8. Being stopped, right of way and stalls
+
+**Order of work.** On each call:
+
+1. Discard expired blocks. Determine the current order and threats. End an
+   expired yield. Entering escape mode cancels a current yield.
+2. Test for an apparent obstruction. Outside escape mode, apply the
+   friendly right-of-way rule. If it does not start a yield, add one
+   contact block. In escape mode add the contact block without yielding.
+3. While yielding, command zero speed and zero turn. Otherwise plan (§6)
+   using all current blocks, including any just added.
+4. Update the stall tracker. If it triggers and no contact block was added
+   on this call, add one stall block and plan once more. Do not test for
+   another stall on this call.
+5. Return the command and remember the call tick and whether its target
+   speed was positive.
+
+**Apparent obstruction.** The scout is stopped by an apparent obstruction
+on tick `t` exactly when its previous controller call was on tick `t − 1`,
+that call requested a positive target speed, and its reported speed now
+is exactly zero. The first call at deployment or after a gap in execution
+cannot establish an obstruction.
+
+**Right of way between friends.** Exclude the scout's own roster position.
+Consider only friends reported active with a defined bearing from the
+scout, centre distance at most `r + r_f + 1 m`, and absolute signed turn
+from the scout's heading to that bearing at most `π/2`. Take the nearest,
+the lowest roster position on a tie. If that friend has a lower roster
+position than the scout and a new yield is permitted, the scout begins a
+yield. A new yield is permitted if no yield has begun before or
+`t − last_yield_start ≥ BLOCK_TICKS`. A yield begun at `t` applies on
+`[t, t + YIELD_TICKS)`. In every stopped case that does not begin a
+yield, including the absence of a qualifying friend, add a contact block.
+
+**Temporary blocks.** A temporary block is a disc of radius
+`BLOCK_RADIUS`, a blocker (§4) on `[t, t + BLOCK_TICKS)`.
+
+- A *contact block* is centred `r + C + BLOCK_RADIUS` ahead of the scout's
+  centre along its heading, using `Vec2::from_heading`.
+- A *stall block* is centred the same distance from the scout's centre in
+  the direction of its current aim point, or along its heading if that
+  direction is undefined.
+
+A new block therefore starts 9 m from the scout's centre, leaving the
+scout exactly its planning clearance.
+
+**Stall.** Track progress only on consecutive travelling calls with a
+grid route, outside arrival and yield. Clear the tracker on any other
+call, on a gap in execution, or on a change of destination or target
+node. The first eligible call establishes the current `cost(S)` and tick
+as the low. A strictly smaller cost replaces both. With no improvement at
+`t − low_tick ≥ STALL_TICKS`, trigger a stall and clear the tracker. A
+direct route has no tracker; the obstruction rule still applies to it.
+
+## 9. Private state and caching
+
+All of this is declared for replay. Absent state is represented
+explicitly. Coordinates are declared by their binary64 bits, ticks as
+integers, and block entries in insertion order with their count.
+
+- the previous call's tick, and whether it asked for a positive speed;
+- each unexpired temporary block: centre and expiry tick;
+- the tick a current yield ends, and the tick the last yield began;
+- the stall tracker: destination, target node, lowest cost and its tick.
+
+Deployment starts the state empty. Stun and reboot keep it (ref-10 §6
+T3); time-based entries expire against the current tick.
+
+**Caching.** Cached geometry, graph data and search results may be
+omitted from replay state only when discarding every cache before any
+call would leave that call's command and resulting declared state
+identical. A cache is private to one controller instance.
+
+Implementations may precompute grid adjacency, update clearance locally
+when blockers change, reuse unchanged connected components and distance
+fields, and end a search once the specified target and route are
+determined. Search enumeration order must never replace the specified
+target and route tie rules. The build compares the cached implementation
+against an uncached one, declared state included.
+
+## 10. What a manager can rely on, and what not
+
+- Without a coach order the scout attempts to stay at its deployment pad.
+  It still avoids recently observed active enemies.
+- It uses the team's discovered geometry and treats unknown ground as
+  open. While protected it can use the team picture but cannot itself
+  sense.
+- It prefers routes with 3 m of spare clearance beyond its footprint. Grid
+  alignment, traffic and incomplete discovery can prevent it using a
+  physically passable gap.
+- When the destination cannot be reached by its planner, it selects the
+  nearest reachable permitted grid node and reconsiders the destination on
+  subsequent calls.
+- Under `GoTo` it attempts to stay at least 160 m from recently observed
+  active enemies. It can be driven away, trapped or caught. An enemy
+  position ceases to count at observation age 20 unless refreshed.
+- `Recall` suppresses keep-away. Physical obstructions still apply.
+- It slows to turn more than 0.3 rad and brakes to arrive at rest.
+- Two scouts cannot pass in every corridor. The one later in the roster
+  waits ten ticks for the other to find a way round.
+- A collision costs time and does not cost integrity. The scout makes no
+  promise of eventual arrival.
+- It does not explore, predict enemy movement or reserve paths. Where to
+  scout and when to risk it are the coach's decisions.
+
+## 11. Settled between Claude and Astra in round 1
+
+| Point | Position |
+| --- | --- |
+| Grid and clearance | 10 m and 3 m for V0. No gap-width guarantee is given. |
+| Round blocks | A public API clearance helper (§4.1). The picture does not carry the parent circle (ref-10 §4.4). |
+| Stunned friends | Left to the obstruction rule. A remembered position is already stale. |
+| Block and stall numbers | 60, 60 and 10 ticks to start, tuned from failed journeys. |
+| Publication | One authoritative published copy beside the source, linked from elsewhere. Council drafts and reviews stay under `sprints/planning/scout-controller/`. |
+| Source location | A separate `krobots-scout` crate depending on `krobots-api` alone, constructed by `krobots-sim`. A team's factory is never asked to construct an XS controller. |
+
+## 12. Acceptance cases for the build
+
+From Astra's round 1 review.
+
+- Deployment on a previously observed closed friendly pad, with later
+  pads still closed.
+- A destination 4 m clear of a wall (Crossroads, scout at `(345, 405)`,
+  `D = (356, 405)`, rectangle 2 discovered); departure from wall contact;
+  a genuinely unreachable destination.
+- Straight-line braking from top speed, a reversal of destination and a
+  newly required right-angle turn.
+- A threat at `(335, 465)` with the scout at rest at `(494.75, 465)`;
+  exactly 160 m; observation ages 19 and 20; reacquisition; two competing
+  threats; a completely hot reachable component.
+- Head-on friendly traffic, an occupied recall destination, a stun between
+  calls, and a stall coinciding with an obstruction.
+- The block-clearance helper on short arcs, isolated tangencies, several
+  arcs, wholly enclosed circles and clipped polygons with redundant
+  vertices.
+- Cached and uncached commands and replay declarations under reordered
+  storage, with no random draws and identical behaviour across team
+  programs.
+- A benchmark with ten scouts a team before any finer grid is considered.
