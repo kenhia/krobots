@@ -66,8 +66,8 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 005 shipped), every team's
-code lives in `krobots-teams`, one folder per team, and sprint 006 built
+`krobots` watches one live** (sprints 001 to 006 shipped), every team's
+code lives in `krobots-teams`, one folder per team, and sprint 006 shipped
 the coach and orders interface (roadmap step 3): a coach per team,
 standing orders, refusal notices, private random streams with every draw
 recorded, and the failure contract. Next: sprint 007, the XS spec scout's

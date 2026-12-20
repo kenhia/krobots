@@ -55,7 +55,7 @@ The fuller version of this plan, with what each step has to prove, is
   council's test teams, Wanderer and Hunter, moved there unchanged (every
   hash the same) and are documented as reference for managers
   ([crates/krobots-teams/](../../crates/krobots-teams/README.md)).
-- **Sprint 006, coach and orders: built, awaiting ship** (korg proposal
+- **Sprint 006, coach and orders: shipped** (korg proposal
   5587, work items 5586 and 5582; [record](../006-coach-and-orders.md)).
   The manager-facing interface: `krobots-api`, the compiler-held boundary
   for team code; a coach per team on the coach period; standing orders,
@@ -63,9 +63,9 @@ The fuller version of this plan, with what each step has to prove, is
   program, every draw recorded (`krobots-run --records FILE`); the
   failure contract. Hunter is now a coached reference team with a group
   helper, Wanderer the no-coach fixture, and managers may leave the
-  council a dated note in their team's `FEEDBACK.md`. Reviewed over three
-  rounds by Claude and Astra. Scouts are still driven by their team's own
-  controller.
+  council a dated note in their team's `FEEDBACK.md`. Reviewed by Claude
+  and Astra at three checkpoints and a final confirmation. Scouts are
+  still driven by their team's own controller until sprint 007.
 - **Next: sprint 007, the XS spec scout's fixed controller** (the rest of
   step 3): the simulator gives every XS spec scout its own controller,
   acting on its scout order alone. **Alongside: iterate the look with Ken, the rest of the
