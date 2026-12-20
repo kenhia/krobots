@@ -207,6 +207,16 @@ fn cell_rect(i: i32, j: i32) -> Rect {
     )
 }
 
+/// The blocks a team publishes once it has discovered every square of
+/// `shape`, as the picture lists them.
+#[cfg(test)]
+pub(crate) fn published_blocks(shape: &Shape) -> Vec<(Cell, BlockShape)> {
+    blocks_of(shape)
+        .into_iter()
+        .map(|b| (b.cell, b.shape))
+        .collect()
+}
+
 fn blocks_of(shape: &Shape) -> Vec<Block> {
     let b = shape.bounds();
     let c = DISCOVERY_CELL;

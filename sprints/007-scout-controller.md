@@ -201,3 +201,67 @@ agree, Ken has not ruled):
    released version, with no team fault or penalty.
 
 `just check`: green, 464 tests.
+
+The fixes are commit `b4ecf15`.
+
+### Checkpoint 2: the controller
+
+`krobots-scout` now implements scout-1 §3 to §9. Its modules follow the
+specification: `world.rs` is §4 (blockers, threats, the clearance and
+temperature tests), `grid.rs` §5, `plan.rs` §6 with the caches of §9,
+`motion.rs` §7, and `lib.rs` §3, §8 and the declared state.
+
+- **Two implementations, one behaviour.** `ScoutController::new` is the
+  cached controller the simulator builds; `ScoutController::uncached`
+  evaluates every call afresh. Every bench case runs both side by side
+  and requires identical command bits and identical declarations on every
+  call, and two segment tests replace the simulator's scout factory with
+  that twin (under reordered storage, and under two different team
+  programs).
+- **What is cached**, each entry a pure function of the words it is keyed
+  on: the grid; the base layer (discovered blocks and pads) and the whole
+  layer, by every blocker's words; the heat map (hot nodes, cold edges)
+  by the threat positions, with a generation that moves only when the map
+  itself changes; and the searches. Searches end early, as §9 permits:
+  travelling mode takes allowed nodes in order of distance from `D` and
+  searches from each until one reaches `S` (a search that exhausts its
+  component rules the component out), and stops once every node up to
+  `cost(S) + 14` is settled, which is every cost the route walk reads.
+  Escape mode stops at the first bucket holding a cold node. Nothing
+  cached is declared, and discarding every cache changes no command or
+  declaration (the twin tests).
+- **Pruning is not caching.** A node or edge far from a blocker's box (by
+  more than the clearance plus 1e-6 m) is clear of it, and an edge with
+  both ends 8 m beyond `K` is cold; both are exact shortcuts, and tests
+  compare the pruned layer and heat map with brute force.
+- **Speed.** Wanderer against Hunter, seed 1, 6000 ticks: 7.4 s release
+  (19.7 s before the search and heat work; the hash did not move). The
+  ten-scouts benchmark is checkpoint 3.
+
+**Fixtures re-chosen.** With the scouts moving, seeds 3, 10, 11, 13, 18, 19
+and 22 of 1 to 24 end early (Wanderer v Hunter). The early-ending fixture
+is seed 11 (ends after tick 4156, which is after 4125, so a 5500-tick
+limit's later broadcast schedule still shows in the tick-limit test), and
+the tick-limit fixture is seed 1 (seed 3 now ends early). A6's tick-0
+assertion is back: the scout's tick-0 call asked for a positive speed and
+it is moving.
+
+**Every §12 case is a test** (the table is in the checkpoint 2 handoff).
+The bench (`segment/scout_cases.rs`) gives one Swarm scout a view the test
+writes and moves it with the simulator's own movement and collisions
+against the real Crossroads field; the segment cases are in
+`segment/scout_tests.rs`.
+
+Things the build had to read closely, none of them a guess:
+
+- A deploying scout can never have observed its own later pads closed
+  under ref-11 values: protection (60 ticks) outlasts the last deployment
+  of a full 24-unit roster (tick 46). The §12 case "deployment on a
+  previously observed closed friendly pad" is therefore a bench case, with
+  the picture written to record every own pad closed; it holds for each
+  of Swarm's six scouts.
+- The 4 m wall case is a direct route (11 m, clear at `r`), as §6 intends.
+- Exactly 160 m: the scout at `(494.75, 465)` escapes to the node
+  `(495, 465)`, exactly 160 m from the threat and so cold, 0.25 m away.
+
+`just check`: green, 499 tests (464 at the fixes commit), 1 min 29 s.

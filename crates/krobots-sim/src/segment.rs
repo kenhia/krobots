@@ -3110,6 +3110,8 @@ mod reveal_tests;
 #[cfg(test)]
 mod scoring_tests;
 #[cfg(test)]
+mod scout_cases;
+#[cfg(test)]
 mod scout_tests;
 
 #[cfg(test)]

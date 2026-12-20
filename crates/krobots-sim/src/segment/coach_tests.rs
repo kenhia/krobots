@@ -591,6 +591,21 @@ fn the_tick_0_coach_sees_the_survey_and_first_deployment_and_its_order_is_used()
     );
     assert_eq!(team1.notices[0], None);
     assert!(ticks_of(&a.calls, 0).is_empty());
+    // And the fixed controller acted on it at once (A6, sprint 007
+    // checkpoint 1 review): under its default order, its own pad, it would
+    // hold still; on its tick-0 call it asked for a positive speed toward
+    // (700, 450), and it is moving.
+    let units = s.units();
+    let at = units
+        .iter()
+        .position(|u| u.gate == 1 && u.roster_index == 0)
+        .expect("deployed");
+    assert_eq!(
+        s.controller_states()[at][..3],
+        [1, 0, 1],
+        "tick 0, positive"
+    );
+    assert!(units[at].speed > 0.0);
     // And it has no random stream (A6): no scout roster position of either
     // team appears among the stream positions.
     for (entrant, role, _) in s.stream_positions() {

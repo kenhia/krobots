@@ -18,15 +18,27 @@
 //! beside this source. Where the source and the specification differ, that
 //! is a defect for the council to settle, not a choice for the build.
 //!
-//! **Sprint 007, checkpoint 1:** the contract only. The controller is
-//! constructed by the simulator, keeps and declares the state of §9, and
-//! holds still; navigation, keep-away, right of way and stalls (§3 to §8)
-//! arrive at checkpoint 2.
+//! The modules follow the specification: [`world`] is §4 (what the scout
+//! plans around), [`grid`] §5, [`plan`] §6 with the caches of §9,
+//! [`motion`] §7, and this file §3, §8 and §9's state.
 
 use krobots_api::geom::Vec2;
+use krobots_api::helpers::{heading_to, signed_turn};
 use krobots_api::movement::MoveCommand;
-use krobots_api::program::{Controller, UnitSetup, View};
+use krobots_api::orders::{Order, ScoutOrder};
+use krobots_api::program::{Controller, FriendStatus, UnitSetup, View};
 use krobots_api::random::Draws;
+use std::f64::consts::FRAC_PI_2;
+
+mod grid;
+mod motion;
+mod plan;
+mod world;
+
+use constants::{BLOCK_RADIUS, BLOCK_TICKS, CLEARANCE, STALL_TICKS, YIELD_TICKS};
+use motion::{Mover, HOLD};
+use plan::{Cache, Me, Planned, Route};
+use world::World;
 
 /// The released controller version, recorded with every result (scout-1
 /// §1.6): "Any subsequent change to released behaviour changes that
@@ -163,6 +175,9 @@ impl ScoutState {
 #[derive(Clone, Debug)]
 pub struct ScoutController {
     state: ScoutState,
+    /// The caches §9 permits, or `None` for the uncached reference the
+    /// build compares against.
+    cache: Option<Cache>,
 }
 
 impl ScoutController {
@@ -174,6 +189,18 @@ impl ScoutController {
         let _ = setup;
         Self {
             state: ScoutState::default(),
+            cache: Some(Cache::default()),
+        }
+    }
+
+    /// The same controller without its caches: every call evaluated afresh
+    /// from the view and the state of §9. Its commands and declarations
+    /// are the cached controller's (§9: "The build compares the cached
+    /// implementation against an uncached one, declared state included").
+    pub fn uncached(setup: &UnitSetup) -> Self {
+        Self {
+            cache: None,
+            ..Self::new(setup)
         }
     }
 
@@ -183,18 +210,189 @@ impl ScoutController {
     }
 }
 
+/// The destination and effective keep-away setting of an order (§3).
+fn destination(view: &View) -> Option<(Vec2, bool)> {
+    match view.order {
+        Order::Scout(ScoutOrder::GoTo { point, keep_away }) => Some((*point, *keep_away)),
+        // "Under `Recall`, `D` is the centre of the scout's own gate
+        // rectangle and the effective keep-away setting is false."
+        Order::Scout(ScoutOrder::Recall) => Some((view.arena.gate.centre(), false)),
+        // The simulator never gives a scout a unit order (ref-11 §6 T5).
+        Order::Unit(_) => None,
+    }
+}
+
+/// A temporary block 9 m ahead along heading `h` (§8): "calculate the
+/// block centre as `centre + Vec2::from_heading(h) × (r + C +
+/// BLOCK_RADIUS)`".
+fn block_ahead(centre: Vec2, h: f64, r: f64, t: u32) -> TempBlock {
+    TempBlock {
+        centre: centre + Vec2::from_heading(h) * (r + CLEARANCE + BLOCK_RADIUS),
+        expires: t + BLOCK_TICKS,
+    }
+}
+
+/// Whether the friendly right-of-way rule (§8) has the scout give way:
+/// the nearest qualifying friend, the lowest roster position on a tie, has
+/// a lower roster position than the scout's.
+fn gives_way(view: &View) -> bool {
+    let me = &view.me;
+    let r = view.spec.radius;
+    let mut best: Option<(f64, usize)> = None;
+    for f in view.team {
+        if f.roster_index == me.roster_index {
+            continue;
+        }
+        let FriendStatus::Active { pos, .. } = f.status else {
+            continue;
+        };
+        let Some(bearing) = heading_to(me.pos, pos) else {
+            continue;
+        };
+        let rf = view.roster[f.roster_index].spec.radius;
+        let d = me.pos.dist(pos);
+        if d <= r + rf + 1.0 && signed_turn(me.heading, bearing).abs() <= FRAC_PI_2 {
+            let k = f.roster_index;
+            if best.is_none_or(|(bd, bk)| d < bd || (d == bd && k < bk)) {
+                best = Some((d, k));
+            }
+        }
+    }
+    best.is_some_and(|(_, k)| k < me.roster_index)
+}
+
+impl ScoutController {
+    /// One plan (§6) against the current blocks.
+    fn plan(&mut self, view: &View, d: Vec2, keep_away: bool, escape: bool) -> Planned {
+        let mut world = World::new(view, &self.state.blocks, keep_away);
+        if !escape {
+            world.add_friends_on(view, d);
+        }
+        let me = Me {
+            centre: view.me.pos,
+            heading: view.me.heading,
+            speed: view.me.speed,
+            radius: view.spec.radius,
+            mover: Mover {
+                top_speed: view.spec.top_speed,
+                acceleration: view.spec.acceleration,
+                turn_rate: view.spec.turn_rate,
+            },
+        };
+        plan::plan(&me, &world, d, escape, self.cache.as_mut())
+    }
+
+    /// One call, in the order of work of §8.
+    fn call(&mut self, view: &View) -> MoveCommand {
+        let t = view.tick;
+        let centre = view.me.pos;
+        let r = view.spec.radius;
+        let Some((d, keep_away)) = destination(view) else {
+            self.state.last_call = Some((t, false));
+            return HOLD;
+        };
+        let previous = t.checked_sub(1);
+        let st = &mut self.state;
+        // 1. Discard expired blocks, read the order and threats, end an
+        // expired yield; entering escape mode cancels a current yield.
+        st.blocks.retain(|b| b.expires > t);
+        if st.yield_end.is_some_and(|end| t >= end) {
+            st.yield_end = None;
+        }
+        // "The scout is in escape mode exactly when keep-away is enabled
+        // and its centre is hot."
+        let escape = world::hot(&world::threats(view, keep_away), centre);
+        if escape {
+            st.yield_end = None;
+        }
+        // 2. An apparent obstruction: right of way in travelling mode,
+        // otherwise exactly one contact block.
+        let obstructed = previous.is_some()
+            && st.last_call == previous.map(|p| (p, true))
+            && view.me.speed == 0.0;
+        let mut contact = false;
+        if obstructed {
+            let permitted = st.last_yield_start.is_none_or(|s| t - s >= BLOCK_TICKS);
+            if !escape && permitted && gives_way(view) {
+                st.yield_end = Some(t + YIELD_TICKS);
+                st.last_yield_start = Some(t);
+            } else {
+                st.blocks.push(block_ahead(centre, view.me.heading, r, t));
+                contact = true;
+            }
+        }
+        // 3. Yield, or plan.
+        let yielding = st.yield_end.is_some();
+        let planned = (!yielding).then(|| self.plan(view, d, keep_away, escape));
+        let mut command = planned.map_or(HOLD, |p| p.command);
+        // 4. The stall tracker.
+        let st = &mut self.state;
+        let tracked = match planned {
+            Some(Planned {
+                route: Route::Grid { target, cost },
+                arrived: false,
+                aim,
+                ..
+            }) if !escape => Some((target, cost, aim)),
+            _ => None,
+        };
+        let mut stalled = None;
+        match tracked {
+            None => st.stall = None,
+            Some((target, cost, aim)) => {
+                let gap = st.last_call.map(|(p, _)| p) != previous || previous.is_none();
+                let same = st.stall.filter(|s| {
+                    !gap && s.destination.x.to_bits() == d.x.to_bits()
+                        && s.destination.y.to_bits() == d.y.to_bits()
+                        && s.keep_away == keep_away
+                        && s.target == target
+                });
+                match same {
+                    Some(mut s) if cost < s.low_cost => {
+                        s.low_cost = cost;
+                        s.low_tick = t;
+                        st.stall = Some(s);
+                    }
+                    Some(s) if t - s.low_tick >= STALL_TICKS => {
+                        st.stall = None;
+                        stalled = Some(aim);
+                    }
+                    Some(_) => {}
+                    // Cleared by a gap or a change, or never set: "the
+                    // current call establishes the new low".
+                    None => {
+                        st.stall = Some(Stall {
+                            destination: d,
+                            keep_away,
+                            target,
+                            low_cost: cost,
+                            low_tick: t,
+                        })
+                    }
+                }
+            }
+        }
+        if let Some(aim) = stalled {
+            if !contact {
+                let h = aim
+                    .and_then(|a| heading_to(centre, a))
+                    .unwrap_or(view.me.heading);
+                st.blocks.push(block_ahead(centre, h, r, t));
+                command = self.plan(view, d, keep_away, escape).command;
+            }
+        }
+        // 5. Remember the call.
+        self.state.last_call = Some((t, command.target_speed > 0.0));
+        command
+    }
+}
+
 impl Controller for ScoutController {
-    /// Checkpoint 1: holds still and remembers the call (§8 step 5).
     fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
         // "It draws from no random stream" (§1.4): the simulator lends it
         // none, and it never asks.
         let _ = draws;
-        let command = MoveCommand {
-            target_speed: 0.0,
-            turn: 0.0,
-        };
-        self.state.last_call = Some((view.tick, command.target_speed > 0.0));
-        command
+        self.call(view)
     }
 
     fn replay_state(&self) -> Vec<u64> {

@@ -10,6 +10,7 @@
 
 use super::*;
 use crate::field::Field;
+use crate::orders::ScoutOrder;
 use crate::reference;
 use std::cell::Cell;
 
@@ -246,4 +247,242 @@ fn a_scout_construction_failure_leaves_other_attempts_independent() {
     );
     // Nothing from the failed phase was placed.
     assert!(s.units.is_empty());
+}
+
+// ------------------------------- the fixed controller in play (§12) ---
+
+/// The fixed controller and its uncached reference, run side by side: every
+/// call must give the same command and the same declared state (scout-1
+/// §9: "The build compares the cached implementation against an uncached
+/// one, declared state included").
+struct Twin {
+    cached: krobots_scout::ScoutController,
+    uncached: krobots_scout::ScoutController,
+}
+
+fn twin(setup: &UnitSetup) -> Box<dyn Controller> {
+    Box::new(Twin {
+        cached: krobots_scout::ScoutController::new(setup),
+        uncached: krobots_scout::ScoutController::uncached(setup),
+    })
+}
+
+impl Controller for Twin {
+    fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
+        let a = self.cached.command(view, draws);
+        let b = self.uncached.command(view, draws);
+        assert_eq!(
+            (a.target_speed.to_bits(), a.turn.to_bits()),
+            (b.target_speed.to_bits(), b.turn.to_bits()),
+            "tick {} scout {}",
+            view.tick,
+            view.me.roster_index
+        );
+        assert_eq!(self.cached.replay_state(), self.uncached.replay_state());
+        a
+    }
+    fn replay_state(&self) -> Vec<u64> {
+        self.cached.replay_state()
+    }
+}
+
+/// A team whose own units hold still (and, with `draws`, draw a word on
+/// every call) and whose coach gives scripted orders.
+struct Scripted {
+    name: &'static str,
+    draws: bool,
+    script: Vec<(u32, usize, Order)>,
+}
+
+struct Drawing {
+    draws: bool,
+}
+
+impl Controller for Drawing {
+    fn command(&mut self, _: &View, d: &mut dyn Draws) -> MoveCommand {
+        if self.draws {
+            d.next_u64();
+        }
+        MoveCommand::default()
+    }
+}
+
+struct ScriptCoach {
+    script: Vec<(u32, usize, Order)>,
+}
+
+impl Coach for ScriptCoach {
+    fn orders(&mut self, view: &CoachView, slots: &mut [Option<Order>], _: &mut dyn Draws) {
+        for (t, k, o) in &self.script {
+            if *t == view.tick {
+                slots[*k] = Some(*o);
+            }
+        }
+    }
+}
+
+impl TeamProgram for Scripted {
+    fn name(&self) -> &str {
+        self.name
+    }
+    fn version(&self) -> &str {
+        "1"
+    }
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        assert_ne!(setup.spec.kind, UnitKind::Scout);
+        Box::new(Drawing { draws: self.draws })
+    }
+    fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
+        Some(Box::new(ScriptCoach {
+            script: self.script.clone(),
+        }))
+    }
+}
+
+fn go(x: f64, y: f64, keep_away: bool) -> Order {
+    Order::Scout(ScoutOrder::GoTo {
+        point: Vec2::new(x, y),
+        keep_away,
+    })
+}
+
+/// Swarm at gate 1 with `script`, against Swarm at gate 2 with
+/// `opponent`, every scout running the twin.
+fn scripted(
+    script: Vec<(u32, usize, Order)>,
+    opponent: Vec<(u32, usize, Order)>,
+    name: &'static str,
+    draws: bool,
+) -> Segment {
+    let entry = |gate, entrant, script| TeamEntry {
+        entrant,
+        gate,
+        roster: reference::swarm(),
+        program: Box::new(Scripted {
+            name,
+            draws,
+            script,
+        }),
+    };
+    let mut s = Segment::new(
+        Rules::ref9(),
+        Field::crossroads(),
+        vec![entry(1, 1, script), entry(2, 2, opponent)],
+        9,
+    )
+    .expect("valid");
+    s.scout_factory = twin;
+    s
+}
+
+fn unit(s: &Segment, gate: u32, k: usize) -> UnitSummary {
+    s.units()
+        .into_iter()
+        .find(|u| u.gate == gate && u.roster_index == k)
+        .expect("deployed")
+}
+
+/// Head-on friendly traffic: two scouts sent through each other's places
+/// along one line meet, sort it out by right of way and contact blocks,
+/// and both arrive.
+#[test]
+fn head_on_scouts_both_arrive() {
+    let (west, east) = (Vec2::new(260.0, 500.0), Vec2::new(540.0, 500.0));
+    let mut s = scripted(
+        vec![
+            (0, 0, go(west.x, west.y, false)),
+            (0, 1, go(east.x, east.y, false)),
+            (400, 0, go(east.x, east.y, false)),
+            (400, 1, go(west.x, west.y, false)),
+        ],
+        Vec::new(),
+        "a",
+        false,
+    );
+    let mut closest = f64::INFINITY;
+    while s.tick() < 1400 {
+        s.step();
+        if s.tick() > 400 {
+            closest = closest.min(unit(&s, 1, 0).pos.dist(unit(&s, 1, 1).pos));
+        }
+    }
+    assert!(closest <= 7.0, "they met: {closest}");
+    let (a, b) = (unit(&s, 1, 0), unit(&s, 1, 1));
+    assert!(a.pos.dist(east) <= 0.5 && a.speed == 0.0, "{:?}", a.pos);
+    assert!(b.pos.dist(west) <= 0.5 && b.speed == 0.0, "{:?}", b.pos);
+}
+
+/// The scouts of both teams roam with keep-away on and off near each
+/// other's.
+fn roaming() -> Vec<(u32, usize, Order)> {
+    vec![
+        (0, 0, go(600.0, 600.0, true)),
+        (0, 1, go(600.0, 300.0, false)),
+        (0, 2, go(450.0, 470.0, true)),
+        (100, 3, go(700.0, 820.0, false)),
+        (200, 0, Order::Scout(ScoutOrder::Recall)),
+        (200, 2, go(450.0, 470.0, false)),
+    ]
+}
+
+/// Cached and uncached agree on every call (the twin) under reordered
+/// storage; the scouts draw nothing; and the result is independent of the
+/// order units are stored in.
+#[test]
+fn cached_and_uncached_agree_under_reordered_storage() {
+    let run = |key: Option<u64>| {
+        let mut s = scripted(roaming(), roaming(), "a", false);
+        while s.tick() < 400 {
+            if let Some(k) = key {
+                s.permute_units(k ^ u64::from(s.tick()));
+            }
+            s.step();
+        }
+        assert!(s.failure().is_none());
+        // No scout has a stream; nothing was drawn for one.
+        assert!(s.draws().is_empty(), "nobody drew");
+        s
+    };
+    let plain = run(None);
+    let shuffled = run(Some(0x5eed));
+    assert_eq!(plain.state_hash(), shuffled.state_hash());
+    assert_eq!(plain.controller_states(), shuffled.controller_states());
+    // The scouts went somewhere.
+    assert!(
+        plain
+            .units()
+            .iter()
+            .filter(|u| u.speed > 0.0 || u.roster_index < 6)
+            .count()
+            > 0
+    );
+}
+
+/// Identical behaviour across team programs: two programs that differ in
+/// name and in their own controllers' draws, giving the same orders, field
+/// scouts that do exactly the same.
+#[test]
+fn the_fixed_controller_is_the_same_under_any_team_program() {
+    let run = |name, draws| {
+        let mut s = scripted(roaming(), roaming(), name, draws);
+        let mut trace = Vec::new();
+        while s.tick() < 300 {
+            s.step();
+            trace.push(
+                s.units()
+                    .iter()
+                    .filter(|u| u.roster_index < 6)
+                    .map(|u| (u.gate, u.roster_index, u.pos.x.to_bits(), u.pos.y.to_bits()))
+                    .collect::<Vec<_>>(),
+            );
+        }
+        (trace, s.controller_states(), s.draws().len())
+    };
+    let (a, states_a, draws_a) = run("alpha", false);
+    let (b, states_b, draws_b) = run("beta", true);
+    assert_eq!(draws_a, 0);
+    assert!(draws_b > 0, "beta's own controllers drew");
+    assert_eq!(a, b);
+    // The scouts' declared states agree (the others declare nothing).
+    assert_eq!(states_a, states_b);
 }
