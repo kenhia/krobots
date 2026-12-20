@@ -171,6 +171,20 @@ impl ScoutState {
     }
 }
 
+/// What the last call's plan chose, for inspection by tests and tools. It
+/// is derived from the view and the declared state on every call, so it is
+/// neither state nor declared (§9).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Inspection {
+    /// Whether the scout was in escape mode.
+    pub escape: bool,
+    /// The target node and `cost(S)` of a grid route; `None` for a direct
+    /// route, no start node, or a call that did not plan (yielding).
+    pub target: Option<(Node, u64)>,
+    /// The aim point, if there was a route.
+    pub aim: Option<Vec2>,
+}
+
 /// The fixed controller for one XS spec scout.
 #[derive(Clone, Debug)]
 pub struct ScoutController {
@@ -178,6 +192,8 @@ pub struct ScoutController {
     /// The caches §9 permits, or `None` for the uncached reference the
     /// build compares against.
     cache: Option<Cache>,
+    /// The last call's plan, as it was used.
+    inspection: Inspection,
 }
 
 impl ScoutController {
@@ -190,7 +206,23 @@ impl ScoutController {
         Self {
             state: ScoutState::default(),
             cache: Some(Cache::default()),
+            inspection: Inspection::default(),
         }
+    }
+
+    /// An uncached controller resumed from a declared state: the state a
+    /// replay restores. Its next call is the call a controller holding
+    /// `state` would make.
+    pub fn resumed(setup: &UnitSetup, state: ScoutState) -> Self {
+        Self {
+            state,
+            ..Self::uncached(setup)
+        }
+    }
+
+    /// What the last call's plan chose.
+    pub fn inspection(&self) -> Inspection {
+        self.inspection
     }
 
     /// The same controller without its caches: every call evaluated afresh
@@ -288,6 +320,7 @@ impl ScoutController {
         let centre = view.me.pos;
         let r = view.spec.radius;
         let Some((d, keep_away)) = destination(view) else {
+            self.inspection = Inspection::default();
             self.state.last_call = Some((t, false));
             return HOLD;
         };
@@ -325,6 +358,7 @@ impl ScoutController {
         let yielding = st.yield_end.is_some();
         let planned = (!yielding).then(|| self.plan(view, d, keep_away, escape));
         let mut command = planned.map_or(HOLD, |p| p.command);
+        let mut final_plan = planned;
         // 4. The stall tracker.
         let st = &mut self.state;
         let tracked = match planned {
@@ -378,10 +412,20 @@ impl ScoutController {
                     .and_then(|a| heading_to(centre, a))
                     .unwrap_or(view.me.heading);
                 st.blocks.push(block_ahead(centre, h, r, t));
-                command = self.plan(view, d, keep_away, escape).command;
+                let again = self.plan(view, d, keep_away, escape);
+                command = again.command;
+                final_plan = Some(again);
             }
         }
         // 5. Remember the call.
+        self.inspection = Inspection {
+            escape,
+            target: final_plan.and_then(|p| match p.route {
+                Route::Grid { target, cost } => Some((target, cost)),
+                _ => None,
+            }),
+            aim: final_plan.and_then(|p| p.aim),
+        };
         self.state.last_call = Some((t, command.target_speed > 0.0));
         command
     }

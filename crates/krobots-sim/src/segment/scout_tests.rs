@@ -12,6 +12,7 @@ use super::*;
 use crate::field::Field;
 use crate::orders::ScoutOrder;
 use crate::reference;
+use crate::unit::UnitChoice;
 use std::cell::Cell;
 
 /// A team whose controllers stand still, one of which may panic.
@@ -59,6 +60,13 @@ thread_local! {
     /// Where the test scout factory fails: an operation, a tick and a roster
     /// position (every team's scout at that position).
     static SCOUT_PANIC: Cell<Option<(Operation, u32, usize)>> = const { Cell::new(None) };
+    /// For a declaration fault: whether it is the declaration after an
+    /// execution (true) or the one straight after construction (false).
+    static DECLARE_AFTER_CALL: Cell<bool> = const { Cell::new(false) };
+    /// Construction attempts: by the test scout factory, and by the
+    /// [`Counted`] team factories.
+    static SCOUT_BUILDS: Cell<u32> = const { Cell::new(0) };
+    static TEAM_BUILDS: Cell<u32> = const { Cell::new(0) };
 }
 
 /// The fixed controller, failing where [`SCOUT_PANIC`] says.
@@ -73,6 +81,8 @@ fn faulty_scout(setup: &UnitSetup) -> Box<dyn Controller> {
         k,
         plan,
         tick: deploys,
+        called: false,
+        after_call: DECLARE_AFTER_CALL.with(Cell::get),
         inner: krobots_scout::ScoutController::new(setup),
     })
 }
@@ -82,20 +92,30 @@ struct Faulty {
     plan: Option<(Operation, u32, usize)>,
     /// The current tick: the deployment tick, then each call's.
     tick: u32,
+    /// Whether the controller has been called.
+    called: bool,
+    /// Which declaration on the planned tick fails.
+    after_call: bool,
     inner: krobots_scout::ScoutController,
 }
 
 impl Controller for Faulty {
     fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
         self.tick = view.tick;
+        self.called = true;
         if self.plan == Some((Operation::Controller, view.tick, self.k)) {
             panic!("scout execution");
         }
         self.inner.command(view, draws)
     }
     fn replay_state(&self) -> Vec<u64> {
-        if self.plan == Some((Operation::DeclareController, self.tick, self.k)) {
-            panic!("scout declaration");
+        if self.plan == Some((Operation::DeclareController, self.tick, self.k))
+            && self.called == self.after_call
+        {
+            if self.called {
+                panic!("scout declaration after execution");
+            }
+            panic!("scout declaration after construction");
         }
         self.inner.replay_state()
     }
@@ -109,6 +129,7 @@ fn segment(
     team_panic: Option<(u32, usize)>,
 ) -> Segment {
     SCOUT_PANIC.with(|c| c.set(scout_panic));
+    DECLARE_AFTER_CALL.with(|c| c.set(false));
     let entry = |gate, entrant, roster| TeamEntry {
         entrant,
         gate,
@@ -180,26 +201,58 @@ fn scouts_run_the_fixed_controller_without_a_stream() {
 /// both teams' scouts fail in the same phase.
 #[test]
 fn a_fixed_controller_failure_is_a_league_failure() {
-    for (operation, tick, k) in [
+    for (operation, tick, k, after_call, message) in [
         // Roster position 2 deploys on tick 4 in both teams.
-        (Operation::BuildController, 4, 2),
-        // Its declaration straight after construction.
-        (Operation::DeclareController, 2, 1),
-        (Operation::Controller, 30, 0),
-        // Its declaration after an execution.
-        (Operation::DeclareController, 31, 3),
+        (
+            Operation::BuildController,
+            4,
+            2,
+            false,
+            "scout construction",
+        ),
+        // Position 1 deploys on tick 2 and is first called on tick 2: its
+        // declaration straight after construction, and the one after
+        // that first execution, on the same tick.
+        (
+            Operation::DeclareController,
+            2,
+            1,
+            false,
+            "scout declaration after construction",
+        ),
+        (
+            Operation::DeclareController,
+            2,
+            1,
+            true,
+            "scout declaration after execution",
+        ),
+        (Operation::Controller, 30, 0, false, "scout execution"),
+        (
+            Operation::DeclareController,
+            31,
+            3,
+            true,
+            "scout declaration after execution",
+        ),
     ] {
         let mut s = segment(Some((operation, tick, k)), None);
+        DECLARE_AFTER_CALL.with(|c| c.set(after_call));
         play_out(&mut s);
         let f = s.failure().expect("failed").clone();
         assert_eq!(
             (f.tick, f.gate, f.operation, f.roster_index),
             (tick, 1, operation, Some(k)),
-            "{operation:?}"
+            "{operation:?} {after_call}"
         );
         assert_eq!(f.program.as_deref(), Some("scout-1"));
         assert!(f.league);
-        assert!(!f.message.is_empty());
+        assert!(f.message.contains(message), "{}", f.message);
+        // A construction-time declaration fault places nothing from that
+        // phase; an execution-time one fails after the unit was placed.
+        if (operation, after_call) == (Operation::DeclareController, false) {
+            assert!(!s.units.iter().any(|u| u.roster_index == k && u.team.0 == 1));
+        }
         assert_eq!(s.tick(), tick, "the failed tick is not completed");
         assert!(!s.scored());
         assert!(s.ending().is_none());
@@ -247,6 +300,94 @@ fn a_scout_construction_failure_leaves_other_attempts_independent() {
     );
     // Nothing from the failed phase was placed.
     assert!(s.units.is_empty());
+}
+
+/// A team whose factory panics at roster position `fail` (if any), counting
+/// every call made to it.
+struct Counted {
+    fail: Option<usize>,
+}
+
+impl TeamProgram for Counted {
+    fn name(&self) -> &str {
+        "counted"
+    }
+    fn version(&self) -> &str {
+        "1"
+    }
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        TEAM_BUILDS.with(|c| c.set(c.get() + 1));
+        if self.fail == Some(setup.roster_index) {
+            panic!("team factory");
+        }
+        Box::new(StillUnit {
+            k: setup.roster_index,
+            panic: None,
+        })
+    }
+}
+
+fn counting_scout(setup: &UnitSetup) -> Box<dyn Controller> {
+    SCOUT_BUILDS.with(|c| c.set(c.get() + 1));
+    Box::new(krobots_scout::ScoutController::new(setup))
+}
+
+/// B1 (ruleset 8, K1): with every unit deploying on tick 0, a team factory
+/// failing at roster position 0 is never invoked again for that team's
+/// position 2, but the fixed controller is still built for its scout at
+/// position 1, and the other team's factory still runs for both of its
+/// units. The same attempts are made, and the same failure reported, with
+/// the teams stored in either order.
+#[test]
+fn a_team_factory_failure_does_not_skip_a_later_scout_at_its_gate() {
+    let roster = || {
+        Roster::from_groups(
+            "Factory order",
+            vec![
+                (1, reference::skirmisher()),
+                (1, UnitChoice::Scout),
+                (1, reference::skirmisher()),
+            ],
+        )
+    };
+    for reversed in [false, true] {
+        SCOUT_BUILDS.with(|c| c.set(0));
+        TEAM_BUILDS.with(|c| c.set(0));
+        let mut rules = Rules::ref9();
+        rules.params.deployment_interval = 0;
+        let mut entries = vec![
+            TeamEntry {
+                entrant: 11,
+                gate: 1,
+                roster: roster(),
+                program: Box::new(Counted { fail: Some(0) }),
+            },
+            TeamEntry {
+                entrant: 22,
+                gate: 2,
+                roster: roster(),
+                program: Box::new(Counted { fail: None }),
+            },
+        ];
+        if reversed {
+            entries.reverse();
+        }
+        let mut s = Segment::new(rules, Field::crossroads(), entries, 5).expect("valid");
+        s.scout_factory = counting_scout;
+        s.step();
+        let f = s.failure().expect("failed").clone();
+        assert_eq!(
+            (f.tick, f.gate, f.operation, f.roster_index, f.league),
+            (0, 1, Operation::BuildController, Some(0), false),
+            "reversed {reversed}"
+        );
+        assert_eq!(f.program.as_deref(), Some("counted"));
+        // Gate 1: position 0 only (position 2 is never asked); gate 2:
+        // positions 0 and 2. Both scouts are built.
+        assert_eq!(TEAM_BUILDS.with(Cell::get), 3, "reversed {reversed}");
+        assert_eq!(SCOUT_BUILDS.with(Cell::get), 2, "reversed {reversed}");
+        assert!(s.units.is_empty());
+    }
 }
 
 // ------------------------------- the fixed controller in play (§12) ---
@@ -382,6 +523,191 @@ fn unit(s: &Segment, gate: u32, k: usize) -> UnitSummary {
         .expect("deployed")
 }
 
+/// Deployment on a previously observed closed friendly pad, in play (B2):
+/// Scout net at gate 1, its scout 0 sent east from its pad at (195, 405),
+/// leaves protection on tick 10 and on tick 11 sees scout 6's pad at
+/// (165, 465) closed (it opens on tick 12). Scout 6 deploys on that pad on
+/// tick 12 while pads 7 and later remain closed, and leaves it for its
+/// destination.
+#[test]
+fn a_scout_deploys_off_a_pad_an_earlier_scout_saw_closed() {
+    let pad6 = Vec2::new(165.0, 465.0);
+    let d6 = Vec2::new(300.0, 560.0);
+    let program = |script| -> Box<dyn TeamProgram> {
+        Box::new(Scripted {
+            name: "net",
+            draws: false,
+            script,
+        })
+    };
+    let mut s = Segment::new(
+        Rules::ref9(),
+        Field::crossroads(),
+        vec![
+            TeamEntry {
+                entrant: 1,
+                gate: 1,
+                roster: reference::scout_net(),
+                program: program(vec![
+                    (0, 0, go(400.0, 405.0, false)),
+                    (0, 6, go(d6.x, d6.y, false)),
+                ]),
+            },
+            TeamEntry {
+                entrant: 3,
+                gate: 3,
+                roster: reference::swarm(),
+                program: program(Vec::new()),
+            },
+        ],
+        9,
+    )
+    .expect("valid");
+    s.scout_factory = twin;
+    let gate1 = |s: &Segment| s.teams.iter().position(|t| t.id.0 == 1).unwrap();
+    {
+        let team = &s.teams[gate1(&s)];
+        assert_eq!(team.entries[0].pad, Vec2::new(195.0, 405.0));
+        assert_eq!(team.entries[6].pad, pad6);
+        assert_eq!(team.entries[6].deploys_on, 12);
+    }
+    while s.tick() < 12 {
+        s.step();
+    }
+    // After tick 11: the team picture records pad 6 seen closed, never open.
+    let team = &s.teams[gate1(&s)];
+    let seen = team
+        .view
+        .pads
+        .iter()
+        .find(|p| p.disc.centre == pad6)
+        .expect("pad 6 observed");
+    assert_eq!((seen.seen_closed, seen.seen_open), (11, None));
+    // Tick 12: scout 6 deploys there, later pads still closed.
+    s.step();
+    assert!(team_entries_later_closed(&s, 12));
+    assert!(s.units.iter().any(|u| u.team.0 == 1 && u.roster_index == 6));
+    while s.tick() < 400 {
+        s.step();
+    }
+    assert!(s.failure().is_none());
+    let u = unit(&s, 1, 6);
+    assert!(u.pos.dist(d6) <= 0.5 && u.speed == 0.0, "{:?}", u.pos);
+}
+
+/// Whether gate 1's pads deploying after `t` remain to be opened.
+fn team_entries_later_closed(s: &Segment, t: u32) -> bool {
+    let team = s.teams.iter().find(|t| t.id.0 == 1).unwrap();
+    team.entries.iter().filter(|e| e.deploys_on > t).count() >= 10
+}
+
+thread_local! {
+    /// Gate 1 scout 0's calls under [`recording`]: tick, the order in its
+    /// view, its command, and the command the same controller state would
+    /// give under the original order.
+    static CALLS: std::cell::RefCell<Vec<(u32, Order, MoveCommand, MoveCommand)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The twin, recording gate 1's scout 0 (its gate rectangle starts at
+/// x = 30).
+struct Recording {
+    inner: Twin,
+    gate1_scout0: bool,
+    original: Order,
+}
+
+fn recording(setup: &UnitSetup) -> Box<dyn Controller> {
+    Box::new(Recording {
+        inner: Twin {
+            cached: krobots_scout::ScoutController::new(setup),
+            uncached: krobots_scout::ScoutController::uncached(setup),
+        },
+        gate1_scout0: setup.roster_index == 0 && setup.arena.gate.min.x == 30.0,
+        original: go(600.0, 600.0, false),
+    })
+}
+
+impl Controller for Recording {
+    fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
+        let mut other = self.inner.uncached.clone();
+        let c = self.inner.command(view, draws);
+        if self.gate1_scout0 {
+            let original = self.original;
+            let alt = other.command(
+                &View {
+                    order: &original,
+                    ..*view
+                },
+                draws,
+            );
+            CALLS.with(|l| l.borrow_mut().push((view.tick, *view.order, c, alt)));
+        }
+        c
+    }
+    fn replay_state(&self) -> Vec<u64> {
+        self.inner.replay_state()
+    }
+}
+
+/// A replacement accepted during a stun is acted on at reboot (B5, §12):
+/// gate 1's scout 0, travelling to (600, 600), is stunned on tick 30; the
+/// coach replaces its order on tick 40; it is not called while stunned,
+/// and its first call, on the reboot tick, acts on the replacement.
+#[test]
+fn a_replacement_during_a_stun_is_acted_on_at_reboot() {
+    CALLS.with(|l| l.borrow_mut().clear());
+    let back = go(250.0, 470.0, false);
+    let mut s = scripted(
+        vec![(0, 0, go(600.0, 600.0, false)), (40, 0, back)],
+        Vec::new(),
+        "a",
+        false,
+    );
+    s.scout_factory = recording;
+    s.script_hits([ScriptedHit {
+        tick: 30,
+        gate: 1,
+        roster_index: 0,
+        power: 99,
+    }]);
+    while s.tick() < 400 {
+        s.step();
+    }
+    assert!(s.failure().is_none());
+    let life: Vec<(u32, Change)> = s
+        .events()
+        .iter()
+        .filter(|e| e.gate == 1 && e.roster_index == 0)
+        .map(|e| (e.tick, e.change))
+        .collect();
+    let reboot = life
+        .iter()
+        .find(|e| e.1 == Change::Rebooted)
+        .expect("rebooted")
+        .0;
+    assert_eq!(life[0], (30, Change::Stunned));
+    assert!(s.order_records().iter().any(|r| r.tick == 40
+        && r.gate == 1
+        && r.roster_index == 0
+        && r.order == back
+        && r.outcome == crate::orders::OrderOutcome::Accepted));
+    let calls = CALLS.with(|l| l.borrow().clone());
+    // Called up to and on the stun's tick (hits land after the call), then
+    // not until the reboot tick.
+    assert!(
+        calls.iter().all(|c| c.0 <= 30 || c.0 >= reboot),
+        "{:?}",
+        calls.iter().map(|c| c.0).collect::<Vec<_>>()
+    );
+    let first = calls.iter().find(|c| c.0 >= reboot).expect("called again");
+    assert_eq!(first.0, reboot);
+    assert_eq!(first.1, back, "the replacement is in its view");
+    assert_ne!(first.2, first.3, "and its command follows it");
+    let u = unit(&s, 1, 0);
+    assert!(u.pos.dist(Vec2::new(250.0, 470.0)) <= 0.5, "{:?}", u.pos);
+}
+
 /// Head-on friendly traffic: two scouts sent through each other's places
 /// along one line meet, sort it out by right of way and contact blocks,
 /// and both arrive.
@@ -427,7 +753,8 @@ fn roaming() -> Vec<(u32, usize, Order)> {
 
 /// Cached and uncached agree on every call (the twin) under reordered
 /// storage; the scouts draw nothing; and the result is independent of the
-/// order units are stored in.
+/// order units are stored in. A segment-prefix comparison: the first 400
+/// ticks.
 #[test]
 fn cached_and_uncached_agree_under_reordered_storage() {
     let run = |key: Option<u64>| {
@@ -447,20 +774,30 @@ fn cached_and_uncached_agree_under_reordered_storage() {
     let shuffled = run(Some(0x5eed));
     assert_eq!(plain.state_hash(), shuffled.state_hash());
     assert_eq!(plain.controller_states(), shuffled.controller_states());
-    // The scouts went somewhere.
-    assert!(
-        plain
-            .units()
-            .iter()
-            .filter(|u| u.speed > 0.0 || u.roster_index < 6)
-            .count()
-            > 0
-    );
+    // Every ordered scout (positions 0 to 3 of both teams) went somewhere:
+    // more than 50 m from its launch pad by tick 400.
+    let mut moved = 0;
+    for team in &plain.teams {
+        for u in plain.units.iter().filter(|u| u.team == team.id) {
+            if u.roster_index < 4 {
+                let pad = team.entries[u.roster_index].pad;
+                assert!(
+                    u.body.pos.dist(pad) > 50.0,
+                    "gate {} scout {} stayed near its pad",
+                    team.id.0,
+                    u.roster_index
+                );
+                moved += 1;
+            }
+        }
+    }
+    assert_eq!(moved, 8);
 }
 
 /// Identical behaviour across team programs: two programs that differ in
 /// name and in their own controllers' draws, giving the same orders, field
-/// scouts that do exactly the same.
+/// scouts that do exactly the same. A segment-prefix comparison: the first
+/// 300 ticks.
 #[test]
 fn the_fixed_controller_is_the_same_under_any_team_program() {
     let run = |name, draws| {

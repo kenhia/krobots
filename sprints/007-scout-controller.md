@@ -211,13 +211,17 @@ specification: `world.rs` is §4 (blockers, threats, the clearance and
 temperature tests), `grid.rs` §5, `plan.rs` §6 with the caches of §9,
 `motion.rs` §7, and `lib.rs` §3, §8 and the declared state.
 
-- **Two implementations, one behaviour.** `ScoutController::new` is the
-  cached controller the simulator builds; `ScoutController::uncached`
-  evaluates every call afresh. Every bench case runs both side by side
+- **Cached against uncached.** `ScoutController::new` is the cached
+  controller the simulator builds; `ScoutController::uncached` rebuilds the
+  graph on every call and finds its target and costs by exhaustive search.
+  It shares the grid construction, heat pruning, route walk, movement and
+  state machine, so it checks the caches and the early-ending searches,
+  not the whole specification; the brute-force layer and heat-map tests
+  check the pruning independently. Every bench case runs both side by side
   and requires identical command bits and identical declarations on every
-  call, and two segment tests replace the simulator's scout factory with
-  that twin (under reordered storage, and under two different team
-  programs).
+  call, and two segment-prefix tests replace the simulator's scout factory
+  with that twin (the first 400 ticks under reordered storage, and the
+  first 300 under two different team programs).
 - **What is cached**, each entry a pure function of the words it is keyed
   on: the grid; the base layer (discovered blocks and pads) and the whole
   layer, by every blocker's words; the heat map (hot nodes, cold edges)
@@ -254,14 +258,75 @@ against the real Crossroads field; the segment cases are in
 
 Things the build had to read closely, none of them a guess:
 
-- A deploying scout can never have observed its own later pads closed
-  under ref-11 values: protection (60 ticks) outlasts the last deployment
-  of a full 24-unit roster (tick 46). The §12 case "deployment on a
-  previously observed closed friendly pad" is therefore a bench case, with
-  the picture written to record every own pad closed; it holds for each
-  of Swarm's six scouts.
+- Friendly units can observe closed pads after leaving protection. The
+  bench supplies a deliberately stale picture to test schedule precedence.
+  A segment case checks discovery by an earlier scout and deployment of a
+  later scout while further pads remain closed. (Corrected at the
+  checkpoint 2 review, B2: this paragraph first said the case could not
+  arise, forgetting that protection ends on leaving the gate.)
 - The 4 m wall case is a direct route (11 m, clear at `r`), as §6 intends.
 - Exactly 160 m: the scout at `(494.75, 465)` escapes to the node
   `(495, 465)`, exactly 160 m from the threat and so cold, 0.25 m away.
 
 `just check`: green, 499 tests (464 at the fixes commit), 1 min 29 s.
+
+### Checkpoint 2 review and fixes
+
+The overseer and Astra reviewed checkpoint 2 (handoff korg:5605). Astra's
+reply and the brief are `planning/scout-controller/reviews/s007-cp2-astra.md`
+and `s007-cp2-brief.md`. They accepted the controller against §3 to §9 and
+the three early-ending optimisations as exact. One defect and six weak
+tests, fixed in one commit:
+
+- **B1** (blocking) A team factory failure no longer `break`s out of the
+  team's deployments: a per-team flag skips only the team factory's later
+  calls, so a later scout at that gate is still built (ruleset §8 K1). A
+  test deploys a failing team unit, a scout and another team unit on one
+  tick, counts every construction attempt, and gets the same failure with
+  the teams stored in either order. It fails on the old code. The
+  injected-fault test now tells the declaration straight after
+  construction from the one after execution on the same tick.
+- **B2** The paragraph above that said a scout could not see its own later
+  pads closed was wrong, and is corrected. A Scout net segment case now
+  checks it: scout 0 sees scout 6's pad closed on tick 11, and scout 6
+  deploys there on tick 12 and arrives.
+- **B3** Competing threats use Astra's fixture: the target `(955, 345)`,
+  cost 110, wins the northern tie, under both contact orders. The all-hot
+  case starts away from the gap and pins the lowest of four farthest
+  nodes. Moving one threat 2 m leaves every node hot but moves the target.
+- **B4** The flag-only escape starts 15 m inside the hot region and comes
+  back to `D` with the threat still observed. New cases: a yield cancelled
+  by entering escape (`yield_end` clears, `last_yield_start` survives), and
+  a flag flip that keeps an existing contact block.
+- **B5** A scripted-hit segment: the coach replaces the order during the
+  stun, and the reboot-tick call has the replacement in its view and a
+  different command from the old order's. The stall's block direction is
+  pinned toward the aim point. Its command equals a fresh plan from a
+  controller resumed with that block.
+- **B6** The roaming test requires every ordered scout more than 50 m from
+  its pad. The two whole-segment comparisons are described as
+  segment-prefix comparisons (400 and 300 ticks).
+- **B7** Stunned blockers: each size class's contact just inside its
+  clearance forces a grid route at age 149 and not at 150. Just outside
+  that clearance it never blocks. A disabled contact blocks nothing. A
+  protected active contact blocks nothing and is a threat with
+  keep-away on.
+- **B8** The uncached twin is described for what it checks (above).
+
+The controller gains two read-only additions for these tests:
+`ScoutController::inspection` (what the last plan chose, which is neither
+state nor declared) and `ScoutController::resumed` (an uncached
+controller restored from a declared state). No strengthened test exposed
+a controller defect.
+
+**Council clarifications added during sprint 007.** Claude and Astra agree
+on all five; Ken has not ruled on any of them:
+
+1. to 3. are the checkpoint 1 rulings above, awaiting Ken's review.
+4. Scout specification §4 item 4: an observed XS contact uses
+   `mechanics.catalogue.scout.radius`, and S, M and L use the catalogue
+   chassis radius of their size class.
+5. Scout specification §3: two destinations are the same exactly when
+   their coordinates' bits are equal, whichever order forms supplied them.
+
+`just check`: green, 505 tests.

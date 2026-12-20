@@ -97,6 +97,12 @@ All path costs use integer arithmetic.
   escape mode, in which case the existing cancellation rule applies (§8).
   Temporary blocks are kept. The stall tracker is cleared (§8).
 
+[council] (sprint 007 checkpoint 2, clarification 2): In this section and
+§8, two destinations are the same exactly when the binary64 bits of their
+respective x and y coordinates are equal. Compare the effective
+destinations and keep-away settings, irrespective of the order forms that
+supplied them.
+
 ## 4. What the scout plans around
 
 **Blockers.** A blocker is a closed region the scout's footprint must not
@@ -116,7 +122,10 @@ enter. On tick `t` the blockers are:
    tick `s` with `t − s <` the ordinary configured reboot duration
    (`mechanics.params.reboot_ticks`, currently 150): a disc at the observed
    centre with the catalogue radius of its observed size class. Do not
-   infer the enemy's fitted recovery parts or actual return tick;
+   infer the enemy's fitted recovery parts or actual return tick.
+   [council] (sprint 007 checkpoint 2, clarification 1): For an observed
+   XS contact use `mechanics.catalogue.scout.radius`. For S, M and L use
+   the catalogue chassis radius of the observed size class;
 5. every unexpired temporary block (§8);
 6. in travelling mode, a friend occupying the destination (§6);
 7. the outside of the field.

@@ -12,12 +12,14 @@ use crate::field::Field;
 use crate::movement::Mobility;
 use crate::reference;
 use crate::sensing::published_blocks;
+use krobots_api::catalogue::{Chassis, SizeClass};
 use krobots_api::geom::Shape as FieldShape;
+use krobots_api::helpers::heading_to;
 use krobots_api::orders::ScoutOrder;
 use krobots_api::sensing::{
     ContactId, KnownObstacle, KnownPad, Observation, ObstacleId, TeamLabel, UnitState,
 };
-use krobots_scout::{ScoutController, ScoutState};
+use krobots_scout::{Node, ScoutController, ScoutState};
 
 /// A stream that is never to be drawn from.
 struct Forbidden;
@@ -197,14 +199,21 @@ impl Bench {
         });
     }
 
-    /// An enemy contact observed at `pos` on tick `tick` in `state`.
+    /// An enemy contact of size S observed at `pos` on tick `tick` in
+    /// `state`.
     fn enemy(&mut self, id: u32, pos: Vec2, tick: u32, state: UnitState) {
+        self.contact(id, pos, tick, state, SizeClass::S);
+    }
+
+    /// An enemy contact of size `size` observed at `pos` on tick `tick` in
+    /// `state`.
+    fn contact(&mut self, id: u32, pos: Vec2, tick: u32, state: UnitState, size: SizeClass) {
         self.picture.contacts.retain(|c| c.contact != ContactId(id));
         self.picture.contacts.push(Observation {
             contact: ContactId(id),
             pos,
             velocity: Vec2::default(),
-            size: crate::catalogue::SizeClass::S,
+            size,
             team: TeamLabel(1),
             state,
             tick,
@@ -248,6 +257,37 @@ impl Bench {
         for (id, p) in self.watched.clone() {
             self.enemy(id, p, self.t, ACTIVE);
         }
+        let (mut cached, mut uncached) = (self.cached.clone(), self.uncached.clone());
+        let (a, b) = self.with_view(|view| {
+            (
+                cached.command(view, &mut Forbidden),
+                uncached.command(view, &mut Forbidden),
+            )
+        });
+        (self.cached, self.uncached) = (cached, uncached);
+        assert_eq!(
+            (a.target_speed.to_bits(), a.turn.to_bits()),
+            (b.target_speed.to_bits(), b.turn.to_bits()),
+            "tick {}: cached {a:?}, uncached {b:?}",
+            self.t
+        );
+        assert_eq!(
+            self.cached.replay_state(),
+            self.uncached.replay_state(),
+            "tick {}",
+            self.t
+        );
+        a
+    }
+
+    /// The command `c` would give on the current tick, without playing it
+    /// (fresh enemy observations are not refreshed).
+    fn probe(&self, c: &mut ScoutController) -> MoveCommand {
+        self.with_view(|view| c.command(view, &mut Forbidden))
+    }
+
+    /// The scout's view on the current tick.
+    fn with_view<R>(&self, f: impl FnOnce(&View) -> R) -> R {
         let team = self.reports();
         let b = &self.bodies[0].body;
         let view = View {
@@ -273,21 +313,19 @@ impl Bench {
             order: &self.order,
             refused: None,
         };
-        let a = self.cached.command(&view, &mut Forbidden);
-        let b = self.uncached.command(&view, &mut Forbidden);
-        assert_eq!(
-            (a.target_speed.to_bits(), a.turn.to_bits()),
-            (b.target_speed.to_bits(), b.turn.to_bits()),
-            "tick {}: cached {a:?}, uncached {b:?}",
-            self.t
-        );
-        assert_eq!(
-            self.cached.replay_state(),
-            self.uncached.replay_state(),
-            "tick {}",
-            self.t
-        );
-        a
+        f(&view)
+    }
+
+    /// A controller for this scout resumed from `state`.
+    fn resumed(&self, state: ScoutState) -> ScoutController {
+        let setup = UnitSetup {
+            roster_index: self.k,
+            spec: &self.roster[self.k].spec,
+            roster: &self.roster,
+            arena: &self.arena,
+            mechanics: &self.mechanics,
+        };
+        ScoutController::resumed(&setup, state)
     }
 
     /// Plays one tick: a call, then the simulator's movement against the
@@ -367,6 +405,19 @@ fn go_to(x: f64, y: f64, keep_away: bool) -> Order {
 }
 
 const ACTIVE: UnitState = UnitState::Active { protected: false };
+
+/// The grid node at `(x, y)` (both `5 + 10n`).
+fn node(x: f64, y: f64) -> Node {
+    let at = |v: f64| ((v - 5.0) / 10.0) as u32;
+    assert_eq!(
+        (f64::from(at(x)) * 10.0 + 5.0, f64::from(at(y)) * 10.0 + 5.0),
+        (x, y)
+    );
+    Node {
+        row: at(y),
+        column: at(x),
+    }
+}
 
 /// The scout's figures, which the cases below are written against.
 #[test]
@@ -587,51 +638,81 @@ fn a_reacquired_threat_drives_the_scout_off_again() {
     assert!(b.me().pos.dist(enemy) >= 160.0);
 }
 
-/// Two competing threats: the scout escapes to a cold node, by least
-/// path cost from its start node.
+/// Two competing threats (B3): at rest at `(955, 455)` between threats
+/// 120 m west and 120 m east, both constrain the escape. The cold nodes
+/// with the least path cost are `(955, 345)` and `(955, 565)`, 110 straight
+/// north or south; the northern one is the lower node and wins the tie.
+/// The contact order does not matter.
 #[test]
 fn two_threats_drive_the_scout_to_a_cold_node() {
-    let start = Vec2::new(840.0, 840.0);
-    let mut b = Bench::new(start, 0.0, go_to(start.x, start.y, true));
-    let (e1, e2) = (Vec2::new(480.0, 840.0), Vec2::new(720.0, 880.0));
-    b.watched = vec![(1, e1), (2, e2)];
-    b.run(400, |b| b.holding() && b.me().pos != start);
-    let p = b.me().pos;
-    assert!(p.dist(e1) >= 160.0 && p.dist(e2) >= 160.0, "{p:?}");
+    let start = Vec2::new(955.0, 455.0);
+    let (west, east) = (Vec2::new(835.0, 455.0), Vec2::new(1075.0, 455.0));
+    for watched in [vec![(1, west), (2, east)], vec![(1, east), (2, west)]] {
+        let mut b = Bench::new(start, 0.0, go_to(start.x, start.y, true));
+        b.watched = watched;
+        b.step();
+        let i = b.cached.inspection();
+        assert!(i.escape);
+        assert_eq!(i.target, Some((node(955.0, 345.0), 110)));
+        b.run(400, |b| b.holding() && b.me().pos != start);
+        let p = b.me().pos;
+        assert!(p.dist(Vec2::new(955.0, 345.0)) <= 0.5, "{p:?}");
+        assert!(p.dist(west) >= 160.0 && p.dist(east) >= 160.0, "{p:?}");
+    }
 }
 
-/// A completely hot reachable component: the target is the node farthest
-/// from its nearest threat, and the scout arrives there and holds (§6
-/// *Arrival*: "in escape mode with no cold node in `R`").
+/// A completely hot reachable component (B3): threats on a 30 m lattice
+/// with the one at `(840, 840)` left out make every node hot, and the nodes
+/// farthest from their nearest threat are the four round the gap, each
+/// 25.5 m from two threats. The lowest of them, `(835, 835)`, is the
+/// target, wherever the scout starts; it arrives there and holds (§6
+/// *Arrival*: "in escape mode with no cold node in `R`"). Moving one threat
+/// by 2 m leaves every node hot, but changes which node is farthest, and the
+/// target is reconsidered.
 #[test]
 fn an_all_hot_component_sends_the_scout_as_far_as_it_can() {
-    let start = Vec2::new(840.0, 840.0);
+    let start = Vec2::new(755.0, 745.0);
+    let gap = Vec2::new(840.0, 840.0);
     let mut b = Bench::new(start, 0.0, go_to(start.x, start.y, true));
-    // Threats on a 30 m lattice make every node of the field hot. The one
-    // on the start is left out, so the nodes farthest from their nearest
-    // threat are the ones round the start.
-    let ring: Vec<Vec2> = (0..47)
+    let lattice: Vec<Vec2> = (0..47)
         .flat_map(|i| {
             (0..30).map(move |j| Vec2::new(30.0 + 30.0 * f64::from(i), 30.0 + 30.0 * f64::from(j)))
         })
-        .filter(|&p| p != start)
+        .filter(|&p| p != gap)
         .collect();
-    b.watched = ring
+    b.watched = lattice
         .iter()
         .enumerate()
         .map(|(n, &p)| (n as u32, p))
         .collect();
-    let mut moved = false;
-    b.run(400, |b| {
-        moved |= b.me().speed > 0.0;
-        moved && b.holding()
-    });
+    b.step();
+    let i = b.cached.inspection();
+    assert!(i.escape);
+    assert_eq!(i.target.map(|t| t.0), Some(node(835.0, 835.0)));
+    b.run(600, |b| b.holding() && b.me().pos.dist(gap) < 10.0);
     let held = b.me().pos;
-    assert!(held.dist(start) < 10.0, "{held:?}");
+    assert!(held.dist(Vec2::new(835.0, 835.0)) <= 0.5, "{held:?}");
     for _ in 0..10 {
         assert_eq!(b.step(), MoveCommand::default());
     }
     assert_eq!(b.me().pos, held);
+    // The threat at (810, 840) moves to (812, 840): (835, 835) and
+    // (835, 845) are now 23.5 m from it, and (845, 835) is the lowest of
+    // the farthest nodes. Every node is still hot.
+    let moved = b
+        .watched
+        .iter()
+        .position(|w| w.1 == Vec2::new(810.0, 840.0))
+        .unwrap();
+    b.watched[moved].1 = Vec2::new(812.0, 840.0);
+    b.step();
+    assert_eq!(
+        b.cached.inspection().target.map(|t| t.0),
+        Some(node(845.0, 835.0))
+    );
+    b.run(200, |b| {
+        b.holding() && b.me().pos.dist(Vec2::new(845.0, 835.0)) <= 0.5
+    });
 }
 
 /// The same destination with keep-away enabled and disabled: enabled,
@@ -775,12 +856,29 @@ fn a_stall_adds_a_block_and_plans_again() {
     assert_eq!(b.t, low + 60);
     assert!(b.state().blocks.is_empty());
     let centre = b.me().pos;
-    b.step();
+    // Pinned in place, the plan does not change between calls: the aim of
+    // the last call is the aim of the triggering call's first plan.
+    let aim = b.cached.inspection().aim.expect("a route");
+    let before = b.state().clone();
+    let first = b.last;
+    let c = b.call();
     let st = b.state().clone();
     assert_eq!(st.stall, None, "a trigger leaves the tracker clear");
     assert_eq!(st.blocks.len(), 1, "one stall block");
     assert_eq!(st.blocks[0].expires, low + 60 + 60);
-    assert!((st.blocks[0].centre.dist(centre) - 9.0).abs() < 1e-9);
+    // B5: 9 m from the centre toward the aim point.
+    let h = heading_to(centre, aim).unwrap();
+    assert_eq!(st.blocks[0].centre, centre + Vec2::from_heading(h) * 9.0);
+    // The command is the second plan's: a controller holding the block
+    // already, on the same view, gives the same command.
+    let mut fresh = b.resumed(ScoutState {
+        last_call: before.last_call,
+        ..st.clone()
+    });
+    assert_eq!(b.probe(&mut fresh), c);
+    assert_ne!(c, first, "the block changed the route");
+    b.last = c;
+    b.advance(Some(c));
     b.step();
     assert_eq!(b.state().stall.map(|s| s.low_tick), Some(low + 61));
 }
@@ -860,18 +958,27 @@ fn a_flag_only_replacement_while_travelling_or_stalled() {
     assert_eq!(flip.state().blocks.len(), 0);
 }
 
-/// Flag-only replacements while escaping and while yielding.
+/// Flag-only replacements while escaping and while yielding (B4).
 #[test]
 fn a_flag_only_replacement_while_escaping_or_yielding() {
-    // Escaping: switching keep-away off makes it travel to D at once.
-    let start = Vec2::new(494.75, 465.0);
-    let mut b = Bench::new(start, 0.0, go_to(start.x, start.y, true));
-    b.watched = vec![(1, Vec2::new(335.0, 465.0))];
-    assert_ne!(b.step(), MoveCommand::default(), "escaping");
-    b.order = go_to(start.x, start.y, false);
-    // Travelling now, to a destination it would never stop on with
-    // keep-away enabled.
-    b.run(100, |b| b.at_rest_on(start) && b.holding());
+    // Escaping: the destination is 15 m inside the hot region. With
+    // keep-away it escapes beyond 160 m; switched off, it travels back to D
+    // and rests there while the threat is still observed.
+    let enemy = Vec2::new(335.0, 465.0);
+    let d = Vec2::new(480.0, 465.0);
+    let mut b = Bench::new(d, 0.0, go_to(d.x, d.y, true));
+    b.watched = vec![(1, enemy)];
+    b.run(100, |b| b.holding() && b.me().pos != d);
+    assert!(b.me().pos.dist(enemy) >= 160.0);
+    b.order = go_to(d.x, d.y, false);
+    b.step();
+    assert!(!b.cached.inspection().escape);
+    b.run(200, |b| b.at_rest_on(d) && b.holding());
+    for _ in 0..20 {
+        assert_eq!(b.step(), MoveCommand::default());
+    }
+    assert!(b.at_rest_on(d));
+
     // Yielding: a flag-only replacement keeps the yield.
     let d = Vec2::new(400.0, 840.0);
     let mut b = Bench::scout(2, Vec2::new(300.0, 840.0), 0.0, go_to(d.x, d.y, false));
@@ -882,6 +989,115 @@ fn a_flag_only_replacement_while_escaping_or_yielding() {
     b.order = go_to(d.x, d.y, true);
     assert_eq!(b.step(), MoveCommand::default());
     assert_eq!(b.state().yield_end, Some(end));
+}
+
+/// Yield to escape (B4): a yielding scout whose centre becomes hot with
+/// keep-away enabled enters escape mode, which cancels the yield
+/// (`yield_end` clears) and keeps when it started (`last_yield_start`).
+#[test]
+fn entering_escape_cancels_a_yield() {
+    let d = Vec2::new(400.0, 840.0);
+    let mut b = Bench::scout(2, Vec2::new(300.0, 840.0), 0.0, go_to(d.x, d.y, true));
+    b.friend(1, Vec2::new(320.0, 840.0));
+    b.run(30, |b| b.stopped);
+    let started = b.t;
+    b.step();
+    assert_eq!(b.state().yield_end, Some(started + 10));
+    assert_eq!(b.state().last_yield_start, Some(started));
+    // A threat 140 m away is observed.
+    b.watched = vec![(1, Vec2::new(300.0, 700.0))];
+    let c = b.step();
+    assert!(b.cached.inspection().escape);
+    assert_eq!(b.state().yield_end, None);
+    assert_eq!(b.state().last_yield_start, Some(started));
+    assert_ne!(c, MoveCommand::default(), "it escapes");
+}
+
+/// A flag-only replacement with a temporary block in place (B4): the block
+/// is kept, and with no threats navigation is unchanged.
+#[test]
+fn a_flag_only_replacement_keeps_a_temporary_block() {
+    let d = Vec2::new(400.0, 840.0);
+    let bench = || {
+        let mut b = Bench::scout(2, Vec2::new(300.0, 840.0), 0.0, go_to(d.x, d.y, false));
+        b.friend(3, Vec2::new(320.0, 840.0));
+        b.run(30, |b| b.stopped);
+        b.step();
+        assert_eq!(b.state().blocks.len(), 1, "a contact block");
+        b
+    };
+    let (mut flip, mut keep) = (bench(), bench());
+    flip.order = go_to(d.x, d.y, true);
+    let block = flip.state().blocks.clone();
+    for _ in 0..30 {
+        assert_eq!(flip.step(), keep.step());
+        assert_eq!(flip.state().blocks, keep.state().blocks);
+    }
+    assert!(
+        flip.state().blocks.contains(&block[0]),
+        "kept until it expires"
+    );
+}
+
+/// Stunned enemies as blockers (§4 item 4, B7): a stunned contact on the
+/// straight line to `D`, just inside the clearance its size class gives,
+/// forces a grid route while its observation is younger than the reboot
+/// duration (age 149) and not from age 150. The radius is its size
+/// class's: just outside that clearance it never blocks. A disabled
+/// contact at the same point blocks nothing; a protected active contact
+/// blocks nothing, but with keep-away it is a threat.
+#[test]
+fn a_stunned_enemy_blocks_until_the_reboot_duration() {
+    let start = Vec2::new(300.0, 840.0);
+    let d = Vec2::new(500.0, 840.0);
+    let probe = Bench::new(start, 0.0, go_to(d.x, d.y, false));
+    let cat = &probe.mechanics.catalogue;
+    let radius = |size| match size {
+        SizeClass::XS => cat.scout.radius,
+        SizeClass::S => cat.chassis(Chassis::S).radius,
+        SizeClass::M => cat.chassis(Chassis::M).radius,
+        SizeClass::L => cat.chassis(Chassis::L).radius,
+    };
+    let reboot = probe.mechanics.params.reboot_ticks;
+    assert_eq!(reboot, 150);
+    let r = probe.spec().radius;
+    let grid = |size, offset: f64, age: u32, state: UnitState| {
+        let mut b = Bench::new(start, 0.0, go_to(d.x, d.y, false));
+        let t = b.t;
+        b.contact(1, Vec2::new(400.0, 840.0 + offset), t - age, state, size);
+        b.call();
+        b.cached.inspection().target.is_some()
+    };
+    for size in [SizeClass::XS, SizeClass::S, SizeClass::M, SizeClass::L] {
+        let rho = r + 3.0 + radius(size);
+        let inside = rho - 0.5;
+        assert!(grid(size, inside, 149, UnitState::Stunned), "{size:?} 149");
+        assert!(!grid(size, inside, 150, UnitState::Stunned), "{size:?} 150");
+        assert!(
+            !grid(size, rho + 0.5, 149, UnitState::Stunned),
+            "{size:?} radius"
+        );
+        assert!(
+            !grid(size, inside, 149, UnitState::Disabled),
+            "{size:?} disabled"
+        );
+        let protected = UnitState::Active { protected: true };
+        assert!(!grid(size, inside, 0, protected), "{size:?} protected");
+    }
+    // The XS radius is the scout's, smaller than any chassis'.
+    assert!(radius(SizeClass::XS) < radius(SizeClass::S));
+    // A protected active contact is a threat with keep-away enabled.
+    let mut b = Bench::new(start, 0.0, go_to(start.x, start.y, true));
+    let t = b.t;
+    b.contact(
+        1,
+        Vec2::new(400.0, 840.0),
+        t,
+        UnitState::Active { protected: true },
+        SizeClass::S,
+    );
+    assert_ne!(b.call(), MoveCommand::default());
+    assert!(b.cached.inspection().escape);
 }
 
 /// Deployment on a previously observed closed friendly pad, with later

@@ -1157,6 +1157,10 @@ impl Segment {
         let mut deployed: Vec<Unit> = Vec::new();
         let scout_factory = self.scout_factory;
         for team in &self.teams {
+            // Set once this team's factory fails: "A failed factory is never
+            // invoked again" (ruleset 8, K1), while the fixed scout
+            // controller's constructions at this gate stay independent.
+            let mut factory_failed = false;
             for slot in team.schedule.deploying_on(t) {
                 let spec = &team.roster.units[slot.index];
                 let setup = UnitSetup {
@@ -1174,6 +1178,9 @@ impl Segment {
                 // to the same failed-run rules as team programs" (ruleset v12
                 // §8 [council]).
                 let league = !runs_team_code(spec.kind);
+                if !league && factory_failed {
+                    continue;
+                }
                 let built = if league {
                     guarded(|| scout_factory(&setup))
                 } else {
@@ -1198,9 +1205,11 @@ impl Segment {
                         // A failed factory is never invoked again, not even
                         // for this team's next unit due on the same tick
                         // (ruleset 8, K1). Slots run in roster order, so
-                        // this is the team's lowest failing position. Other
-                        // teams' factories are independent and still run.
-                        break;
+                        // this is the team's lowest failing factory call.
+                        // The team's later scouts and other teams'
+                        // factories are independent and still run.
+                        factory_failed = true;
+                        continue;
                     }
                 };
                 let declared = match guarded(|| controller.replay_state()) {
