@@ -57,9 +57,12 @@ ignored.
   be.
 - **No target choice beyond distance.** It shoots stunned enemies as
   readily as active ones and does not avoid protected ones.
-- **No different behaviour per unit kind.** It also drives the XS spec
-  scouts, which is test behaviour only: the spec scout's fixed controller
-  comes in sprint 007.
+- **No different behaviour per unit kind.** Its controller runs every unit
+  but the XS spec scouts, which run the league's fixed controller
+  (`scout-1`, [specification](../../../../krobots-scout/SPECIFICATION.md)).
+  With no coach to order them, Wanderer's scouts keep their default order:
+  they attempt to stay at their pads and still apply keep-away, so they
+  can be driven off. Neither is guaranteed.
 
 ## Version 3
 

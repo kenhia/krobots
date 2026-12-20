@@ -26,7 +26,7 @@ use krobots_sim::roster::Roster;
 use krobots_sim::scoring::{show, zero, Credit, Share, TeamScore};
 use krobots_sim::segment::{ScriptedHit, Segment, SetupError, TeamEntry, Weapon};
 use krobots_sim::unit::{Rules, UnitKind};
-use krobots_sim::RULES_VERSION;
+use krobots_sim::{RULES_VERSION, SCOUT_CONTROLLER_VERSION};
 use krobots_teams::Program;
 
 /// The build this binary was compiled from (see `build.rs`).
@@ -226,6 +226,9 @@ pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&st
     line(format!(
         "rules: {RULES_VERSION}, configuration: {CONFIG_VERSION}"
     ));
+    // ref-11 §8.1: the scout controller's "version is recorded with every
+    // result".
+    line(format!("scout controller: {SCOUT_CONTROLLER_VERSION}"));
     // Ruleset v10 §10.3 [council]: "Record the configured segment tick
     // limit separately from the number of ticks actually played. Record any
     // override of a named configuration needed to reproduce the segment."
@@ -264,8 +267,15 @@ pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&st
     // Ruleset v11 §8, T15 [agreed]: "Record the failure and, where
     // available, the program, operation, roster position and tick".
     if let Some(f) = s.failure() {
+        // Ruleset v12 §8 [council]: a fixed scout controller failure "is a
+        // league failure and incurs no team fault or penalty".
         line(format!(
-            "FAILED RUN: gate {} program {} failed in {:?}{} on tick {}: {}",
+            "FAILED RUN{}: gate {} program {} failed in {:?}{} on tick {}: {}",
+            if f.league {
+                " (league failure: no team fault)"
+            } else {
+                ""
+            },
             f.gate,
             f.program.as_deref().unwrap_or("(unidentified)"),
             f.operation,

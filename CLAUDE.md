@@ -66,20 +66,27 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 006 shipped), every team's
-code lives in `krobots-teams`, one folder per team, and sprint 006 shipped
-the coach and orders interface (roadmap step 3): a coach per team,
-standing orders, refusal notices, private random streams with every draw
-recorded, and the failure contract. Next: sprint 007, the XS spec scout's
-fixed controller (until then a team's own controller drives its scouts);
-alongside it, iterating the viewer's look with Ken, per-team fog-of-war
-views, the inset map, and the box score (work item 5574).
+`krobots` watches one live** (sprints 001 to 007), every team's code
+lives in `krobots-teams`, one folder per team, sprint 006 built the coach
+and orders interface (roadmap step 3): a coach per team, standing orders,
+refusal notices, private random streams with every draw recorded, and the
+failure contract; and sprint 007 the XS spec scout's fixed controller,
+`scout-1`, which every XS spec scout runs whatever its team's program.
+Next: armed contention (korg work item 5600); alongside it, iterating the
+viewer's look with Ken, per-team fog-of-war views, the inset map, and the
+box score (work item 5574).
 The ruleset is draft v12 and the numbers are ref-11 (Ken's rulings of
 2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
-units keeping a team in contention). The simulator still follows draft v11
-and ref-10 (`RULES_VERSION` `draft-11`, `CONFIG_VERSION` `ref-10`) until
-sprint 007 builds the scout order and a later sprint builds armed
-contention (korg work item 5600). `krobots-sim`
+units keeping a team in contention). The simulator follows draft v11 and
+ref-11's scout order (`RULES_VERSION` `draft-11`, `CONFIG_VERSION`
+`ref-11-scout`) until a later sprint builds armed contention (korg work
+item 5600). `krobots-scout` is the fixed scout controller, to the council's
+specification published beside its source
+(`crates/krobots-scout/SPECIFICATION.md`, a test holds it to the council's
+text in `sprints/planning/scout-controller/`); like team code it depends
+on `krobots-api` alone, and `krobots-sim` builds it for every XS spec
+scout. A failure of it is a league failure, recorded against `scout-1`
+with no team fault. `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
 sensing, the team picture, the unit life cycle (integrity, stun, grace,
@@ -141,7 +148,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
 - **Crates:** `krobots-api` (what team code may use; no dependencies),
   `krobots-sim` (rules), `krobots-teams` (the teams, depending on
   `krobots-api` alone so the boundary a team may touch is a crate
-  boundary), `krobots-run`
+  boundary), `krobots-scout` (the XS spec scout's fixed controller,
+  `krobots-api` alone, built by `krobots-sim`), `krobots-run`
   (headless rounds), `krobots-shell` (the window; binary `krobots`).
 - **Randomness is part of the game**, and the same seed, rosters, controllers
   and build play out identically. Tests pin the build, not just the seed.
@@ -165,6 +173,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
   it plays to each tick, saves a PNG and exits. That is how to check the
   window with nobody watching; read the PNGs. `just watch` and `just shots`
   wrap both.
+- `just bench-scouts` runs the scout benchmark (scout-1 §12, ten scouts a
+  team, release build) and prints the cost of the scouts' calls.
 - Replay tests pin the build: a hash is only comparable within one build.
 - The toolchain is pinned in `rust-toolchain.toml`, mirrored from ksim.
 
@@ -172,6 +182,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - `sprints/planning/ruleset/ruleset.md` — the rules. This is the spec.
 - `sprints/planning/ruleset/README.md` — how the council works.
+- `crates/krobots-scout/SPECIFICATION.md` — what the XS spec scout does;
+  its council drafts and reviews are in `sprints/planning/scout-controller/`.
 - `sprints/planning/roadmap.md` — Now / Next / Later.
 - `docs/look.md` — how the viewer should look, and what it takes from ksim;
   `docs/viewer/` holds its latest screenshots.

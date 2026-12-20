@@ -94,12 +94,38 @@ pub enum Target {
     Point(Vec2),
 }
 
-/// An XS spec scout's order (ref-10 §6 T5 [agreed]): "exactly `GoTo(point)`
-/// or `Recall`, with no mode, target or order data."
+/// An XS spec scout's order (ref-11 §6 [agreed], Ken 2026-12-20): "An XS
+/// spec scout order is exactly `GoTo { point, keep_away }` or `Recall`. The
+/// point follows the ordinary scout destination rules above. `keep_away` is
+/// a required Boolean and accepts either value. `Recall` has no fields.
+/// Neither order carries a mode, optional target or team-defined order
+/// data."
+///
+/// What the scout does with them is the fixed controller's specification,
+/// `scout-1` (published beside the `krobots-scout` source).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ScoutOrder {
-    /// Go to an absolute field point.
-    GoTo(Vec2),
-    /// Come back.
+    /// Travel to `point` and stay there (ref-11 §8.1), applying keep-away
+    /// from recently observed active enemies when `keep_away` is true.
+    GoTo {
+        /// An absolute field point, finite and within the closed field
+        /// boundary.
+        point: Vec2,
+        /// Whether the scout keeps 160 m from recently observed active
+        /// enemies (ref-11 §8.1). The default order has it on.
+        keep_away: bool,
+    },
+    /// Return to the centre of its own gate area and stay there, with
+    /// keep-away disabled.
     Recall,
+}
+
+impl ScoutOrder {
+    /// `GoTo { point, keep_away: true }`: the default order's setting.
+    pub fn go_to(point: Vec2) -> Self {
+        ScoutOrder::GoTo {
+            point,
+            keep_away: true,
+        }
+    }
 }

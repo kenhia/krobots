@@ -22,8 +22,10 @@ The fuller version of this plan, with what each step has to prove, is
   unit. As of sprint 003 the simulator follows draft v10 and ref-9: the
   simulation core, sensing, unit life cycle, weapons, firing reveals, hit
   reports, scoring, arena broadcasts and segment end. As of sprint 006 it
-  follows draft v11 and ref-10, coaches and orders included. The spec
-  scout's fixed controller follows in sprint 007.
+  follows draft v11 and ref-10, coaches and orders included. Sprint 007
+  adds the spec scout's fixed controller and the scout order of ref-11
+  (`CONFIG_VERSION` `ref-11-scout`); armed contention (work item 5600) is
+  what remains of draft v12 and ref-11.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
@@ -70,9 +72,18 @@ The fuller version of this plan, with what each step has to prove, is
   council a dated note in their team's `FEEDBACK.md`. Reviewed by Claude
   and Astra at three checkpoints and a final confirmation. Scouts are
   still driven by their team's own controller until sprint 007.
-- **Next: sprint 007, the XS spec scout's fixed controller** (the rest of
-  step 3): the simulator gives every XS spec scout its own controller,
-  acting on its scout order alone. **Alongside: iterate the look with Ken, the rest of the
+- **Sprint 007, the XS spec scout's fixed controller** (korg proposal
+  5601, work item 5595; [record](../007-scout-controller.md)). Every XS
+  spec scout runs the league's controller `scout-1`, in its own crate
+  `krobots-scout`, to the council's specification, published beside the
+  source ([SPECIFICATION.md](../../crates/krobots-scout/SPECIFICATION.md)).
+  A coach steers a scout with `GoTo { point, keep_away }` and `Recall`; the
+  scout navigates a 10 m grid around what its team has discovered, keeps
+  160 m from active enemies when asked, gives way to friends and works its
+  way out of stalls. A failure of the controller is a league failure, not
+  the team's. Reviewed by Claude and Astra at three checkpoints.
+- **Next: armed contention** (work item 5600, the rest of draft v12).
+  **Alongside: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
@@ -89,8 +100,9 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    - ~~Sprint 003 (korg proposal 5555)~~: done: firing reveals, hit
      reports, credit, fouls, last team standing, arena broadcasts, segment
      end.
-3. Coach and the controller interface (sprint 006, korg proposal 5587);
-   the spec scout's fixed controller (sprint 007).
+3. ~~Coach and the controller interface (sprint 006, korg proposal 5587);
+   the spec scout's fixed controller (sprint 007, korg proposal 5601)~~:
+   done.
 4. Viewer: watch a segment through a pan-and-zoom viewport, with per-team fog of war and a whole-field inset
    map. Units have character (see `docs/look.md`). First slice (live
    ground truth, plain shapes) in sprint 004.

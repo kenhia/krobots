@@ -168,7 +168,7 @@ impl Coach for HunterCoach {
         self.pack.send_changed(attack, view.orders, slots);
         let scout = Order::Unit(UnitOrder::new(mode::SCOUT, waypoint));
         self.spotters.send_changed(scout, view.orders, slots);
-        let go = Order::Scout(ScoutOrder::GoTo(waypoint));
+        let go = Order::Scout(ScoutOrder::go_to(waypoint));
         self.scouts.send_changed(go, view.orders, slots);
         let home = Order::Unit(UnitOrder::new(mode::RETREAT, arena.gate.centre()));
         self.reserve.send_changed(home, view.orders, slots);

@@ -75,6 +75,20 @@ pub enum BlockShape {
 /// A discovery-grid square, `(column, row)`.
 pub type Cell = (i32, i32);
 
+/// Side of a discovery-grid square, metres (ref-7 §4.4).
+pub const DISCOVERY_CELL: f64 = 40.0;
+
+/// The closed square a discovery cell names: column `i` spans `i × 40` to
+/// `(i + 1) × 40` in x, row `j` likewise in y.
+pub fn cell_square(cell: Cell) -> Rect {
+    let (i, j) = cell;
+    let c = DISCOVERY_CELL;
+    Rect::from_corners(
+        Vec2::new(f64::from(i) * c, f64::from(j) * c),
+        Vec2::new(f64::from(i + 1) * c, f64::from(j + 1) * c),
+    )
+}
+
 /// A contact identity local to the observing team.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ContactId(pub u32);

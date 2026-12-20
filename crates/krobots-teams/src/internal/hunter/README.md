@@ -27,7 +27,9 @@ replay of the same segment opens the same way.
 
 - the **pack**: every armed unit that is not an XS spec scout;
 - the **spotters**: unarmed units that are not XS spec scouts;
-- the **scouts**: XS spec scouts, which take a different kind of order;
+- the **scouts**: XS spec scouts, which run the league's fixed controller
+  (`scout-1`, [specification](../../../../krobots-scout/SPECIFICATION.md))
+  and take a different kind of order;
 - the **reserve**: empty at first.
 
 **Every call** it picks:
@@ -42,7 +44,10 @@ Then it sends, only where a unit's standing order would change:
 
 - the pack `ATTACK` the waypoint, with the focus as target;
 - the spotters `SCOUT` towards the waypoint;
-- the scouts `GoTo` the waypoint;
+- the scouts `GoTo` the waypoint, with keep-away on (`ScoutOrder::go_to`):
+  they scout ahead and attempt to stay 160 m from active enemies in the
+  team's recent observations (not guaranteed: they can be trapped or
+  caught);
 - the reserve `RETREAT` to the team's own gate.
 
 A pack unit down to a third of its integrity or less moves to the reserve;
@@ -52,14 +57,15 @@ It declares the opening and the pack and reserve membership for replay.
 
 ## The controllers (`controller.rs`)
 
-Every unit gets the same controller. It reads its standing order each
-tick (`Plan::of`):
+Every unit but the XS spec scouts gets the same controller (the scouts run
+`scout-1`, and the simulator never asks Hunter for their controllers). It
+reads its standing order each tick (`Plan::of`):
 
 | Order | What the unit does |
 | --- | --- |
 | `ATTACK` | hunts: heads for the best evidence of an enemy it holds, the waypoint when it has none, and stops to fight inside reach. The order's enemy target has priority among visible targets suitable for the emitter. |
-| `SCOUT`, or a scout's `GoTo` | hunts the same way but never stops to fight |
-| `RETREAT`, or a scout's `Recall` (to its pad) | drives to the waypoint without stopping; still shoots on the way |
+| `SCOUT` | hunts the same way but never stops to fight |
+| `RETREAT` | drives to the waypoint without stopping; still shoots on the way |
 | `HOLD` (the default) and every other mode | drives to the waypoint, stays within 10 m of it, and fights anything in reach |
 
 **Where to go when hunting** (`quarry`), best evidence first:
@@ -105,9 +111,8 @@ random stream decides. The direction is declared for replay.
 - **No memory of where it has been.** Everything but getting unstuck is
   worked out afresh from the picture and the order each tick.
 - **No order data.** The four data words are left zero.
-- **It drives the XS spec scouts**, which is test behaviour only: the spec
-  scout's fixed controller comes in sprint 007, and then a scout's orders
-  go to that controller instead.
+- **It does not drive the XS spec scouts.** Since sprint 007 they run the
+  league's fixed controller; the coach only orders them.
 
 ## Files
 

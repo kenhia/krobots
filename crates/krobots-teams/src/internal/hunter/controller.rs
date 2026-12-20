@@ -10,7 +10,7 @@
 use krobots_api::geom::Vec2;
 use krobots_api::helpers::{heading_to, signed_turn};
 use krobots_api::movement::MoveCommand;
-use krobots_api::orders::{mode, Order, ScoutOrder, Target};
+use krobots_api::orders::{mode, Order, Target};
 use krobots_api::program::{Aim, Controller, FireRequest, FriendStatus, View};
 use krobots_api::random::Draws;
 use krobots_api::sensing::{Observation, TeamLabel, UnitState};
@@ -61,11 +61,10 @@ pub(super) enum Plan {
     /// none, and stop to fight inside reach. `ATTACK`; the target, if it is
     /// an enemy contact, is shot first.
     Hunt { waypoint: Vec2, focus: Option<u32> },
-    /// As `Hunt`, but never stop to fight. `SCOUT`, and an XS spec scout's
-    /// `GoTo`.
+    /// As `Hunt`, but never stop to fight. `SCOUT`.
     Scout { waypoint: Vec2 },
     /// Go to the waypoint without stopping to fight; shoot on the way.
-    /// `RETREAT`, and a scout's `Recall` (to its pad).
+    /// `RETREAT`.
     Retreat { waypoint: Vec2 },
     /// Go to the waypoint and stay there, fighting anything in reach.
     /// `HOLD`, the default order, and every mode Hunter does not use.
@@ -93,8 +92,10 @@ impl Plan {
                     waypoint: o.waypoint,
                 },
             },
-            Order::Scout(ScoutOrder::GoTo(p)) => Plan::Scout { waypoint: p },
-            Order::Scout(ScoutOrder::Recall) => Plan::Retreat {
+            // Scout orders go only to XS spec scouts, which run the
+            // league's fixed controller, never this one (ruleset §3.2
+            // T17); were one to arrive, it would hold at its pad.
+            Order::Scout(_) => Plan::Hold {
                 waypoint: view.me.pad,
             },
         }

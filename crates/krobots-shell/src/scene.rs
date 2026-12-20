@@ -614,11 +614,29 @@ mod tests {
     fn every_body_is_at_its_true_radius_and_its_mark_stays_inside() {
         let s = played(20261219, 400);
         let marks = marks(&s);
+        // Since sprint 007 a scout without a coach order stays at its pad,
+        // centred on it, so a pad's own outline shares the scout's centre:
+        // it is the field's mark, not the body's.
+        // Identified by everything the field draws it with (A7): a gate
+        // pad's centre, the pad radius and the pad pen.
+        let pad_radius = s.rules().params.launch_pad_radius;
+        let pad_pen = pen(pts(1.0), palette::faded(palette::GROUND, 0.9));
+        let pad_centres: Vec<[f64; 2]> = s
+            .field()
+            .gates
+            .iter()
+            .flat_map(|g| g.pads.iter().map(|q| p(*q)))
+            .collect();
+        let pad_outline = |m: &Mark| {
+            matches!(m, Mark::Ring { centre, radius: Extent::Metres(x), pen }
+                if *x == pad_radius && *pen == pad_pen && pad_centres.contains(centre))
+        };
         for u in s.units() {
             let r = s.unit_spec(u.gate, u.roster_index).unwrap().radius;
             let c = [u.pos.x, u.pos.y];
             let mine: Vec<&Mark> = marks
                 .iter()
+                .filter(|m| !pad_outline(m))
                 .filter(|m| match m {
                     Mark::Disc { centre, .. }
                     | Mark::Ring { centre, .. }
@@ -745,26 +763,38 @@ mod tests {
 
     #[test]
     fn a_valid_hit_flashes_and_frames_a_fight() {
-        // Seed 7 since sprint 006, when Hunter's coach changed the play of
-        // seed 20261219.
-        let mut s = segment(7);
-        while !s.hits().iter().any(|h| h.valid) {
-            s.step();
-        }
+        // The first seed whose first valid hit is a lob whose firer is now
+        // further than FIGHT_REACH from its target (as `latest_fight`
+        // measures it), so its target alone is framed. A fixed seed (7, then
+        // 20261219) went stale each time the test teams' play changed
+        // (sprint 006's coach, sprint 007's fixed scout controller); the
+        // search keeps the property, not the seed.
+        let (s, target) = (1..=40)
+            .find_map(|seed| {
+                let mut s = segment(seed);
+                while !s.finished() && !s.hits().iter().any(|h| h.valid) {
+                    s.step();
+                }
+                let h = *s.hits().iter().rev().find(|h| h.valid)?;
+                let units = s.units();
+                let target = *units
+                    .iter()
+                    .find(|u| u.gate == h.target_gate && u.roster_index == h.target_roster_index)
+                    .unwrap();
+                let firer = units
+                    .iter()
+                    .find(|u| u.gate == h.firer_gate && u.roster_index == h.firer_roster_index)
+                    .map_or(h.launch_pos, |u| u.pos);
+                (h.weapon == krobots_sim::segment::Weapon::Lob
+                    && firer.dist(target.pos) > FIGHT_REACH)
+                    .then_some((s, target))
+            })
+            .expect("a seed whose first valid hit is a long lob");
         assert!(marks(&s).iter().any(|m| matches!(m,
             Mark::Disc { fill, radius: Extent::Light(..), .. }
                 if *fill == palette::faded(palette::FLASH, 0.85))));
-        // The first valid hit is a lob from further than FIGHT_REACH: its
-        // target alone is framed.
-        let h = *s.hits().iter().rev().find(|h| h.valid).unwrap();
-        let target = s
-            .units()
-            .into_iter()
-            .find(|u| u.gate == h.target_gate && u.roster_index == h.target_roster_index)
-            .unwrap();
         let (a, b) = latest_fight(&s).unwrap();
         assert_eq!(b, [target.pos.x, target.pos.y]);
-        assert!(h.launch_pos.dist(target.pos) > FIGHT_REACH);
         assert_eq!(a, b);
     }
 
