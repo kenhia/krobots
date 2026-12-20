@@ -13,11 +13,12 @@
 //! unit and team summary, and each team's whole controller-visible picture
 //! and every controller's state (N8).
 
-use krobots_run::{check_ticks, play, report, setup, survivor_standing, Match, Program, Shuffle};
+use krobots_run::{check_ticks, play, report, setup, survivor_standing, Match, Shuffle};
 use krobots_sim::reference;
 use krobots_sim::scoring::{whole, TeamScore};
 use krobots_sim::segment::EndReason;
 use krobots_sim::segment::Segment;
+use krobots_teams::Program;
 
 fn the_match(seed: u64) -> Match {
     Match {

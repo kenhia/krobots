@@ -30,6 +30,7 @@ fn main() {
         "../../.git/refs/heads",
         "../../.git/index",
         "../krobots-sim/src",
+        "../krobots-teams/src",
         "src",
     ] {
         println!("cargo:rerun-if-changed={path}");

@@ -66,7 +66,7 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 004 shipped). Next: iterating
+`krobots` watches one live** (sprints 001 to 005 shipped). Next: iterating
 the viewer's look with Ken (unit shapes first), per-team fog-of-war views,
 the inset map, and the box score (work item 5574).
 The ruleset is draft v10 and the numbers are ref-9, and the simulator
@@ -83,6 +83,10 @@ broadcasts, firing closure and segment end, a scoring record by shot and
 target, box-score metrics per team and per unit, and the tick. Tests can
 also land scripted hits (`Segment::script_hits`), which make a segment
 unscored.
+`krobots-teams` holds every team, one folder each, with a registry
+(`Program`) that the runner and the window field teams from; the council's
+test teams, Wanderer and Hunter, are in `src/internal/`, written as
+reference for managers (see its README). It depends on `krobots-sim` only.
 `krobots-run` plays a headless Crossroads segment between two test teams
 (`wanderer` and `hunter`) and prints the result record (labelled `compute:
 unmetered`): the score, the ending, the tallies and metrics, and the
@@ -114,7 +118,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - **Stack as ksim:** eframe (wgpu + winit + egui) for the window, not Bevy.
   Simulation on the CPU. A sim crate never depends on a window or a GPU.
-- **Planned crates:** `krobots-sim` (rules), `krobots-teams` (the teams, kept
+- **Crates:** `krobots-sim` (rules), `krobots-teams` (the teams, kept
   apart so the boundary a team may touch is a crate boundary), `krobots-run`
   (headless rounds), `krobots-shell` (the window; binary `krobots`).
 - **Randomness is part of the game**, and the same seed, rosters, controllers

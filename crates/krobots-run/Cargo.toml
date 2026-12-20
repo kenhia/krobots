@@ -8,3 +8,4 @@ repository.workspace = true
 
 [dependencies]
 krobots-sim = { path = "../krobots-sim" }
+krobots-teams = { path = "../krobots-teams" }

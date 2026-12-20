@@ -18,6 +18,7 @@ use eframe::egui::{self, Color32, FontId, Pos2, Stroke};
 use krobots_run::{setup, Match, Shuffle};
 use krobots_sim::reference;
 use krobots_sim::segment::Segment;
+use krobots_teams::Program;
 use options::{Options, Shot, ShotView};
 use playback::{speed_label, Clock};
 use scene::{Extent, Mark, Pen};
@@ -370,9 +371,9 @@ impl App {
                     egui::RichText::new(format!(
                         "{} ({}) v {} ({}) · seed {}",
                         self.options.gate1,
-                        program_name(self.options.programs[0]),
+                        self.options.programs[0].name(),
                         self.options.gate2,
-                        program_name(self.options.programs[1]),
+                        self.options.programs[1].name(),
                         self.m.seed
                     ))
                     .color(palette::SECONDARY_TEXT),
@@ -471,13 +472,6 @@ impl App {
                 .min(SHOT_TICKS_A_FRAME);
             self.play(n.max(1));
         }
-    }
-}
-
-fn program_name(p: krobots_run::Program) -> &'static str {
-    match p {
-        krobots_run::Program::Wanderer => "wanderer",
-        krobots_run::Program::Hunter => "hunter",
     }
 }
 
@@ -652,8 +646,9 @@ fn main() -> ExitCode {
         println!("{}", options::USAGE);
         let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
         println!(
-            "\nrosters: {}\nprograms: wanderer, hunter",
-            names.join(", ")
+            "\nrosters: {}\nprograms: {}",
+            names.join(", "),
+            Program::names()
         );
         return ExitCode::SUCCESS;
     }
