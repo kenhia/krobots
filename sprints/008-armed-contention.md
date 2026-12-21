@@ -181,3 +181,137 @@ its place.
 
 Gate: `just check` green, 515 tests (506 at the end of sprint 007, plus
 10, less the reversed v10 test).
+
+### Checkpoint 1 review
+
+The overseer and Astra reviewed checkpoint 1 (commit 7212fdb, handoff
+korg:5610) and answered PROCEED (handoff korg:5611; Astra's reply and
+the brief she was given are kept as
+`sprints/planning/ruleset/reviews/s008-cp1-astra.md` and
+`s008-cp1-brief.md`). The three readings were confirmed. Six findings,
+D1 to D6, and the friendly-involvement tests were folded into
+checkpoint 2, along with one council clarification.
+
+#### Awaiting Ken's review
+
+- **Ruleset §3.1, v12 [council]**, added verbatim and marked as such:
+  "Diagnostic admission applies to the entire segment. A diagnostic
+  segment produces no official score or placement result, regardless of
+  the rosters entered. All other entry and field validity requirements
+  still apply." It is what the build already did. Ken has not ruled on it.
+
+### Checkpoint 2: everything else
+
+#### What was built
+
+- **Statistics (§9.5).** `Metrics::eliminations` (per gate: tick,
+  `Unarmed { units, value }`, `friendly`) is filled in step 7 of the
+  elimination tick, and `Metrics::unarmed_at_end` (per gate) when the
+  ending is recorded, after the final combat. Both are hashed and are
+  `BTreeMap`s keyed by gate. Unarmed value is exact (`Credit`): a waiting
+  unit's price, a deployed unit's `Ledger::unawarded`, nothing for a
+  disabled one. Friendly involvement is any valid own-team lob hit on the
+  tick on an own armed unit disabled on that tick.
+- **Runner.** `Match::diagnostic` and `--diagnostic`. Unarmed wall without
+  the flag is refused with the reason and the flag's name, and `--help`
+  marks it "diagnostic only". `Status` (failed, diagnostic, unscored,
+  unfinished, official, in that precedence) labels the report's `score:`
+  line and the result log, both taken from the segment (D3). The report
+  has one `elimination gate …` line per elimination and an `unarmed at end
+  gate …` line per team. The JSON Lines log gains `"result"` and
+  `"diagnostic"` in the header, and after the orders one `elimination`
+  line per elimination, one `ending` line (reason, ticks, firing closure,
+  contenders, the survivor's bonus and standing) and one `team_end` line
+  per team, values as exact fractions.
+- **Viewer.** `--diagnostic` as the runner. The ending line says
+  "(diagnostic: no official result)".
+- **Versions (D6).** `RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`,
+  with their tests in `krobots-sim/src/lib.rs` and
+  `krobots-run/tests/records.rs`.
+- **Docs.** Each of the ruleset and the reference configuration had one
+  stale header sentence ("armed contention … is still to be built"). Both
+  now say the simulator implements draft v12 and ref-11. CLAUDE.md and the
+  roadmap are updated.
+
+#### D1 to D6
+
+| Finding | What was done | Test |
+| --- | --- | --- |
+| D1 no-new-observation misses the coach | Gate 1's index-23 position, which deploys on tick 46, is armed in one run and unarmed in the other. Every input of gates 2 and 3 is compared through tick 45, with coach calls on 0, 20 and 40 asserted, different elimination states, and firing open in both. | `contention_tests::no_program_observes_an_elimination_or_the_contender_count` |
+| D2a eliminated team in a continuing three-team segment | Observable (in gate 3's picture, active, after elimination), obstructs (a driver stops at contact without pushing it), yields ordinary credit on the last tick. Unarmed value at end = value at elimination − exactly the credit earned. | `contention_tests::an_eliminated_teams_unarmed_units_stay_in_play_in_a_continuing_segment` |
+| D2b sole survivor loses on points, through closure | Built from lobs and played through closure. The survivor gets `min(B, 2H)` and scores less. | `contention_tests::the_sole_armed_survivor_takes_the_bonus_and_still_loses_on_points` |
+| D3 diagnostic labelling | `Status` derived from the segment, with failure first. Unfinished is distinct from official. A diagnostic run is tested with two armed entries and with Unarmed wall, and its records are byte-identical under team, unit, gate and obstacle reordering. | `krobots-run/tests/diagnostic.rs` (4 tests); `scene::tests::a_diagnostic_ending_is_labelled` |
+| D4 contention_tests gaps | Restored `last_score_change == None` and `assert_units_reconcile`. Gate 1's emitters are made unready and its energy emptied for the whole segment, so the no-fire test now catches classification by readiness. The credit map must hold both gates before its values are tested. | `two_armed_teams_that_never_fire_contend_to_the_limit`, `diagnostic_zero_and_one_contender_starts` |
+| D5 one-tick Armed wall | Competitive, on Crossroads, one tick: Armed wall contends with its weapon still waiting, and no bonus is paid. Position 23 deploys on tick 46, not 45. | `contention_tests::armed_wall_contends_on_a_one_tick_segment_with_its_weapon_still_waiting` |
+| D6 versions | `draft-12` / `ref-11`, and both assertions. | `lib.rs` version test, `records.rs` header test |
+
+Friendly involvement:
+`contention_tests::friendly_involvement_is_any_armed_unit_finished_by_its_own_team_on_the_tick`.
+It has five cases, each played with the teams listed both ways (same
+metrics and hash):
+
+1. own finish of one armed unit while the other falls to hostile fire
+   (true);
+2. hostile only (false);
+3. a simultaneous own and hostile finish of the same unit (true);
+4. an own finish on an earlier tick (false);
+5. an own hit on its unarmed unit on the elimination tick (false).
+
+Exact values are checked as `Credit` in metrics and hash, and as fraction
+strings in the log. "Invalid hits do not count" cannot change an outcome:
+the only invalid hit is on a stunned unit in grace, which cannot be
+disabled that tick. The predicate keeps the check anyway, and a mutation
+that drops it survives.
+
+#### Astra's regression cases
+
+From her ken-notes-1 review of proposal B
+(`sprints/planning/scout-controller/reviews/ken-notes-1-astra.md`):
+
+| # | Case | Test | Wrong implementation it catches |
+| --- | --- | --- | --- |
+| 1 | Waiting armed vs waiting unarmed | `a_waiting_armed_unit_keeps_contention_and_a_waiting_unarmed_one_does_not` | "any waiting position counts"; waiting positions not counted (both mutations) |
+| 2 | Protected armed counts, protected scout does not | `a_protected_armed_unit_counts_and_a_protected_scout_does_not` | protected excluded (mutation); any active unit counted |
+| 3 | Stunned beyond the limit, armed vs unarmed | `an_armed_unit_stunned_beyond_the_limit_counts_and_an_unarmed_one_does_not` | only active units counted (mutation); any stunned unit counted |
+| 4 | Two teams lose their last weapons together, scouts alive | `two_teams_lose_their_last_weapons_together_while_their_scouts_live` | unarmed units counted (mutation); order-dependent elimination |
+| 5 | Eliminated team's unarmed units in a continuing three-team segment | `an_eliminated_teams_unarmed_units_stay_in_play_in_a_continuing_segment` | units removed, hidden, non-blocking or untargetable after elimination; an award for unarmed units left; value at end from the price (mutation) or before the last combat |
+| 6 | Eliminated team's outstanding lob removes the last armed unit | `scoring_tests::an_eliminated_teams_lob_can_deny_the_bonus` (existing) | lobs of an eliminated team dropped; the bonus paid to a team disabled after closure |
+| 7 | Sole armed survivor loses on points | `the_sole_armed_survivor_takes_the_bonus_and_still_loses_on_points` | closure waiting for the leader; the bonus withheld from a trailing contender; friendly flag from earlier ticks (mutation) |
+| 8 | Diagnostic zero- and one-contender starts | `diagnostic_zero_and_one_contender_starts` | pre-tick termination; missing zero bonus; a bonus with no contender; `FiringClosed` over `TickLimit` on one tick; wrong elimination value |
+| 9 | Two armed teams never fire, to the limit | `two_armed_teams_that_never_fire_contend_to_the_limit` | contention by intent, shots fired, readiness or energy |
+| 10 | Score, eliminations, records and hash survive shuffle and reversal | `replay::scored_segments_between_the_fighting_teams_ignore_every_order` (now also compares the JSON Lines byte for byte), `contention_does_not_depend_on_unit_order`, `diagnostic.rs` reordering, the friendly test's both-ways play | any dependence on team, unit, gate or obstacle order |
+
+Mutations run at checkpoint 2, one at a time, each restored and checked
+with `git diff --stat`:
+
+| Mutation | Result |
+| --- | --- |
+| friendly flag from a hit on any tick up to the elimination tick | caught (D2b test) |
+| friendly flag ignoring whether the unit was disabled | caught (3 tests) |
+| deployed unarmed value = price instead of the ledger | caught (D2a test) |
+| coach skipped once a team is out of contention | caught (D1 test) |
+| friendly flag ignoring `valid` | survives (see above: cannot change an outcome) |
+
+#### What moved
+
+- **Correction to checkpoint 1's note.** Seed 19 does not reduce Scout net
+  to scouts: every unit of Scout net is disabled. The scored replay test
+  now uses **seed 12**. There, Scout net loses its last weapon on tick
+  3784 with six scouts in play, firing closes, and the segment ends after
+  3798 once the lobs in flight have landed. The test asserts that the
+  loser's remaining units are all unarmed, that the elimination record
+  counts them, and that the report has the elimination line. Seed 19
+  stays as the tick-limit test's fixture.
+- `program_tests`' `Log` and `recording` are `pub(super)` for D1 and D5.
+
+#### Decide-with-council
+
+None at checkpoint 2.
+
+#### Repaired in passing
+
+- The checkpoint 1 record's claim about seed 19 (above).
+
+Gate: `just check` green, **526 tests** (515 at checkpoint 1, plus 5 in
+`contention_tests`, 4 in `krobots-run/tests/diagnostic.rs` and 2 in the
+viewer).

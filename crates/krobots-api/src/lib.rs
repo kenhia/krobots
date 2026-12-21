@@ -41,6 +41,6 @@ pub mod unit;
 
 /// The ruleset draft this build follows. Every recorded result carries it,
 /// because results are only comparable within one rules version.
-pub const RULES_VERSION: &str = "draft-11";
+pub const RULES_VERSION: &str = "draft-12";
 
 pub use config::CONFIG_VERSION;

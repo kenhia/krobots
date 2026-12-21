@@ -7,7 +7,7 @@
 //! krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER]
 //!             [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N]
 //!             [--shuffle KEY] [--reverse-gates] [--reverse-obstacles]
-//!             [--scripted-hits] [--records FILE]
+//!             [--scripted-hits] [--diagnostic] [--records FILE]
 //! ```
 //!
 //! Rosters are the reference rosters, by name; the team at gate 1 is
@@ -22,7 +22,10 @@
 //! None of them may change the hash. `--scripted-hits` plays
 //! [`krobots_run::demo_hits`], the life-cycle demonstration; it names roster
 //! positions of Balanced and Scout net, so any other pairing is refused.
-//! `--records FILE` writes the result log ([`krobots_run::records`]): every
+//! `--diagnostic` plays a diagnostic run (ruleset v12 §3.1): it admits
+//! entirely unarmed rosters such as Unarmed wall, keeps every other check,
+//! and its result is never official. Without it every entry needs an armed
+//! unit. `--records FILE` writes the result log ([`krobots_run::records`]): every
 //! team random draw and every coach order replacement, one JSON object per
 //! line.
 
@@ -31,7 +34,7 @@ use krobots_sim::reference;
 use krobots_teams::Program;
 use std::process::ExitCode;
 
-const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits] [--records FILE]";
+const USAGE: &str = "krobots-run [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM] [--ticks N] [--shuffle KEY] [--reverse-gates] [--reverse-obstacles] [--scripted-hits] [--diagnostic] [--records FILE]";
 
 fn main() -> ExitCode {
     match run() {
@@ -52,6 +55,7 @@ fn run() -> Result<(), String> {
     let mut programs = vec![Program::Wanderer, Program::Hunter];
     let mut ticks = None;
     let mut records: Option<String> = None;
+    let mut diagnostic = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         let mut value = || args.next().ok_or(format!("{a} needs a value"));
@@ -80,10 +84,20 @@ fn run() -> Result<(), String> {
             "--reverse-gates" => shuffle.reverse_gates = true,
             "--reverse-obstacles" => shuffle.reverse_obstacles = true,
             "--scripted-hits" => scripted = true,
+            "--diagnostic" => diagnostic = true,
             "--records" => records = Some(value()?),
             "--help" | "-h" => {
                 println!("{USAGE}");
-                let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
+                let names: Vec<String> = reference::rosters()
+                    .into_iter()
+                    .map(|r| {
+                        if reference::is_diagnostic(&r.name) {
+                            format!("{} (diagnostic only: needs --diagnostic)", r.name)
+                        } else {
+                            r.name
+                        }
+                    })
+                    .collect();
                 println!("rosters: {}", names.join(", "));
                 println!("programs: {}", Program::names());
                 return Ok(());
@@ -92,10 +106,17 @@ fn run() -> Result<(), String> {
         }
     }
     let roster = |name: &str| {
-        reference::rosters()
+        let r = reference::rosters()
             .into_iter()
             .find(|r| r.name == name)
-            .ok_or(format!("no reference roster named {name:?}"))
+            .ok_or(format!("no reference roster named {name:?}"))?;
+        if reference::is_diagnostic(name) && !diagnostic {
+            return Err(format!(
+                "{name} is a diagnostic roster with no armed unit, not a competitive entry \
+                 (ruleset v12 §3.1); play it with --diagnostic"
+            ));
+        }
+        Ok(r)
     };
     let hits = if scripted {
         krobots_run::demo_hits_for(&gate1, &gate2)?
@@ -109,6 +130,7 @@ fn run() -> Result<(), String> {
         hold_fire: scripted,
         programs,
         ticks,
+        diagnostic,
     };
     let start = std::time::Instant::now();
     let s = play(&m, shuffle).map_err(|e| format!("setup refused: {e:?}"))?;

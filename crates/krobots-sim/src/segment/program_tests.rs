@@ -9,7 +9,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// Everything one call received, as text: the `Debug` of every input.
-type Log = Rc<RefCell<Vec<String>>>;
+pub(super) type Log = Rc<RefCell<Vec<String>>>;
 
 struct Recorder {
     log: Log,
@@ -65,7 +65,7 @@ impl TeamProgram for Recorders {
     }
 }
 
-fn recording(entrant: u64, gate: u32, roster: Roster, log: &Log) -> TeamEntry {
+pub(super) fn recording(entrant: u64, gate: u32, roster: Roster, log: &Log) -> TeamEntry {
     TeamEntry {
         entrant,
         gate,

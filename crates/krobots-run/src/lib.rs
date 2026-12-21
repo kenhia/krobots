@@ -50,6 +50,68 @@ pub struct Match {
     /// A shorter segment than the configuration's, for fixtures (see
     /// [`check_ticks`]). Recorded in the result as an override.
     pub ticks: Option<u32>,
+    /// Play it as a diagnostic run ([`Segment::diagnostic`]): entirely
+    /// unarmed rosters are admitted, and the result is never official
+    /// (ruleset v12 §3.1). Otherwise every entry is admitted competitively
+    /// and needs an armed unit.
+    pub diagnostic: bool,
+}
+
+/// What a result is, derived from the segment alone, in order of
+/// precedence (ruleset v11 §8, v12 §3.1, S12): a failed run supplies no
+/// result; a diagnostic run and one with scripted hits are non-competitive;
+/// a run that has not ended is provisional; otherwise it is official.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    /// A program failed (ruleset v11 §8, T15).
+    Failed,
+    /// Set up through the diagnostic path.
+    Diagnostic,
+    /// Scripted hits were added (S12).
+    Unscored,
+    /// Not ended yet.
+    Unfinished,
+    /// A completed competitive segment.
+    Official,
+}
+
+impl Status {
+    /// The status of `s`.
+    pub fn of(s: &Segment) -> Self {
+        if s.failure().is_some() {
+            Status::Failed
+        } else if s.is_diagnostic() {
+            Status::Diagnostic
+        } else if !s.scored() {
+            Status::Unscored
+        } else if s.ending().is_none() {
+            Status::Unfinished
+        } else {
+            Status::Official
+        }
+    }
+
+    /// Its name in the result log.
+    pub fn name(self) -> &'static str {
+        match self {
+            Status::Failed => "failed",
+            Status::Diagnostic => "diagnostic",
+            Status::Unscored => "unscored",
+            Status::Unfinished => "unfinished",
+            Status::Official => "official",
+        }
+    }
+
+    /// The report's `score:` line.
+    pub fn score_line(self) -> &'static str {
+        match self {
+            Status::Failed => "none (a failed run supplies no result)",
+            Status::Diagnostic => "diagnostic (non-competitive: no official result)",
+            Status::Unscored => "unscored (scripted hits: a non-competitive simulation)",
+            Status::Unfinished => "unfinished (no result until the segment ends)",
+            Status::Official => "official",
+        }
+    }
 }
 
 /// Whether `n` is an allowed `--ticks`: the override exists for shorter
@@ -166,7 +228,11 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     if let Some(n) = m.ticks {
         rules.params.segment_ticks = n;
     }
-    let mut s = Segment::new(rules, field, entries, m.seed)?;
+    let mut s = if m.diagnostic {
+        Segment::diagnostic(rules, field, entries, m.seed)?
+    } else {
+        Segment::new(rules, field, entries, m.seed)?
+    };
     s.script_hits(m.hits.iter().copied());
     Ok(s)
 }
@@ -254,16 +320,7 @@ pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&st
         m.hits.len(),
         if m.hold_fire { ", fire held" } else { "" }
     ));
-    line(format!(
-        "score: {}",
-        if s.failure().is_some() {
-            "none (a failed run supplies no result)"
-        } else if s.scored() {
-            "official"
-        } else {
-            "unscored (scripted hits: a non-competitive simulation)"
-        }
-    ));
+    line(format!("score: {}", Status::of(s).score_line()));
     // Ruleset v11 §8, T15 [agreed]: "Record the failure and, where
     // available, the program, operation, roster position and tick".
     if let Some(f) = s.failure() {
@@ -417,6 +474,25 @@ pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&st
         rate(all),
         rate(resolved)
     ));
+    // Ruleset v12 §9.5: each elimination with the team's unarmed units left
+    // after that tick's combat and whether a friendly hit was involved, and
+    // every team's unarmed units at segment end, apart from its score.
+    for (gate, e) in &metrics.eliminations {
+        line(format!(
+            "elimination gate {gate}: tick {}; unarmed units left {} worth {}; friendly involvement {}",
+            e.tick,
+            e.unarmed.units,
+            show(&e.unarmed.value, 3),
+            e.friendly
+        ));
+    }
+    for (gate, u) in &metrics.unarmed_at_end {
+        line(format!(
+            "unarmed at end gate {gate}: {} units worth {} (no award)",
+            u.units,
+            show(&u.value, 3)
+        ));
+    }
     if let Some((gate, _)) = s.ending().and_then(|e| e.bonus.clone()) {
         // Ruleset v10 §9.5 [council]: "record a tie for highest score when
         // no other team has a greater raw score and at least one other team

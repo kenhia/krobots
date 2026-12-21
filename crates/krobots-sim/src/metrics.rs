@@ -492,6 +492,51 @@ impl StunRecord {
     }
 }
 
+/// A team's unarmed units still worth something (ruleset v12 §9.5
+/// [council]): "count unarmed units that are active, stunned or awaiting
+/// deployment, including protected units. Exclude disabled units. Sum their
+/// exact remaining unawarded values, including the full purchase price of
+/// any waiting unit."
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Unarmed {
+    /// How many.
+    pub units: u64,
+    /// Their remaining unawarded value, exact.
+    pub value: Credit,
+}
+
+impl Unarmed {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(self.units);
+        hash_credit(h, &self.value);
+    }
+}
+
+/// One team's elimination (ruleset v12 §9.5): the first tick it was out of
+/// contention at step 7, its unarmed units after that tick's combat
+/// resolution, and whether a friendly hit was involved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Elimination {
+    /// The tick (also [`TeamTally::eliminated_on`]).
+    pub tick: u32,
+    /// Its unarmed units after the tick's combat resolution.
+    pub unarmed: Unarmed,
+    /// Ruleset v12 §9.5 [council]: "true when at least one valid friendly
+    /// lob hit on the elimination tick struck an armed unit disabled on
+    /// that tick. Include simultaneous hostile and friendly finishes. Beam
+    /// fouls and invalid hits do not count. For a diagnostic entry that
+    /// began without an armed unit, friendly involvement is false."
+    pub friendly: bool,
+}
+
+impl Elimination {
+    fn hash_into(&self, h: &mut Fnv) {
+        h.word(u64::from(self.tick));
+        self.unarmed.hash_into(h);
+        h.word(u64::from(self.friendly));
+    }
+}
+
 /// A rate as numerator and non-zero denominator.
 pub type Rate = (u64, u64);
 
@@ -518,6 +563,13 @@ pub struct Metrics {
     /// Each accepted lob's targeting annotation, by source (ref-10 §9.6,
     /// T20 [council]).
     pub annotations: BTreeMap<Source, Annotation>,
+    /// Each eliminated team's elimination, by gate (ruleset v12 §9.5).
+    pub eliminations: BTreeMap<u32, Elimination>,
+    /// Every team's unarmed units at segment end, by gate, apart from its
+    /// score (ruleset v12 §9.5 [council]: "after the final combat
+    /// resolution and before remaining unawarded value is discarded").
+    /// Empty until the segment ends.
+    pub unarmed_at_end: BTreeMap<u32, Unarmed>,
 }
 
 impl Metrics {
@@ -575,6 +627,16 @@ impl Metrics {
             s.hash_into(h);
             h.word(u64::from(a.current));
             h.word(u64::from(a.stale));
+        }
+        h.len(self.eliminations.len());
+        for (g, e) in &self.eliminations {
+            h.word(u64::from(*g));
+            e.hash_into(h);
+        }
+        h.len(self.unarmed_at_end.len());
+        for (g, u) in &self.unarmed_at_end {
+            h.word(u64::from(*g));
+            u.hash_into(h);
         }
         h.len(self.annotations.len());
         for (s, a) in &self.annotations {

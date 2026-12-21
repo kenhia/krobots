@@ -106,7 +106,9 @@ use crate::geom::{Circle, Vec2};
 use crate::hash::Fnv;
 use crate::life::{Change, Life, Vitals};
 use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draws};
-use crate::metrics::{mark, AimContact, AimRecord, Annotation, Metrics, StunEnd, StunRecord};
+use crate::metrics::{
+    mark, AimContact, AimRecord, Annotation, Elimination, Metrics, StunEnd, StunRecord, Unarmed,
+};
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::scoring::{
@@ -1213,6 +1215,56 @@ impl Segment {
         })
     }
 
+    /// A team's unarmed units still worth something, now (ruleset v12 §9.5
+    /// [council]): unarmed roster positions waiting (at their full purchase
+    /// price) or deployed and not disabled (at their ledger's remaining
+    /// unawarded value).
+    fn unarmed(&self, gate: u32) -> Unarmed {
+        let team = self.team(TeamId(gate));
+        let mut out = Unarmed::default();
+        for (k, spec) in team.roster.units.iter().enumerate() {
+            if armed(spec) {
+                continue;
+            }
+            let value = match self
+                .units
+                .iter()
+                .find(|u| u.team == team.id && u.roster_index == k)
+            {
+                None => Credit::from_integer(spec.price.into()),
+                Some(u) if u.vitals.is_disabled() => continue,
+                Some(u) => u.ledger.unawarded().clone(),
+            };
+            out.units += 1;
+            out.value += value;
+        }
+        out
+    }
+
+    /// Whether a team eliminated on `t` was so with friendly involvement
+    /// (ruleset v12 §9.5 [council]): a valid lob hit on `t`, fired by the
+    /// team, on one of its own armed units that was disabled on `t`,
+    /// whatever other hits it also took. Beam fouls are not hits and an
+    /// invalid hit does not count; a team that never had an armed unit has
+    /// none disabled, so it is false.
+    fn friendly_elimination(&self, gate: u32, t: u32) -> bool {
+        let team = self.team(TeamId(gate));
+        self.hits.iter().any(|h| {
+            h.tick == t
+                && h.valid
+                && h.weapon == Weapon::Lob
+                && h.firer_gate == gate
+                && h.target_gate == gate
+                && armed(&team.roster.units[h.target_roster_index])
+                && self.events.iter().any(|e| {
+                    e.tick == t
+                        && e.gate == gate
+                        && e.roster_index == h.target_roster_index
+                        && matches!(e.change, Change::Disabled { .. })
+                })
+        })
+    }
+
     fn team(&self, id: TeamId) -> &TeamRun {
         self.teams.iter().find(|t| t.id == id).expect("known team")
     }
@@ -2261,10 +2313,21 @@ impl Segment {
         // qualifying armed unit keeps a team in contention, and firing
         // closes when at most one team remains, whatever the scores).
         let contenders = self.contenders();
-        for (gate, tally) in self.metrics.teams.iter_mut() {
-            if tally.eliminated_on.is_none() && !contenders.contains(gate) {
-                tally.eliminated_on = Some(t);
-            }
+        let eliminated: Vec<u32> = self
+            .metrics
+            .teams
+            .iter()
+            .filter(|(g, tally)| tally.eliminated_on.is_none() && !contenders.contains(g))
+            .map(|(g, _)| *g)
+            .collect();
+        for gate in eliminated {
+            let record = Elimination {
+                tick: t,
+                unarmed: self.unarmed(gate),
+                friendly: self.friendly_elimination(gate, t),
+            };
+            self.metrics.team(gate).eliminated_on = Some(t);
+            self.metrics.eliminations.insert(gate, record);
         }
         if first_elimination_pending && contenders.len() < self.teams.len() {
             self.metrics.first_elimination = Some(t);
@@ -2284,6 +2347,11 @@ impl Segment {
         let limit = t.saturating_add(1) >= self.rules.params.segment_ticks;
         let quiet = self.firing_closed.is_some() && self.in_flight.is_empty();
         if limit || quiet {
+            self.metrics.unarmed_at_end = self
+                .teams
+                .iter()
+                .map(|team| (team.id.0, self.unarmed(team.id.0)))
+                .collect();
             let bonus = match contenders.as_slice() {
                 [only] => {
                     let p = &self.rules.params;

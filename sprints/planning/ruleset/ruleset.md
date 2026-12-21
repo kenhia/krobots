@@ -15,9 +15,9 @@ the reading of the reference swarm (§9.5) are [council]. His third ruling, keep
 In §9.6 the first two bullets and one paragraph, all council text, are
 replaced; in §9.5 one sentence is. The [agreed] line in §3.1 is left in
 place with its amendment below it. v11 is frozen as
-`drafts/ruleset-v11.md`. **The simulator implements draft v11 with
-ref-11's scout order** (`CONFIG_VERSION` `ref-11-scout`, sprint 007); armed
-contention (korg work item 5600) is still to be built.
+`drafts/ruleset-v11.md`. **The simulator implements draft v12 and
+ref-11** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`), armed
+contention included (sprint 008).
 
 Draft v11, as it stood:
 
@@ -272,6 +272,11 @@ free-form. [Ken]
   built. (Without it a scouts-only entry would end every two-team segment
   after tick 0 with no hostile credit, and deny its opponent placement
   points without playing.)
+- v12 [council] (diagnostic admission, sprint 008 checkpoint 1 review;
+  Ken has not ruled): Diagnostic admission applies to the entire segment. A
+  diagnostic segment produces no official score or placement result,
+  regardless of the rosters entered. All other entry and field validity
+  requirements still apply.
 
 ### 3.2 Standard units
 

@@ -10,9 +10,9 @@ armed unit keeps its team in contention (§2.1; ruleset §9.6), and a
 competitive entry needs at least one armed unit (§9.5; ruleset §3.1). Each
 of those three decisions is marked "ref-11 [agreed]". No number changes. One
 stale bullet in §8.1 is replaced, marked [council]. ref-10 is frozen as `drafts/reference-config-v10.md`. The
-ruleset side is draft v12. **The simulator implements draft v11 with
-ref-11's scout order** (`CONFIG_VERSION` `ref-11-scout`, sprint 007); armed
-contention (korg work item 5600) is still to be built.
+ruleset side is draft v12. **The simulator implements draft v12 and
+ref-11** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`), armed
+contention included (sprint 008).
 
 Ref-10, as it stood:
 

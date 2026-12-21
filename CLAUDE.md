@@ -66,21 +66,21 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 007), every team's code
+`krobots` watches one live** (sprints 001 to 008), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
 failure contract; and sprint 007 the XS spec scout's fixed controller,
-`scout-1`, which every XS spec scout runs whatever its team's program.
-Next: armed contention (korg work item 5600); alongside it, iterating the
-viewer's look with Ken, per-team fog-of-war views, the inset map, and the
-box score (work item 5574).
+`scout-1`, which every XS spec scout runs whatever its team's program;
+and sprint 008 armed contention: only armed units keep a team in
+contention, a competitive entry needs one, and a diagnostic run
+(`--diagnostic`) is never official. Next: iterating the viewer's look
+with Ken, per-team fog-of-war views, the inset map, and the box score
+(work item 5574).
 The ruleset is draft v12 and the numbers are ref-11 (Ken's rulings of
 2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
-units keeping a team in contention). The simulator follows draft v11 and
-ref-11's scout order (`RULES_VERSION` `draft-11`, `CONFIG_VERSION`
-`ref-11-scout`) until a later sprint builds armed contention (korg work
-item 5600). `krobots-scout` is the fixed scout controller, to the council's
+units keeping a team in contention), and the simulator follows both
+(`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`). `krobots-scout` is the fixed scout controller, to the council's
 specification published beside its source
 (`crates/krobots-scout/SPECIFICATION.md`, a test holds it to the council's
 text in `sprints/planning/scout-controller/`); like team code it depends
@@ -94,7 +94,9 @@ reboot, disable), firing requests (ready ticks in the friendly report,
 private request results), beams (first contact with a 1e-9 m tolerance,
 accuracy draws, fouls), lobs (aim limits, flight, scatter, blast, with a
 1e-9 m tolerance), the per-hit record, firing reveals and hit reports,
-exact fractional scoring with fouls and the last-team-standing bonus, arena
+exact fractional scoring with fouls and the last-team-standing bonus,
+armed contention (an armed unit waiting or not disabled keeps its team in;
+eliminations recorded with the unarmed units and value left), arena
 broadcasts, firing closure and segment end, a scoring record by shot and
 target, box-score metrics per team and per unit, and the tick. Tests can
 also land scripted hits (`Segment::script_hits`), which make a segment
@@ -166,6 +168,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
   `--shuffle KEY` reorders teams and units, and `--reverse-gates` and
   `--reverse-obstacles` reverse the field's arrays; none may change the hash.
   `--scripted-hits` plays the life-cycle demonstration script.
+  `--diagnostic` sets the whole segment up as a diagnostic run, never
+  official; Unarmed wall, which has no armed unit, plays only with it.
   `--help` lists the reference rosters.
 - `cargo run -p krobots-shell -- --seed N` opens the window (same match
   options as `krobots-run`; `--help` lists the keys). `--screenshot FILE
