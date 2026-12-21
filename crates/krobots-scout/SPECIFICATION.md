@@ -4,8 +4,8 @@
 behaviour a team buys with the XS spec scout: the fixed controller
 `scout-1` that the simulator builds for every XS spec scout, whatever the
 team's program. It is the council's specification (draft 4 of 2026-12-20,
-with the clarifications made while sprint 007 built it, marked
-[council]), copied word for word from below its drafting header; a test
+with the clarifications made while sprint 007 built it, which Ken
+accepted on 2026-12-20 and are marked [agreed]), copied word for word from below its drafting header; a test
 in this crate holds the copy to the council's text. [council] marks text
 agreed by Claude and Astra that Ken has not yet ruled on.
 
@@ -96,7 +96,7 @@ All path costs use integer arithmetic.
   escape mode, in which case the existing cancellation rule applies (§8).
   Temporary blocks are kept. The stall tracker is cleared (§8).
 
-[council] (sprint 007 checkpoint 2, clarification 2): In this section and
+[agreed] (Ken 2026-12-20; sprint 007 checkpoint 2, clarification 2): In this section and
 §8, two destinations are the same exactly when the binary64 bits of their
 respective x and y coordinates are equal. Compare the effective
 destinations and keep-away settings, irrespective of the order forms that
@@ -122,7 +122,7 @@ enter. On tick `t` the blockers are:
    (`mechanics.params.reboot_ticks`, currently 150): a disc at the observed
    centre with the catalogue radius of its observed size class. Do not
    infer the enemy's fitted recovery parts or actual return tick.
-   [council] (sprint 007 checkpoint 2, clarification 1): For an observed
+   [agreed] (Ken 2026-12-20; sprint 007 checkpoint 2, clarification 1): For an observed
    XS contact use `mechanics.catalogue.scout.radius`. For S, M and L use
    the catalogue chassis radius of the observed size class;
 5. every unexpired temporary block (§8);
@@ -253,7 +253,7 @@ them. In travelling mode every tested segment must also be cold. The aim
 point `A` is the last point of the longest prefix `P1 … Pk` whose segments
 all pass. A direct route's aim point is `D`.
 
-[council] (sprint 007 checkpoint 1, ruling 1): A grid route includes its
+[agreed] (Ken 2026-12-20; sprint 007 checkpoint 1, ruling 1): A grid route includes its
 start node `S` as `P1`, including when `S = T`. A direct route consists of
 `D` alone.
 
@@ -356,7 +356,7 @@ as the low. A strictly smaller cost replaces both. With no improvement at
 `t − low_tick ≥ STALL_TICKS`, trigger a stall and clear the tracker. A
 direct route has no tracker; the obstruction rule still applies to it.
 
-[council] (sprint 007 checkpoint 1, ruling 2): When a gap or a change of
+[agreed] (Ken 2026-12-20; sprint 007 checkpoint 1, ruling 2): When a gap or a change of
 destination, effective keep-away setting or target node clears the tracker,
 the current call establishes the new low if eligible. A call on which a stall
 triggers leaves the tracker clear, including after any second plan. The next

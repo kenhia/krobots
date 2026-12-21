@@ -272,8 +272,8 @@ free-form. [Ken]
   built. (Without it a scouts-only entry would end every two-team segment
   after tick 0 with no hostile credit, and deny its opponent placement
   points without playing.)
-- v12 [council] (diagnostic admission, sprint 008 checkpoint 1 review;
-  Ken has not ruled): Diagnostic admission applies to the entire segment. A
+- v12 [agreed] (diagnostic admission, Ken 2026-12-20; sprint 008
+  checkpoint 1 review): Diagnostic admission applies to the entire segment. A
   diagnostic segment produces no official score or placement result,
   regardless of the rosters entered. All other entry and field validity
   requirements still apply.
@@ -765,12 +765,41 @@ independent programs in the failing phase. Once a program instance has failed,
 do not invoke it again, including for another construction operation in that
 phase.
 
-v12 [council] (sprint 007 checkpoint 1, ruling 3): The fixed scout controller
+v12 [agreed] (Ken 2026-12-20; sprint 007 checkpoint 1, ruling 3): The fixed scout controller
 is a league program. Its construction, execution and replay-state declaration
 are subject to the same failed-run rules as team programs. Record a failure of
 that controller against its released controller version, with the gate,
 roster position, operation and tick. It is a league failure and incurs no team
 fault or penalty. The run supplies no competitive result or placement.
+
+**Pre-season.** v12 [council] (Ken's proposal, 2026-12-20, verbatim in
+[notes/ken-on-sprint-007-008-council-text.md](notes/ken-on-sprint-007-008-council-text.md);
+the additions to it are Claude's and Astra's, and Ken has not ruled on
+them): A league season is preceded by a pre-season in which problems with
+spec units and team programs are found and corrected. Pre-season results do
+not count toward standings. A manager may correct its team's programs between
+pre-season matches. The ordinary requirement that a team's roster, deployment
+order and program parameters remain fixed throughout a match applies. A
+failed pre-season segment need not be replaced to complete a competitive
+result.
+
+The council inspects every failed pre-season run. It retains the failure
+record and the information needed to investigate the failure. The council may
+issue a notice to all managers describing the problem in general terms
+without identifying the team that encountered it. It may withhold a notice
+whose disclosure would reveal a novel tactic or strategy.
+
+The complete failure record is available to the council. An affected manager
+receives the information needed to correct its own program, subject to the
+restrictions on disclosure of other teams' code and private information. A
+general notice does not grant access to another team's failure record.
+
+A correction that changes the released behaviour of a spec unit is published
+under a new controller version under §3.2.
+
+Not yet written (for the league rules): what happens to a regular-season
+segment lost to a league failure. Astra's recommendation is in
+[reviews/ken-1220b-astra.md](reviews/ken-1220b-astra.md).
 
 ## 9. Scoring and conduct
 
