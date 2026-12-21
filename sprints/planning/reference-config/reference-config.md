@@ -7,7 +7,8 @@ on clarification 4), concurred by Claude and Astra, whose text this is
 ([../ruleset/reviews/ken-1220b-astra.md](../ruleset/reviews/ken-1220b-astra.md),
 section B): with keep-away enabled, the XS spec scout does not avoid active
 XS contacts, that is enemy scouts (§8.1, the enabled *Fixed behaviour*
-bullet and T18's enabled paragraph, each marked "ref-12 [Ken]"). The
+bullet and T18's enabled paragraph, each marked "ref-12 [Ken]": Ken
+confirmed it as released behaviour the same day, "Confirm scout-2"). The
 exclusion is to be reviewed before another XS design is admitted or custom
 XS designs are permitted. No number changes. The scout controller that
 implements it is `scout-2`. ref-11 is frozen as
@@ -918,7 +919,9 @@ Its default order is `GoTo` its own pad centre with keep-away enabled.
   order. An unexpected collision stops movement under the ordinary movement
   rules. The scout then attempts recovery under its versioned controller
   specification.
-- ref-12 [Ken] (Ken's proposal, 2026-12-20, concurred by Claude and Astra): Under `GoTo` with `keep_away = true`, the scout attempts to maintain at least 160 m centre-to-centre separation from active enemy contacts of observed size S, M or L seen within the last 20 ticks, using their last observed positions. Avoidance takes priority over reaching the destination and remains subject to the ordinary movement and collision rules. Active XS contacts do not cause avoidance. The versioned scout controller defines how competing threats and obstructed escape routes are handled.
+- ref-12 [Ken] (his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day): Under `GoTo` with `keep_away = true`, the scout attempts to maintain at least 160 m centre-to-centre separation from active enemy contacts of observed size S, M or L seen within the last 20 ticks, using their last observed positions. Avoidance takes priority over reaching the destination and remains subject to the ordinary movement and collision rules. Active XS contacts do not cause avoidance. The versioned scout controller defines how competing threats and obstructed escape routes are handled.
+
+  Note, ref-12 [council]: At 160 m centre-to-centre separation, a B1 aimed directly at the scout would reach its footprint at 157 m, beyond the beam's 150 m range. The enemy's centre is within the scout's 200 m sensor range, subject to ordinary visibility rules.
 - Under `GoTo` with `keep_away = false`, and under `Recall`, the scout
   undertakes no enemy keep-away manoeuvre. It travels toward its
   destination subject to the ordinary navigation, movement and collision
@@ -935,7 +938,7 @@ picture, including its starting survey. The scout has no access to
 undiscovered geometry. An unexpected obstruction stops movement under the
 ordinary collision rules.
 
-ref-12 [Ken] (T18, replacing the enabled threat-selection paragraph of ref-11; Ken's proposal, 2026-12-20, concurred by Claude and Astra): When keep-away is enabled, the contacts considered on tick `t` are those whose latest ordinary observation reports an active enemy, including a protected one, of an observed size class other than XS, on a tick `s` satisfying `0 ≤ t − s < 20`. Use the last observed centre without extrapolation. A later observation of the contact as stunned or disabled removes it from this set. Firing reveals and broadcast cells do not create contacts for avoidance.
+ref-12 [Ken] (T18, replacing the enabled threat-selection paragraph of ref-11; his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day): When keep-away is enabled, the contacts considered on tick `t` are those whose latest ordinary observation reports an active enemy, including a protected one, of an observed size class other than XS, on a tick `s` satisfying `0 ≤ t − s < 20`. Use the last observed centre without extrapolation. A later observation of the contact as stunned or disabled removes it from this set. Firing reveals and broadcast cells do not create contacts for avoidance.
 
 The exclusion of XS contacts relies on the XS spec scout being the only XS design. Review the exclusion before another XS design is admitted or custom XS designs are permitted.
 

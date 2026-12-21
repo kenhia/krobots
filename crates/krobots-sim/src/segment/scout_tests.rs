@@ -13,6 +13,8 @@ use crate::field::Field;
 use crate::orders::ScoutOrder;
 use crate::reference;
 use crate::unit::UnitChoice;
+use krobots_api::catalogue::SizeClass;
+use krobots_api::sensing::UnitState;
 use std::cell::Cell;
 
 /// A team whose controllers stand still, one of which may panic.
@@ -826,33 +828,75 @@ fn the_fixed_controller_is_the_same_under_any_team_program() {
 
 // ------------------------------------------- the benchmark (§12) ---
 
+/// Which team a timed scout belongs to: its own gate rectangle's corner.
+type TeamKey = (u64, u64);
+
 thread_local! {
     /// Every timed scout call's duration, in nanoseconds.
     static TIMINGS: std::cell::RefCell<Vec<u64>> = const { std::cell::RefCell::new(Vec::new()) };
+    /// Per team, the keep-away-enabled scout calls whose picture held a
+    /// moving non-XS enemy observed on that call's own tick.
+    static FRESH_MOVING: std::cell::RefCell<BTreeMap<TeamKey, u64>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
 }
 
 /// A scout controller, cached or not, with every call timed.
-struct Timed(krobots_scout::ScoutController);
+struct Timed {
+    scout: krobots_scout::ScoutController,
+    team: TeamKey,
+}
 
 impl Controller for Timed {
     fn command(&mut self, view: &View, draws: &mut dyn Draws) -> MoveCommand {
         let start = std::time::Instant::now();
-        let c = self.0.command(view, draws);
+        let c = self.scout.command(view, draws);
         let ns = start.elapsed().as_nanos() as u64;
         TIMINGS.with(|t| t.borrow_mut().push(ns));
+        // Counted outside the timed call.
+        let keep_away = matches!(
+            view.order,
+            Order::Scout(ScoutOrder::GoTo {
+                keep_away: true,
+                ..
+            })
+        );
+        let fresh_moving = view.picture.contacts.iter().any(|o| {
+            o.size != SizeClass::XS
+                && matches!(o.state, UnitState::Active { .. })
+                && o.tick == view.tick
+                && o.velocity != Vec2::default()
+        });
+        FRESH_MOVING.with(|m| {
+            let mut m = m.borrow_mut();
+            let n = m.entry(self.team).or_insert(0);
+            if keep_away && fresh_moving {
+                *n += 1;
+            }
+        });
         c
     }
     fn replay_state(&self) -> Vec<u64> {
-        self.0.replay_state()
+        self.scout.replay_state()
     }
 }
 
+fn team_key(setup: &UnitSetup) -> TeamKey {
+    let g = setup.arena.gate.min;
+    (g.x.to_bits(), g.y.to_bits())
+}
+
 fn timed_cached(setup: &UnitSetup) -> Box<dyn Controller> {
-    Box::new(Timed(krobots_scout::ScoutController::new(setup)))
+    Box::new(Timed {
+        scout: krobots_scout::ScoutController::new(setup),
+        team: team_key(setup),
+    })
 }
 
 fn timed_uncached(setup: &UnitSetup) -> Box<dyn Controller> {
-    Box::new(Timed(krobots_scout::ScoutController::uncached(setup)))
+    Box::new(Timed {
+        scout: krobots_scout::ScoutController::uncached(setup),
+        team: team_key(setup),
+    })
 }
 
 /// Every scout of a Scout net team sent to a fresh pseudo-random point of
@@ -875,25 +919,186 @@ fn waypoints(seed: u64, ticks: u32) -> Vec<(u32, usize, Order)> {
     script
 }
 
+/// Scout net's roster positions that patrol in the moving-threat run: six
+/// of its thirteen Minimum armed units (Astra's sprint 009 review, ruling
+/// 1). The other seven hold.
+const PATROLS: std::ops::Range<usize> = 10..16;
+
+/// A Minimum armed unit patrolling between opposite quarters of the field,
+/// deterministically and without firing or drawing: patrol `i` (0 to 5)
+/// crosses horizontally (even `i`) or vertically (odd `i`) on its own line,
+/// the lines staggered across the field and the starting end alternating
+/// with the patrol and the gate. On arrival it reverses; after 100 ticks
+/// without coming 1 m closer to its waypoint it moves to another line, 60 m
+/// on, and keeps crossing.
+struct Patrol {
+    i: usize,
+    gate: u64,
+    width: f64,
+    height: f64,
+    /// Lines moved on after a stall.
+    shift: u32,
+    /// Which end it is heading for.
+    outbound: bool,
+    /// The nearest it has come to the current waypoint, and when.
+    best: f64,
+    since: u32,
+}
+
+impl Patrol {
+    fn new(i: usize, gate: u64, arena: &Arena) -> Self {
+        Self {
+            i,
+            gate,
+            width: arena.width,
+            height: arena.height,
+            shift: 0,
+            outbound: (i as u64 + gate).is_multiple_of(2),
+            best: f64::INFINITY,
+            since: 0,
+        }
+    }
+
+    /// The current waypoint: a quarter of the field in from one edge, on
+    /// the patrol's line.
+    fn waypoint(&self) -> Vec2 {
+        let j = (self.i / 2) as f64;
+        let shift = 60.0 * f64::from(self.shift);
+        if self.i.is_multiple_of(2) {
+            let span = self.height - 200.0;
+            let y = 100.0 + (self.height * (j + 1.0) / 4.0 - 100.0 + shift).rem_euclid(span);
+            let x = if self.outbound {
+                self.width * 0.875
+            } else {
+                self.width * 0.125
+            };
+            Vec2::new(x, y)
+        } else {
+            let span = self.width - 200.0;
+            let x = 100.0 + (self.width * (j + 1.0) / 4.0 - 100.0 + shift).rem_euclid(span);
+            let y = if self.outbound {
+                self.height * 0.875
+            } else {
+                self.height * 0.125
+            };
+            Vec2::new(x, y)
+        }
+    }
+
+    fn restart(&mut self, tick: u32) {
+        self.best = f64::INFINITY;
+        self.since = tick;
+    }
+}
+
+impl Controller for Patrol {
+    fn command(&mut self, view: &View, _: &mut dyn Draws) -> MoveCommand {
+        let me = view.me;
+        if self.best.is_infinite() {
+            self.since = view.tick;
+        }
+        let mut w = self.waypoint();
+        if me.pos.dist(w) <= 10.0 {
+            self.outbound = !self.outbound;
+            self.restart(view.tick);
+            w = self.waypoint();
+        }
+        let d = me.pos.dist(w);
+        if d < self.best - 1.0 {
+            self.best = d;
+            self.since = view.tick;
+        } else if view.tick - self.since >= 100 {
+            self.shift += 1;
+            self.restart(view.tick);
+            w = self.waypoint();
+        }
+        let Some(h) = krobots_api::helpers::heading_to(me.pos, w) else {
+            return MoveCommand::default();
+        };
+        let delta = krobots_api::helpers::signed_turn(me.heading, h);
+        let omega = view.spec.turn_rate;
+        MoveCommand {
+            target_speed: if delta.abs() > omega {
+                0.0
+            } else {
+                view.spec.top_speed
+            },
+            turn: delta.clamp(-omega, omega),
+        }
+    }
+    fn replay_state(&self) -> Vec<u64> {
+        vec![
+            u64::from(self.shift),
+            u64::from(self.outbound),
+            self.best.to_bits(),
+            u64::from(self.since),
+            self.gate,
+        ]
+    }
+}
+
+/// Scout net with the benchmark's scout orders, and either every Minimum
+/// armed unit holding or six of them patrolling.
+struct Net {
+    gate: u64,
+    script: Vec<(u32, usize, Order)>,
+    patrols: bool,
+}
+
+impl TeamProgram for Net {
+    fn name(&self) -> &str {
+        "net"
+    }
+    fn version(&self) -> &str {
+        "1"
+    }
+    fn controller(&self, setup: &UnitSetup) -> Box<dyn Controller> {
+        assert_ne!(setup.spec.kind, UnitKind::Scout);
+        if self.patrols && PATROLS.contains(&setup.roster_index) {
+            Box::new(Patrol::new(
+                setup.roster_index - PATROLS.start,
+                self.gate,
+                setup.arena,
+            ))
+        } else {
+            Box::new(Drawing { draws: false })
+        }
+    }
+    fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
+        Some(Box::new(ScriptCoach {
+            script: self.script.clone(),
+        }))
+    }
+}
+
 /// The benchmark with ten scouts a team (scout-2 §12): three Scout net
 /// teams on Crossroads, thirty scouts roaming the field under orders
 /// renewed every 200 ticks, half of them with keep-away. It prints the
-/// cost of the scouts' calls, cached for the whole segment and uncached for
-/// its first 1000 ticks. Release build only:
+/// cost of the scouts' calls, cached for the whole segment and cached and
+/// uncached for its first 1000 ticks, twice: first the baseline, in which
+/// every other unit holds still; then with moving threats, in which six of
+/// each team's Minimum armed units patrol ([`Patrol`]; sprint 009, Astra's
+/// ruling 1: under `scout-2` the scouts are no threat to each other, so the
+/// baseline exercises keep-away only against stationary units). For each
+/// run it counts, per team, the keep-away-enabled scout calls whose
+/// picture held a moving non-XS enemy observed on that tick, and requires
+/// that count positive for every team in the moving-threat runs. Nobody
+/// fires and no program draws. Release build only:
 /// `cargo test --release -p krobots-sim ten_scouts -- --ignored --nocapture`.
 #[test]
 #[ignore = "a benchmark: run it in release, by name"]
 fn ten_scouts_a_team_benchmark() {
-    let run = |factory: crate::segment::ScoutFactory, ticks: u32| {
+    let run = |factory: crate::segment::ScoutFactory, ticks: u32, patrols: bool| {
         TIMINGS.with(|t| t.borrow_mut().clear());
+        FRESH_MOVING.with(|m| m.borrow_mut().clear());
         let team = |gate: u32| TeamEntry {
             entrant: u64::from(gate),
             gate,
             roster: reference::scout_net(),
-            program: Box::new(Scripted {
-                name: "net",
-                draws: false,
+            program: Box::new(Net {
+                gate: u64::from(gate),
                 script: waypoints(u64::from(gate), ticks),
+                patrols,
             }),
         };
         let mut s = Segment::new(
@@ -910,14 +1115,18 @@ fn ten_scouts_a_team_benchmark() {
         }
         let wall = start.elapsed();
         assert!(s.failure().is_none());
+        assert!(s.shots().is_empty(), "nobody fires");
+        assert!(s.draws().is_empty(), "nobody draws");
         let mut ns = TIMINGS.with(|t| t.borrow().clone());
         ns.sort_unstable();
         let total: u64 = ns.iter().sum();
         let pick = |q: f64| ns[((ns.len() - 1) as f64 * q) as usize] as f64 / 1000.0;
+        let fresh: Vec<u64> = FRESH_MOVING.with(|m| m.borrow().values().copied().collect());
         println!(
             "{} ticks: wall {:.2} s, scout calls {}, in scout calls {:.2} s \
              ({:.0}% of wall), per call mean {:.1} us, median {:.1} us, \
-             p99 {:.1} us, max {:.1} us",
+             p99 {:.1} us, max {:.1} us; keep-away calls with a fresh moving \
+             non-XS enemy, by team: {fresh:?}",
             s.tick(),
             wall.as_secs_f64(),
             ns.len(),
@@ -928,11 +1137,20 @@ fn ten_scouts_a_team_benchmark() {
             pick(0.99),
             pick(1.0),
         );
+        if patrols {
+            assert_eq!(fresh.len(), 3, "every team's scouts were called");
+            assert!(
+                fresh.iter().all(|&n| n > 0),
+                "every team met a moving threat: {fresh:?}"
+            );
+        }
     };
-    println!("cached:");
-    run(timed_cached, 6000);
-    println!("cached, first 1000 ticks:");
-    run(timed_cached, 1000);
-    println!("uncached, first 1000 ticks:");
-    run(timed_uncached, 1000);
+    for (patrols, label) in [(false, "baseline"), (true, "moving threats")] {
+        println!("{label}, cached:");
+        run(timed_cached, 6000, patrols);
+        println!("{label}, cached, first 1000 ticks:");
+        run(timed_cached, 1000, patrols);
+        println!("{label}, uncached, first 1000 ticks:");
+        run(timed_uncached, 1000, patrols);
+    }
 }

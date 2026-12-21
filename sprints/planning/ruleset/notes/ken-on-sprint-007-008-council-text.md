@@ -47,6 +47,10 @@ Claude did not push back: keep-away from an unarmed unit protects nothing,
 does not hide the scout (it senses to 200 m and keeps 160 m), and lets a
 team herd an opponent's scouts with a scout of its own.
 
+Ken, asked to confirm it as released scout-2 behaviour ("Do you confirm
+keep-away ignoring enemy scouts as the released scout-2 behaviour?"):
+"Confirm scout-2"
+
 ## On clarification 6: a scouts-only third team
 
 > Accept. The description does open something up in my mind: a match

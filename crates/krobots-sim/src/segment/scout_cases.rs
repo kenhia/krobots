@@ -1184,12 +1184,13 @@ fn an_active_xs_100_m_away_changes_nothing() {
 }
 
 /// "Active S at the same position: Escape mode with keep-away enabled.
-/// Repeat with a protected S and protected XS." An S contact, protected or
-/// not, 100 m away is a threat; a protected XS is not, and changes nothing.
+/// Repeat with a protected S and protected XS." An S, M or L contact,
+/// protected or not, 100 m away is a threat (the M and L rows from Astra's
+/// sprint 009 review, A1); a protected XS is not, and changes nothing.
 ///
 /// Catches: a predicate that drops every contact, or every protected one
-/// (the S cases), and one that excludes only unprotected XS contacts (the
-/// protected XS case).
+/// (the S cases), one that keeps only S contacts (the M and L cases), and
+/// one that excludes only unprotected XS contacts (the protected XS case).
 #[test]
 fn an_s_at_the_same_position_drives_the_scout_off_and_a_protected_xs_does_not() {
     let d = Vec2::new(500.0, 840.0);
@@ -1198,6 +1199,10 @@ fn an_s_at_the_same_position_drives_the_scout_off_and_a_protected_xs_does_not() 
     for (size, protected, escape) in [
         (SizeClass::S, false, true),
         (SizeClass::S, true, true),
+        (SizeClass::M, false, true),
+        (SizeClass::M, true, true),
+        (SizeClass::L, false, true),
+        (SizeClass::L, true, true),
         (SizeClass::XS, true, false),
     ] {
         let what = format!("{size:?} protected {protected}");

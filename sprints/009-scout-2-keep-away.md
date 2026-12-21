@@ -44,9 +44,10 @@ the two council teams and the evaluation harness.
   byte-for-byte copies.
 - **Scout specification → `scout-2`, draft 1.** New header (what changed,
   why, whose proposal). §4 *Threats* and §10's first and keep-away bullets
-  are Astra's text verbatim, with her `[council]` marker made `scout-2`
-  [Ken] (Ken's proposal, 2026-12-20, concurred by Claude and Astra), as
-  the proposal directs. §12 gains Astra's eight-case table under a lead-in
+  are Astra's text verbatim, marked `scout-2` [Ken] (his proposal of
+  2026-12-20, concurred by Claude and Astra; confirmed as released
+  behaviour the same day). See the review round for how the marker
+  settled. §12 gains Astra's eight-case table under a lead-in
   naming the source. Mentions of `scout-1` as the current version (§1
   item 6, §2) now name `scout-2`; the "sits under ... ref-11" sentence now
   says ref-12.
@@ -91,7 +92,7 @@ the mutation was applied, the scout cases run, and the source restored.
 | Case | Test | Wrong implementation it catches (mutation that fails it) |
 | --- | --- | --- |
 | Active XS 100 m away | `an_active_xs_100_m_away_changes_nothing` | XS counted as a threat (`scout-1`'s predicate) |
-| Active S at the same position; protected S and protected XS | `an_s_at_the_same_position_drives_the_scout_off_and_a_protected_xs_does_not` | `scout-1`'s predicate; no threats at all; protected contacts dropped; only unprotected XS excluded |
+| Active S at the same position; protected S and protected XS (and M and L, protected or not, from the review) | `an_s_at_the_same_position_drives_the_scout_off_and_a_protected_xs_does_not` | `scout-1`'s predicate; no threats at all; protected contacts dropped; only unprotected XS excluded; only S contacts kept |
 | XS alongside an S threat | `an_xs_alongside_an_s_threat_leaves_the_escape_node` | `scout-1`'s predicate (the escape node moves); no threats at all |
 | Herding | `an_enemy_scout_cannot_herd_the_scout` | `scout-1`'s predicate (the follower herds it) |
 | Stunned XS | `a_stunned_xs_still_blocks_and_an_active_one_neither_blocks_nor_threatens` | `scout-1`'s predicate (active XS escapes); XS dropped from blockers too; a chassis radius for XS |
@@ -110,6 +111,7 @@ Mutation results (the 34 scout cases each time):
 | stunned XS not a blocker | 2: the stunned XS case, the existing stunned-enemy case |
 | XS blocker with the S chassis radius | 2: the same two |
 | stunned XS left out of the layer cache key | 1: the cached and uncached case |
+| only S contacts are threats (review round, A1) | 1: the S/protected case, once M and L were added (before, none) |
 
 The first version of the cached-and-uncached case survived the cache-key
 mutation: by the time the stunned XS appeared the scout had rounded the
@@ -161,7 +163,7 @@ still. The heat map now rarely changes, so most searches are reused. The
 benchmark no longer measures keep-away against moving threats (see
 decide-with-council below).
 
-### Decide-with-council
+### Decide-with-council (all four settled in the review round, below)
 
 - **The benchmark's threats.** §12's benchmark ("ten scouts a team") now
   exercises keep-away only against stationary units. Whether it should
@@ -214,3 +216,72 @@ under "On clarification 3". The "Not yet written" sentence about a
 regular-season league failure is unchanged. This is outside the sprint's
 own scope (the brief put the pre-season text out of scope); it is a
 separate commit so it can be dropped on its own.
+
+### Review round (Astra and the overseer: clear with fixes)
+
+Astra's review and its brief are kept at
+`planning/scout-controller/reviews/s009-astra.md` and `s009-brief.md`.
+
+- **A1, test gap.** A predicate keeping only S contacts passed all eight
+  cases. The S/protected case now also runs M and L, protected and not;
+  the `size == S` mutation fails it (and nothing else).
+- **A2, benchmark.** The Scout net benchmark is kept as the baseline, and a
+  second run with moving threats added: same seeds, scout orders and
+  timing. Per team, Minimum armed units at roster positions 10 to 15 patrol
+  (`Patrol` in `scout_tests.rs`); 16 to 22 hold. Patrol `i` crosses between
+  the quarter lines of the field (x at 1/8 and 7/8 of the width, or y at
+  1/8 and 7/8 of the height), horizontally for even `i` and vertically for
+  odd, on lines staggered at a quarter, half and three-quarters of the
+  other dimension; the starting end alternates with the patrol and the
+  gate. It reverses on arrival (within 10 m) and, after 100 ticks without
+  getting 1 m closer, moves to a line 60 m on. No firing, no draws (both
+  asserted). Each run counts, per team, the keep-away-enabled scout calls
+  whose picture holds a non-XS active enemy with a non-zero velocity
+  observed on that tick, and the moving-threat runs require it positive
+  for every team. The specification's §12 says only "a benchmark with ten
+  scouts a team before any finer grid is considered", which states no
+  workload, so it is unchanged.
+- **Ruling 2.** The explanatory sentence is restored beneath ref-12 §8.1's
+  enabled bullet, in Astra's precise form, as "Note, ref-12 [council]".
+- **Ruling 3.** Citations of unchanged passages are left.
+- **Ruling 4, marker.** Astra held that `[Ken]` overstated the record:
+  Ken had proposed the change and invited pushback, not confirmed its
+  release. The passages were changed to `[council]`; the overseer then
+  asked Ken, "Do you confirm keep-away ignoring enemy scouts as the
+  released scout-2 behaviour?", and he answered "Confirm scout-2"
+  (2026-12-20, recorded in
+  `planning/ruleset/notes/ken-on-sprint-007-008-council-text.md`). Every
+  `scout-2` and ref-12 passage is therefore `[Ken]` (his proposal of
+  2026-12-20, concurred by Claude and Astra; confirmed as released
+  behaviour the same day): the council text, the published copy, the
+  reference configuration and the code comments. The restored §8.1 note
+  stays `ref-12 [council]` (Astra's wording, not ruled on by Ken).
+- **CLAUDE.md.** The "one clone" gotcha was no longer true (a temporary
+  second clone exists for Ken's December trip) and is replaced; a new
+  gotcha says results differ between Windows and Linux until sprint 010
+  (korg work item 5617).
+
+Benchmark, release build on cleo, beside sprint 007's:
+
+| Run | Ticks | Wall | Mean | Median | p99 | Max | Keep-away calls with a fresh moving non-XS enemy, by team |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| `scout-1` (sprint 007), cached | 6000 | 56.3 s | 302 µs | 29 µs | 1.33 ms | 5.4 ms | — |
+| baseline, cached | 6000 | 7.96 s | 33.5 µs | 12.3 µs | 0.50 ms | 3.3 ms | 0, 0, 0 |
+| baseline, cached | 1000 | 2.68 s | 77.8 µs | 12.4 µs | 1.45 ms | 2.9 ms | 0, 0, 0 |
+| baseline, uncached | 1000 | 33.1 s | 1096 µs | 1387 µs | 2.85 ms | 6.7 ms | 0, 0, 0 |
+| moving threats, cached | 6000 | 28.9 s | 146.7 µs | 18.9 µs | 1.04 ms | 6.3 ms | 23520, 20425, 17410 |
+| moving threats, cached | 1000 | 5.05 s | 154.9 µs | 15.3 µs | 1.55 ms | 3.1 ms | 3015, 3365, 3200 |
+| moving threats, uncached | 1000 | 35.1 s | 1162 µs | 1593 µs | 2.60 ms | 8.0 ms | 3015, 3365, 3200 |
+
+With moving threats the cached mean is about half of sprint 007's (147
+against 302 µs): enemy scouts no longer count, and six moving units a
+team are fewer threats than thirty roaming scouts were. The caches still
+buy about seven times over the uncached reference.
+
+## Follow-ups
+
+- **Platform dependence (korg work item 5617, sprint 010).** Results
+  currently differ between Windows and Linux for the same build and seed.
+  The seeds re-chosen here (109 for the scored early ending and the
+  exact-fraction credits, 2 for the configured tick limit) were chosen on
+  Windows and may not hold on Linux; recheck them once 5617 is fixed.

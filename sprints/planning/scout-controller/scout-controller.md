@@ -11,7 +11,8 @@ This was Ken's proposal of 2026-12-20
 (`../ruleset/notes/ken-on-sprint-007-008-council-text.md`, on clarification
 4), concurred by Claude and Astra, whose text this is
 (`../ruleset/reviews/ken-1220b-astra.md`, section B); the new passages are
-marked `scout-2` [Ken]. `scout-1` had been released (sprint 007) and this
+marked `scout-2` [Ken]: Ken confirmed it as the released `scout-2`
+behaviour the same day ("Confirm scout-2"). `scout-1` had been released (sprint 007) and this
 changes commands from identical observations, so the version changes
 (§1). Everything else is `scout-1` draft 4 as released, frozen as
 `drafts/scout-controller-scout-1.md`: its keep-away setting and the
@@ -147,7 +148,7 @@ the scout learns of them by being stopped (§8).
 every blocker and to the field edge is at least `ρ`. A segment is clear at
 radius `ρ` when every point of it is.
 
-**Threats.** `scout-2` [Ken] (Ken's proposal, 2026-12-20, concurred by Claude and Astra): When keep-away is enabled, the threat set consists of every contact whose latest ordinary observation reports an active enemy, protected or not, of an observed size class other than XS, on a tick `s` with `0 ≤ t − s < AGE`. When keep-away is disabled the threat set is empty.
+**Threats.** `scout-2` [Ken] (his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day): When keep-away is enabled, the threat set consists of every contact whose latest ordinary observation reports an active enemy, protected or not, of an observed size class other than XS, on a tick `s` with `0 ≤ t − s < AGE`. When keep-away is disabled the threat set is empty.
 
 A threat's position is its last observed centre, never extrapolated. Firing reveals and broadcast cells create no threats. The XS exclusion applies only to threat selection. It changes neither the team's observations nor the blocker rules above.
 
@@ -471,7 +472,7 @@ From the review of Ken's notes (draft 4).
   disabled.
 
 From the review of Ken's proposal to ignore extra-small contacts
-(`scout-2` [Ken], 2026-12-20, concurred by Claude and Astra).
+(`scout-2` [Ken] (his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day)).
 
 | Case | Required result |
 | --- | --- |

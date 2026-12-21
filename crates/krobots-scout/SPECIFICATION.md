@@ -9,7 +9,8 @@ in this crate holds the copy to the council's text. `scout-2` differs from
 `scout-1`, released by sprint 007, in one rule: with keep-away enabled, the
 scout does not avoid active XS contacts, that is enemy scouts (§4
 *Threats*, §10, §12). That was Ken's proposal, concurred by Claude and
-Astra, and is marked `scout-2` [Ken]. [agreed] marks text Ken accepted;
+Astra, which Ken confirmed as released behaviour the same day; it is
+marked `scout-2` [Ken]. [agreed] marks text Ken accepted;
 [council] marks text agreed by Claude and Astra that Ken has not yet ruled
 on.
 
@@ -141,7 +142,7 @@ the scout learns of them by being stopped (§8).
 every blocker and to the field edge is at least `ρ`. A segment is clear at
 radius `ρ` when every point of it is.
 
-**Threats.** `scout-2` [Ken] (Ken's proposal, 2026-12-20, concurred by Claude and Astra): When keep-away is enabled, the threat set consists of every contact whose latest ordinary observation reports an active enemy, protected or not, of an observed size class other than XS, on a tick `s` with `0 ≤ t − s < AGE`. When keep-away is disabled the threat set is empty.
+**Threats.** `scout-2` [Ken] (his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day): When keep-away is enabled, the threat set consists of every contact whose latest ordinary observation reports an active enemy, protected or not, of an observed size class other than XS, on a tick `s` with `0 ≤ t − s < AGE`. When keep-away is disabled the threat set is empty.
 
 A threat's position is its last observed centre, never extrapolated. Firing reveals and broadcast cells create no threats. The XS exclusion applies only to threat selection. It changes neither the team's observations nor the blocker rules above.
 
@@ -465,7 +466,7 @@ From the review of Ken's notes (draft 4).
   disabled.
 
 From the review of Ken's proposal to ignore extra-small contacts
-(`scout-2` [Ken], 2026-12-20, concurred by Claude and Astra).
+(`scout-2` [Ken] (his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day)).
 
 | Case | Required result |
 | --- | --- |

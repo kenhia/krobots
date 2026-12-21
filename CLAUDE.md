@@ -81,7 +81,8 @@ with Ken, per-team fog-of-war views, the inset map, and the box score
 The ruleset is draft v12 and the numbers are ref-12 (Ken's rulings of
 2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
 units keeping a team in contention; and his proposal of the same day that
-keep-away ignore active XS contacts), and the simulator follows both
+keep-away ignore active XS contacts, which he confirmed as the released
+`scout-2` behaviour), and the simulator follows both
 (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-12`). `krobots-scout` is the fixed scout controller, to the council's
 specification published beside its source
 (`crates/krobots-scout/SPECIFICATION.md`, a test holds it to the council's
@@ -202,7 +203,12 @@ every note of Ken's (verbatim) and every review is kept beside it.
   document. That matters once there is a league.
 - **Fairness is a tested property.** No result may depend on team order,
   array order, thread count or which machine ran it.
-- **One clone,** on cleo. Unlike ksim there is no second clone to keep in
-  step.
+- **The main clone is on cleo,** where sprints are built. A second,
+  temporary clone exists on Ken's Linux laptop for his December 2026 trip;
+  it only has what is pushed.
+- **Results currently differ between Windows and Linux** for the same build
+  and seed (korg work item 5617; sprint 010 fixes it). Until then a hash or
+  an ending is comparable only on one platform, and on Linux one replay
+  test (the configured-tick-limit one) may fail for that reason.
 - **Incremental builds are off** (`Cargo.toml`), for the reason ksim found:
   on cleo the incremental cache was left half-written and failed the link.
