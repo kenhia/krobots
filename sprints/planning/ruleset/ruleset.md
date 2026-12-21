@@ -773,10 +773,9 @@ that controller against its released controller version, with the gate,
 roster position, operation and tick. It is a league failure and incurs no team
 fault or penalty. The run supplies no competitive result or placement.
 
-**Pre-season.** v12 [council] (Ken's proposal, 2026-12-20, verbatim in
-[notes/ken-on-sprint-007-008-council-text.md](notes/ken-on-sprint-007-008-council-text.md);
-the additions to it are Claude's and Astra's, and Ken has not ruled on
-them): A league season is preceded by a pre-season in which problems with
+**Pre-season.** v12 [agreed] (Ken's proposal of 2026-12-20, with Claude's
+and Astra's additions, which he accepted the same day; verbatim in
+[notes/ken-on-sprint-007-008-council-text.md](notes/ken-on-sprint-007-008-council-text.md)): A league season is preceded by a pre-season in which problems with
 spec units and team programs are found and corrected. Pre-season results do
 not count toward standings. A manager may correct its team's programs between
 pre-season matches. The ordinary requirement that a team's roster, deployment

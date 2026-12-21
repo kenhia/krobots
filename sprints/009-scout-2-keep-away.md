@@ -199,3 +199,15 @@ decide-with-council below).
 
 `just check` green: 536 tests passed (528 at the end of sprint 008, plus
 the eight cases), one ignored (the benchmark).
+
+### The overseer's ruling on the pre-season text (folded in)
+
+The overseer posted Ken's ruling on the proposal (korg comment 5822,
+2026-12-20): he said "Accept additions" to the pre-season text. The
+ruleset §8 **Pre-season** marker now reads `v12 [agreed]` (his proposal
+with Claude's and Astra's additions, accepted the same day), and his words
+are appended to `planning/ruleset/notes/ken-on-sprint-007-008-council-text.md`
+under "On clarification 3". The "Not yet written" sentence about a
+regular-season league failure is unchanged. This is outside the sprint's
+own scope (the brief put the pre-season text out of scope); it is a
+separate commit so it can be dropped on its own.

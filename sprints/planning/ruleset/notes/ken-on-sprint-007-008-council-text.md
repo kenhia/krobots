@@ -31,6 +31,10 @@ involvement). They stay [council].
 > encountered without discussing which team encountered it (we may choose
 > not to if such disclosure reveals a novel tactic/strategy)
 
+Ken on the additions (results do not count, a spec-unit fix gets a new
+version, teams may fix code between pre-season matches, failure-record
+access): "Accept additions"
+
 ## On clarification 4: keep-away and enemy scouts
 
 > Accept...but, I would code the scout so it only does "keep-away" from non
