@@ -53,10 +53,17 @@ fn wheel_zoom(unit: egui::MouseWheelUnit, dy: f32) -> f64 {
 
 fn build(o: &Options) -> Result<(Match, Segment), String> {
     let roster = |name: &str| {
-        reference::rosters()
+        let r = reference::rosters()
             .into_iter()
             .find(|r| r.name == name)
-            .ok_or(format!("no reference roster named {name:?}"))
+            .ok_or(format!("no reference roster named {name:?}"))?;
+        if reference::is_diagnostic(name) && !o.diagnostic {
+            return Err(format!(
+                "{name} is a diagnostic roster with no armed unit, not a competitive entry \
+                 (ruleset v12 §3.1); watch it with --diagnostic"
+            ));
+        }
+        Ok(r)
     };
     let m = Match {
         seed: o.seed,
@@ -65,6 +72,7 @@ fn build(o: &Options) -> Result<(Match, Segment), String> {
         hold_fire: false,
         programs: o.programs.clone(),
         ticks: o.ticks,
+        diagnostic: o.diagnostic,
     };
     let s = setup(&m, Shuffle::default()).map_err(|e| format!("setup refused: {e:?}"))?;
     Ok((m, s))
@@ -644,7 +652,16 @@ fn main() -> ExitCode {
     };
     if options.help {
         println!("{}", options::USAGE);
-        let names: Vec<String> = reference::rosters().into_iter().map(|r| r.name).collect();
+        let names: Vec<String> = reference::rosters()
+            .into_iter()
+            .map(|r| {
+                if reference::is_diagnostic(&r.name) {
+                    format!("{} (diagnostic only: needs --diagnostic)", r.name)
+                } else {
+                    r.name
+                }
+            })
+            .collect();
         println!(
             "\nrosters: {}\nprograms: {}",
             names.join(", "),

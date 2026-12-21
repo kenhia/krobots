@@ -8,10 +8,14 @@
 //! says where it went, or how to get it.
 //!
 //! **Format.** The first line is a `header` object identifying the run
-//! (build, versions, seeds, final-state hash). Then one `draw` object per
+//! (build, versions, the result's status from [`Status`] and whether the
+//! run is diagnostic, seeds, final-state hash). Then one `draw` object per
 //! draw, in [`Segment::draws`]'s canonical order (tick, entrant, program,
 //! draw number), then one `order` object per replacement in
-//! [`Segment::order_records`]'s order (tick, gate, roster position).
+//! [`Segment::order_records`]'s order (tick, gate, roster position), then
+//! the armed-contention records of [`result_lines`]: `elimination`,
+//! `ending` and `team_end`. Exact credits are fractions in lowest terms,
+//! as strings.
 //!
 //! Every 64-bit quantity is a string, because JSON readers commonly hold
 //! numbers as doubles and would round them: a draw's `word` is
@@ -30,7 +34,9 @@ use krobots_sim::random::{DrawKind, DrawRecord, Role, RANDOM_SERVICE_VERSION};
 use krobots_sim::segment::Segment;
 use krobots_sim::{RULES_VERSION, SCOUT_CONTROLLER_VERSION};
 
-use crate::BUILD;
+use crate::{Status, BUILD};
+use krobots_sim::metrics::Unarmed;
+use krobots_sim::scoring::Credit;
 
 /// A JSON string literal.
 fn text(s: &str) -> String {
@@ -158,12 +164,14 @@ pub fn order_line(r: &OrderRecord) -> String {
 pub fn records(s: &Segment) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "{{\"record\":\"header\",\"build\":{},\"rules\":{},\"configuration\":{},\"scout_controller\":{},\"random_service\":{},\"segment_seed\":{},\"ticks_played\":{},\"final_state_hash\":{}}}\n",
+        "{{\"record\":\"header\",\"build\":{},\"rules\":{},\"configuration\":{},\"scout_controller\":{},\"random_service\":{},\"result\":{},\"diagnostic\":{},\"segment_seed\":{},\"ticks_played\":{},\"final_state_hash\":{}}}\n",
         text(BUILD),
         text(RULES_VERSION),
         text(CONFIG_VERSION),
         text(SCOUT_CONTROLLER_VERSION),
         text(RANDOM_SERVICE_VERSION),
+        text(Status::of(s).name()),
+        s.is_diagnostic(),
         hex(s.seed()),
         s.tick(),
         hex(s.state_hash())
@@ -175,6 +183,82 @@ pub fn records(s: &Segment) -> String {
     for r in s.order_records() {
         out.push_str(&order_line(r));
         out.push('\n');
+    }
+    for line in result_lines(s) {
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
+}
+
+/// An exact credit: its fraction in lowest terms (`"137/9"`, `"-3"`).
+fn credit(c: &Credit) -> String {
+    text(&c.to_string())
+}
+
+fn unarmed(u: &Unarmed) -> String {
+    format!(
+        "\"unarmed_units\":{},\"unarmed_value\":{}",
+        u.units,
+        credit(&u.value)
+    )
+}
+
+/// The ending and the armed-contention statistics (ruleset v12 §9.5,
+/// §9.6, §10.3): one `elimination` line per eliminated team, by gate; one
+/// `ending` line once the segment has ended; one `team_end` line per team
+/// with its unarmed units at segment end, by gate.
+pub fn result_lines(s: &Segment) -> Vec<String> {
+    let m = s.metrics();
+    let mut out: Vec<String> = m
+        .eliminations
+        .iter()
+        .map(|(gate, e)| {
+            format!(
+                "{{\"record\":\"elimination\",\"gate\":{gate},\"tick\":{},{},\"friendly\":{}}}",
+                e.tick,
+                unarmed(&e.unarmed),
+                e.friendly
+            )
+        })
+        .collect();
+    if let Some(e) = s.ending() {
+        let contenders: Vec<String> = e.contenders.iter().map(|g| g.to_string()).collect();
+        let survivor = match &e.bonus {
+            None => "null".to_string(),
+            Some((gate, amount)) => {
+                let (beaten, tied) = crate::survivor_standing(&s.scores(), *gate);
+                let (before, on) = m
+                    .credit_at_first_elimination
+                    .get(gate)
+                    .map_or(("null".to_string(), "null".to_string()), |(b, o)| {
+                        (credit(b), credit(o))
+                    });
+                format!(
+                    "{{\"gate\":{gate},\"bonus\":{},\"credit_before_first_elimination\":{before},\"credit_on_first_elimination\":{on},\"loses_on_points\":{beaten},\"tied\":{tied}}}",
+                    credit(amount)
+                )
+            }
+        };
+        out.push(format!(
+            "{{\"record\":\"ending\",\"reason\":{},\"last_tick\":{},\"tick_limit\":{},\"firing_closed\":{},\"contenders\":[{}],\"survivor\":{survivor}}}",
+            text(&format!("{:?}", e.reason)),
+            e.last_tick,
+            e.tick_limit,
+            s.firing_closed().map_or("null".to_string(), |t| t.to_string()),
+            contenders.join(",")
+        ));
+    }
+    for (gate, u) in &m.unarmed_at_end {
+        let raw = s
+            .scores()
+            .into_iter()
+            .find(|x| x.gate == *gate)
+            .map_or("null".to_string(), |x| credit(&x.raw()));
+        out.push(format!(
+            "{{\"record\":\"team_end\",\"gate\":{gate},\"raw_score\":{raw},{}}}",
+            unarmed(u)
+        ));
     }
     out
 }

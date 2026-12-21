@@ -38,14 +38,18 @@
 //! own copy of the teammate; then every team's awards and deductions are
 //! combined at once. Step 7 records this tick's reveals and a hit report
 //! for every valid weapon hit, for delivery at the next observation step;
-//! decides contention for every team together, closes firing when at most
-//! one team remains, and ends the segment at the tick limit or once firing
+//! decides contention for every team together (ruleset v12 §9.6: a team
+//! is in contention while it has a qualifying armed unit, see
+//! [`Segment::contenders`]), closes firing when at most one team remains, and ends the segment at the tick limit or once firing
 //! is closed and no lob is in flight, paying the last-team-standing bonus
 //! if exactly one team is still in contention (ruleset v10 §9.6). It makes
 //! no second sensing pass. [`Segment::tick`] is the number of ticks played.
 //!
 //! **Entry.** [`Segment::new`] checks the rules data, then the field
-//! (ref-8 §9.1), before it builds anything.
+//! (ref-8 §9.1), before it builds anything, and admits entries
+//! competitively: each must contain an armed unit (ruleset v12 §3.1).
+//! [`Segment::diagnostic`] is the explicit diagnostic path for entirely
+//! unarmed rosters; its result is never official.
 //!
 //! **Identities.** Inside the engine a team is the number of the gate it
 //! holds and a unit is its team and roster position, so nothing depends on
@@ -93,6 +97,7 @@ use crate::beam::{
     crossing_speed, first_contact, unit_draw, Contact, Footprint, BEAM_ACCURACY_PURPOSE,
 };
 use crate::catalogue::{BeamSpec, LobSpec};
+use crate::contention::{armed, has_armed_unit, Admission};
 use crate::deployment::{spawn, Protection, Schedule, ScheduleError};
 use crate::field::Field;
 #[cfg(test)]
@@ -101,7 +106,9 @@ use crate::geom::{Circle, Vec2};
 use crate::hash::Fnv;
 use crate::life::{Change, Life, Vitals};
 use crate::lob::{aim_coordinate, impact, in_blast, launch_distance, scatter_draws};
-use crate::metrics::{mark, AimContact, AimRecord, Annotation, Metrics, StunEnd, StunRecord};
+use crate::metrics::{
+    mark, AimContact, AimRecord, Annotation, Elimination, Metrics, StunEnd, StunRecord, Unarmed,
+};
 use crate::movement::{halt, recharge, resolve_movement, Body, MoveCommand, Surroundings};
 use crate::roster::{BuiltRoster, Roster, RosterError};
 use crate::scoring::{
@@ -176,6 +183,15 @@ pub enum SetupError {
         gate: u32,
         /// Why.
         error: ScheduleError,
+    },
+    /// Competitive admission refused entries with no armed unit (ruleset
+    /// v12 §3.1 [agreed]: "A competitive skirmish entry must contain at
+    /// least one armed unit"). Every such entry's gate, in gate order, so
+    /// the refusal does not depend on the order entries were listed in.
+    /// [`Segment::diagnostic`] admits them.
+    NoArmedUnit {
+        /// The gates of the unarmed entries.
+        gates: Vec<u32>,
     },
 }
 
@@ -657,6 +673,9 @@ pub struct Segment {
     order_records: Vec<OrderRecord>,
     /// Why the run failed, if it did (ruleset v11 §8, T15).
     failure: Option<Failure>,
+    /// Set up through the diagnostic path ([`Segment::diagnostic`]): a
+    /// non-competitive run that never produces an official result.
+    diagnostic: bool,
     /// Builds the fixed scout controller: [`fixed_scout`], replaced only by
     /// tests that need a league failure.
     scout_factory: ScoutFactory,
@@ -757,7 +776,37 @@ impl Segment {
         entries: Vec<TeamEntry>,
         competition_seed: u64,
     ) -> Result<Self, SetupError> {
-        Self::build(rules, field, entries, competition_seed, true)
+        Self::build(
+            rules,
+            field,
+            entries,
+            competition_seed,
+            true,
+            Admission::Competitive,
+        )
+    }
+
+    /// The explicit diagnostic path (ruleset v12 §3.1 [agreed]: "Entirely
+    /// unarmed rosters remain available for non-competitive tests and
+    /// demonstrations"; ref-11 §9.5 "Diagnostic roster"): as
+    /// [`Segment::new`], with every rules, field and roster check, except
+    /// that an entry need not contain an armed unit. The run is diagnostic
+    /// whatever its rosters ([`Segment::is_diagnostic`]), so it never
+    /// produces an official result ([`Segment::scored`] is false).
+    pub fn diagnostic(
+        rules: Rules,
+        field: Field,
+        entries: Vec<TeamEntry>,
+        competition_seed: u64,
+    ) -> Result<Self, SetupError> {
+        Self::build(
+            rules,
+            field,
+            entries,
+            competition_seed,
+            true,
+            Admission::Diagnostic,
+        )
     }
 
     /// As [`Segment::new`] without the field checks: for synthetic test
@@ -769,7 +818,32 @@ impl Segment {
         entries: Vec<TeamEntry>,
         competition_seed: u64,
     ) -> Result<Self, SetupError> {
-        Self::build(rules, field, entries, competition_seed, false)
+        Self::build(
+            rules,
+            field,
+            entries,
+            competition_seed,
+            false,
+            Admission::Competitive,
+        )
+    }
+
+    /// As [`Segment::diagnostic`] without the field checks.
+    #[cfg(test)]
+    pub(crate) fn diagnostic_unvalidated(
+        rules: Rules,
+        field: Field,
+        entries: Vec<TeamEntry>,
+        competition_seed: u64,
+    ) -> Result<Self, SetupError> {
+        Self::build(
+            rules,
+            field,
+            entries,
+            competition_seed,
+            false,
+            Admission::Diagnostic,
+        )
     }
 
     fn build(
@@ -778,6 +852,7 @@ impl Segment {
         entries: Vec<TeamEntry>,
         competition_seed: u64,
         validate: bool,
+        admission: Admission,
     ) -> Result<Self, SetupError> {
         let problems = rules.check();
         if !problems.is_empty() {
@@ -864,6 +939,20 @@ impl Segment {
                 coach_declared: Vec::new(),
             });
         }
+        // Competitive admission, once every roster has been built and
+        // checked (ruleset v12 §3.1 [agreed]: "enforced when an entry is
+        // admitted to a competitive segment, not when a roster is built").
+        if admission == Admission::Competitive {
+            let mut gates: Vec<u32> = teams
+                .iter()
+                .filter(|t| !has_armed_unit(&t.roster.units))
+                .map(|t| t.id.0)
+                .collect();
+            if !gates.is_empty() {
+                gates.sort_unstable();
+                return Err(SetupError::NoArmedUnit { gates });
+            }
+        }
         let assignment: Vec<(u32, u64)> = teams.iter().map(|t| (t.id.0, t.entrant)).collect();
         let seed = segment_seed(competition_seed, &field.name, &assignment);
         let blocks = FieldBlocks::new(&field);
@@ -945,6 +1034,7 @@ impl Segment {
             coaches_built: false,
             order_records: Vec::new(),
             failure: None,
+            diagnostic: admission == Admission::Diagnostic,
             scout_factory: fixed_scout,
             rules,
             field,
@@ -1040,8 +1130,17 @@ impl Segment {
     /// Whether the score is official: no scripted hit was ever added (S12:
     /// "A segment containing scripted hits is a non-competitive simulation
     /// and must not produce an official score or placement result").
+    /// A diagnostic run ([`Segment::diagnostic`]) is never official either
+    /// (ruleset v12 §3.1 [agreed]).
     pub fn scored(&self) -> bool {
-        !self.scripted_any && self.failure.is_none()
+        !self.scripted_any && self.failure.is_none() && !self.diagnostic
+    }
+
+    /// Whether the segment was set up through the diagnostic path, which
+    /// admits entirely unarmed rosters and produces no official result
+    /// (ruleset v12 §3.1 [agreed]; ref-11 §9.5).
+    pub fn is_diagnostic(&self) -> bool {
+        self.diagnostic
     }
 
     /// Every team's score so far, by gate. Never shown to a controller or
@@ -1078,25 +1177,92 @@ impl Segment {
             .map(|t| t.picture.pending_combat())
     }
 
-    /// The gates of the teams in contention now (ruleset v10 §9.6
-    /// [council]): with an active unit (protected included), a stunned unit
-    /// (which always has a reboot scheduled), or a unit waiting to deploy.
+    /// The gates of the teams in contention now, in gate order (ruleset
+    /// v12 §9.6 [agreed]): "A team is in contention when it has at least one
+    /// armed unit that is active, including protected, stunned with a
+    /// scheduled reboot, or awaiting automatic deployment. [...] An unarmed
+    /// unit in any state, a disabled unit, a coach and a lob in flight do
+    /// not count." A stunned unit always has its reboot scheduled (it is
+    /// stunned only with a reboot left), even when the reboot falls beyond
+    /// the tick limit. A roster position not yet deployed is read from its
+    /// built design's emitter list ([`armed`]).
     pub fn contenders(&self) -> Vec<u32> {
         let mut out: Vec<u32> = self
             .teams
             .iter()
-            .filter(|team| {
-                let deployed = self.units.iter().filter(|u| u.team == team.id).count();
-                deployed < team.roster.units.len()
-                    || self
-                        .units
-                        .iter()
-                        .any(|u| u.team == team.id && !u.vitals.is_disabled())
-            })
+            .filter(|team| self.in_contention(team))
             .map(|t| t.id.0)
             .collect();
-        out.sort();
+        out.sort_unstable();
         out
+    }
+
+    /// Whether `team` has a qualifying armed unit (see
+    /// [`Segment::contenders`]).
+    fn in_contention(&self, team: &TeamRun) -> bool {
+        team.roster.units.iter().enumerate().any(|(k, spec)| {
+            armed(spec)
+                && match self
+                    .units
+                    .iter()
+                    .find(|u| u.team == team.id && u.roster_index == k)
+                {
+                    // Awaiting automatic deployment.
+                    None => true,
+                    // Active (protected or not) or stunned.
+                    Some(u) => !u.vitals.is_disabled(),
+                }
+        })
+    }
+
+    /// A team's unarmed units still worth something, now (ruleset v12 §9.5
+    /// [council]): unarmed roster positions waiting (at their full purchase
+    /// price) or deployed and not disabled (at their ledger's remaining
+    /// unawarded value).
+    fn unarmed(&self, gate: u32) -> Unarmed {
+        let team = self.team(TeamId(gate));
+        let mut out = Unarmed::default();
+        for (k, spec) in team.roster.units.iter().enumerate() {
+            if armed(spec) {
+                continue;
+            }
+            let value = match self
+                .units
+                .iter()
+                .find(|u| u.team == team.id && u.roster_index == k)
+            {
+                None => Credit::from_integer(spec.price.into()),
+                Some(u) if u.vitals.is_disabled() => continue,
+                Some(u) => u.ledger.unawarded().clone(),
+            };
+            out.units += 1;
+            out.value += value;
+        }
+        out
+    }
+
+    /// Whether a team eliminated on `t` was so with friendly involvement
+    /// (ruleset v12 §9.5 [council]): a valid lob hit on `t`, fired by the
+    /// team, on one of its own armed units that was disabled on `t`,
+    /// whatever other hits it also took. Beam fouls are not hits and an
+    /// invalid hit does not count; a team that never had an armed unit has
+    /// none disabled, so it is false.
+    fn friendly_elimination(&self, gate: u32, t: u32) -> bool {
+        let team = self.team(TeamId(gate));
+        self.hits.iter().any(|h| {
+            h.tick == t
+                && h.valid
+                && h.weapon == Weapon::Lob
+                && h.firer_gate == gate
+                && h.target_gate == gate
+                && armed(&team.roster.units[h.target_roster_index])
+                && self.events.iter().any(|e| {
+                    e.tick == t
+                        && e.gate == gate
+                        && e.roster_index == h.target_roster_index
+                        && matches!(e.change, Change::Disabled { .. })
+                })
+        })
     }
 
     fn team(&self, id: TeamId) -> &TeamRun {
@@ -2143,12 +2309,25 @@ impl Segment {
         self.hits.extend(records);
 
         // Contention, closure and the end, for all teams together once
-        // every target's result is in (ruleset v10 §9.6 [council]).
+        // every target's result is in (ruleset v12 §9.6 [agreed]: only a
+        // qualifying armed unit keeps a team in contention, and firing
+        // closes when at most one team remains, whatever the scores).
         let contenders = self.contenders();
-        for (gate, tally) in self.metrics.teams.iter_mut() {
-            if tally.eliminated_on.is_none() && !contenders.contains(gate) {
-                tally.eliminated_on = Some(t);
-            }
+        let eliminated: Vec<u32> = self
+            .metrics
+            .teams
+            .iter()
+            .filter(|(g, tally)| tally.eliminated_on.is_none() && !contenders.contains(g))
+            .map(|(g, _)| *g)
+            .collect();
+        for gate in eliminated {
+            let record = Elimination {
+                tick: t,
+                unarmed: self.unarmed(gate),
+                friendly: self.friendly_elimination(gate, t),
+            };
+            self.metrics.team(gate).eliminated_on = Some(t);
+            self.metrics.eliminations.insert(gate, record);
         }
         if first_elimination_pending && contenders.len() < self.teams.len() {
             self.metrics.first_elimination = Some(t);
@@ -2168,6 +2347,11 @@ impl Segment {
         let limit = t.saturating_add(1) >= self.rules.params.segment_ticks;
         let quiet = self.firing_closed.is_some() && self.in_flight.is_empty();
         if limit || quiet {
+            self.metrics.unarmed_at_end = self
+                .teams
+                .iter()
+                .map(|team| (team.id.0, self.unarmed(team.id.0)))
+                .collect();
             let bonus = match contenders.as_slice() {
                 [only] => {
                     let p = &self.rules.params;
@@ -2731,6 +2915,7 @@ impl Segment {
             r.hash_into(&mut h);
         }
         h.word(u64::from(self.scripted_any));
+        h.word(u64::from(self.diagnostic));
         h.len(self.scores.len());
         self.scores.values().for_each(|s| s.hash_into(&mut h));
         match self.firing_closed {
@@ -3108,6 +3293,8 @@ pub use spectator::PadSummary;
 mod coach_tests;
 #[cfg(test)]
 mod combat_tests;
+#[cfg(test)]
+mod contention_tests;
 #[cfg(test)]
 mod firing_tests;
 #[cfg(test)]

@@ -6,12 +6,10 @@
 /// The reference configuration this build carries. Every recorded result
 /// names it alongside [`crate::RULES_VERSION`].
 ///
-/// `ref-11-scout` (sprint 007, checkpoint 1 proposal): ref-10 with ref-11's
-/// scout order and fixed scout controller (§6 keep-away setting, §8.1, T18),
-/// and without ref-11's armed contention (§2.1, §9.5; korg work item 5600).
-/// So it is neither ref-10 nor ref-11; `ref-11` is reserved for the build
-/// that has both.
-pub const CONFIG_VERSION: &str = "ref-11-scout";
+/// `ref-11` (sprint 008): ref-11's scout order and fixed scout controller
+/// (§6, §8.1, T18; sprint 007 built them as `ref-11-scout`) and its armed
+/// contention (§2.1, §9.5; korg work item 5600).
+pub const CONFIG_VERSION: &str = "ref-11";
 
 /// Match parameters (ref-6 §2).
 #[derive(Clone, Debug, PartialEq)]

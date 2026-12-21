@@ -6,13 +6,15 @@ use std::path::PathBuf;
 
 pub const USAGE: &str = "\
 krobots [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM]
-        [--ticks N] [--speed 0.5|1|2|4|8|16] [--paused] [--size WIDTHxHEIGHT]
+        [--ticks N] [--diagnostic] [--speed 0.5|1|2|4|8|16] [--paused] [--size WIDTHxHEIGHT]
         [--screenshot FILE.png [--at-tick T] [--fight | --view X,Y,SCALE]]...
 
 Plays one Crossroads segment live, as krobots-run plays it headless.
 --screenshot runs unattended: it plays to each shot's tick (the segment's
 end if none), saves the frame and exits after the last. --fight frames the
 latest fight; --view centres on X,Y metres at SCALE points a metre.
+--diagnostic plays a diagnostic run, as krobots-run's: it admits Unarmed
+wall and other rosters with no armed unit, and its result is never official.
 
 Keys: Space pause, Right or . single step, [ and ] slower and faster,
 F fit the field, R restart, Tab or Esc settings (pauses).
@@ -45,6 +47,8 @@ pub struct Options {
     pub gate2: String,
     pub programs: Vec<Program>,
     pub ticks: Option<u32>,
+    /// A diagnostic run (ruleset v12 §3.1).
+    pub diagnostic: bool,
     pub speed: f64,
     pub paused: bool,
     pub size: [f32; 2],
@@ -60,6 +64,7 @@ impl Default for Options {
             gate2: "Scout net".into(),
             programs: vec![Program::Wanderer, Program::Hunter],
             ticks: None,
+            diagnostic: false,
             speed: 1.0,
             paused: false,
             size: [1600.0, 900.0],
@@ -124,6 +129,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
                 krobots_run::check_ticks(n)?;
                 o.ticks = Some(n);
             }
+            "--diagnostic" => o.diagnostic = true,
             "--speed" => {
                 let v = value()?;
                 let s: f64 = v
@@ -213,6 +219,12 @@ mod tests {
         assert_eq!(o.speed, 0.5);
         assert!(o.paused);
         assert_eq!(o.size, [1280.0, 720.0]);
+    }
+
+    #[test]
+    fn diagnostic_is_an_option_and_off_by_default() {
+        assert!(!parse(&[]).unwrap().diagnostic);
+        assert!(parse(&args(&["--diagnostic"])).unwrap().diagnostic);
     }
 
     #[test]

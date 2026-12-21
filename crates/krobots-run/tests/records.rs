@@ -221,7 +221,8 @@ fn the_result_log_holds_every_draw_and_order_exactly() {
     assert_eq!(hex(&header["final_state_hash"]), s.state_hash());
     assert_eq!(hex(&header["segment_seed"]), s.seed());
     assert_eq!(header["random_service"], "krobots-team-random-v1");
-    assert_eq!(header["configuration"], "ref-11-scout");
+    assert_eq!(header["rules"], "draft-12");
+    assert_eq!(header["configuration"], "ref-11");
     assert_eq!(header["scout_controller"], "scout-1");
 
     // Every draw, in the canonical order, word exact.
@@ -425,6 +426,7 @@ fn the_report_points_at_the_result_log() {
             krobots_teams::Program::Hunter,
         ],
         ticks: Some(5),
+        diagnostic: false,
     };
     let s = krobots_run::play(&m, Default::default()).unwrap();
     let plain = krobots_run::report(&m, Default::default(), &s);

@@ -525,7 +525,11 @@ pub fn ending_line(s: &Segment) -> Option<String> {
         Some((gate, amount)) => format!(", last team standing: gate {gate} (+{})", show(amount, 1)),
         None => String::new(),
     };
-    let scored = if s.scored() { "" } else { " (unscored)" };
+    let scored = match krobots_run::Status::of(s) {
+        krobots_run::Status::Diagnostic => " (diagnostic: no official result)",
+        krobots_run::Status::Official | krobots_run::Status::Unfinished => "",
+        _ => " (unscored)",
+    };
     Some(format!("Segment over: {how}{bonus}{scored}"))
 }
 
@@ -550,6 +554,7 @@ mod tests {
             hold_fire: false,
             programs: vec![Program::Wanderer, Program::Hunter],
             ticks: None,
+            diagnostic: false,
         };
         setup(&m, Shuffle::default()).unwrap()
     }
@@ -560,6 +565,43 @@ mod tests {
             s.step();
         }
         s
+    }
+
+    /// Ruleset v12 §3.1 [council]: a diagnostic segment produces no
+    /// official result, and the window says so when it ends; a competitive
+    /// one ends unlabelled. Catches: the label taken from the rosters.
+    #[test]
+    fn a_diagnostic_ending_is_labelled() {
+        for (diagnostic, gate1, suffix) in [
+            (true, "Balanced", " (diagnostic: no official result)"),
+            (true, "Unarmed wall", " (diagnostic: no official result)"),
+            (false, "Balanced", ""),
+        ] {
+            let roster = |name: &str| {
+                reference::rosters()
+                    .into_iter()
+                    .find(|r| r.name == name)
+                    .unwrap()
+            };
+            let m = Match {
+                seed: 3,
+                teams: vec![(1, 1, roster(gate1)), (2, 2, roster("Scout net"))],
+                hits: Vec::new(),
+                hold_fire: false,
+                programs: vec![Program::Wanderer, Program::Hunter],
+                ticks: Some(3),
+                diagnostic,
+            };
+            let mut s = setup(&m, Shuffle::default()).unwrap();
+            assert_eq!(ending_line(&s), None);
+            while !s.finished() {
+                s.step();
+            }
+            let line = ending_line(&s).unwrap();
+            assert!(line.ends_with(suffix), "{line}");
+            assert_eq!(line.contains("diagnostic"), diagnostic, "{line}");
+            assert!(!line.contains("unscored"), "{line}");
+        }
     }
 
     #[test]

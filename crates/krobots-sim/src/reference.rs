@@ -1,4 +1,5 @@
-//! The ref-6 example designs and rosters (ref-6 §9.2 to §9.5).
+//! The ref-6 example designs and rosters (ref-6 §9.2 to §9.5; ref-11 §9.5
+//! adds Armed wall and makes Unarmed wall diagnostic).
 //!
 //! These are data, kept in the sim crate because the reference opponents
 //! are permanent test fixtures (ruleset §9.5) and later sprints play them.
@@ -174,12 +175,33 @@ pub fn full_mixed() -> Roster {
     )
 }
 
-/// Unarmed wall (§9.5).
+/// Armed wall (ref-11 §9.5 [agreed]): 23 Minimum units then one Minimum
+/// armed, in the table's order, which is its deployment order (ref-10 §9.5
+/// T19: "A reference roster specifies hardware and deployment order").
+pub fn armed_wall() -> Roster {
+    Roster::from_groups(
+        "Armed wall",
+        vec![(23, minimum_unit()), (1, minimum_armed())],
+    )
+}
+
+/// Unarmed wall, the diagnostic roster (ref-11 §9.5 [agreed]: "available
+/// for non-competitive tests, including the case of a segment starting with
+/// fewer than two contenders. It is excluded from competitive standings").
+/// It has no armed unit, so only [`crate::segment::Segment::diagnostic`]
+/// admits it.
 pub fn unarmed_wall() -> Roster {
     Roster::from_groups("Unarmed wall", vec![(24, minimum_unit())])
 }
 
-/// Every roster in §9.3 to §9.5, in the document's order.
+/// Whether a reference roster is diagnostic only: not a competitive entry
+/// (ref-11 §9.5 [agreed]).
+pub fn is_diagnostic(name: &str) -> bool {
+    name == "Unarmed wall"
+}
+
+/// Every roster in §9.3 to §9.5, in the document's order: the §9.5 table
+/// (Armed wall last), then the diagnostic Unarmed wall below it.
 pub fn rosters() -> Vec<Roster> {
     vec![
         balanced(),
@@ -189,6 +211,7 @@ pub fn rosters() -> Vec<Roster> {
         mortar_battery(),
         scout_net(),
         full_mixed(),
+        armed_wall(),
         unarmed_wall(),
     ]
 }
@@ -232,7 +255,7 @@ mod tests {
     }
 
     /// ref-6 §9.3 to §9.5: name, units, total, standard-unit spend.
-    const ROSTER_TABLE: [(&str, usize, u32, u32); 8] = [
+    const ROSTER_TABLE: [(&str, usize, u32, u32); 9] = [
         ("Balanced", 11, 972, 257),
         ("Swarm", 19, 999, 180),
         ("Twin-beam swarm", 13, 990, 30),
@@ -240,6 +263,7 @@ mod tests {
         ("Mortar battery", 12, 984, 120),
         ("Scout net", 23, 989, 300),
         ("Full mixed", 24, 997, 300),
+        ("Armed wall", 24, 927, 0),
         ("Unarmed wall", 24, 912, 0),
     ];
 
@@ -262,7 +286,7 @@ mod tests {
     /// with equal totals or a reordering is caught.
     #[test]
     fn every_roster_has_the_documented_composition_in_order() {
-        let want: [&[(usize, &str)]; 8] = [
+        let want: [&[(usize, &str)]; 9] = [
             &[
                 (4, "XS scout"),
                 (1, "Trooper"),
@@ -276,6 +300,7 @@ mod tests {
             &[(8, "Light mortar"), (4, "XS scout")],
             &[(10, "XS scout"), (13, "Minimum armed")],
             &[(10, "XS scout"), (11, "Minimum armed"), (3, "Minimum unit")],
+            &[(23, "Minimum unit"), (1, "Minimum armed")],
             &[(24, "Minimum unit")],
         ];
         let rules = Rules::ref9();

@@ -13,8 +13,7 @@ The fuller version of this plan, with what each step has to prove, is
   ref-11, with the ruleset at draft v12 (Ken's rulings of 2026-12-20 on
   the scout specification: keep-away as a setting on the scout's `GoTo`,
   only armed units keep a team in contention, and a competitive entry needs
-  one armed unit; the simulator catches up in sprint 007 and in the armed
-  contention sprint, korg work item 5600). Ken accepted ref-2 as the V0
+  one armed unit; the simulator caught up in sprints 007 and 008). Ken accepted ref-2 as the V0
   configuration on 2026-12-18, and on 2026-12-19 reviewed and accepted every
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
@@ -24,8 +23,8 @@ The fuller version of this plan, with what each step has to prove, is
   reports, scoring, arena broadcasts and segment end. As of sprint 006 it
   follows draft v11 and ref-10, coaches and orders included. Sprint 007
   adds the spec scout's fixed controller and the scout order of ref-11
-  (`CONFIG_VERSION` `ref-11-scout`); armed contention (work item 5600) is
-  what remains of draft v12 and ref-11.
+  (`CONFIG_VERSION` `ref-11-scout`), and sprint 008 armed contention: the
+  simulator follows draft v12 and ref-11.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
@@ -82,8 +81,14 @@ The fuller version of this plan, with what each step has to prove, is
   160 m from active enemies when asked, gives way to friends and works its
   way out of stalls. A failure of the controller is a league failure, not
   the team's. Reviewed by Claude and Astra at three checkpoints.
-- **Next: armed contention** (work item 5600, the rest of draft v12).
-  **Alongside: iterate the look with Ken, the rest of the
+- **Sprint 008, armed contention** (korg proposal 5609, work item 5600;
+  [record](../008-armed-contention.md)). Only an armed unit, waiting or
+  not disabled, keeps its team in contention; a competitive entry needs
+  one, and Unarmed wall plays only as a diagnostic run (`--diagnostic`),
+  which is never official. Eliminations are recorded with the unarmed
+  units and value a team has left, and friendly involvement. Reviewed by
+  Claude and Astra at two checkpoints.
+- **Next: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.

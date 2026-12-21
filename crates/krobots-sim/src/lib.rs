@@ -11,15 +11,17 @@
 //! simulator and the runner name them as before while team code reaches
 //! them only through the api crate.
 //!
-//! The rules are `sprints/planning/ruleset/ruleset.md` (draft v10) and the
+//! The rules are `sprints/planning/ruleset/ruleset.md` (draft v12) and the
 //! numbers are `sprints/planning/reference-config/reference-config.md`
-//! (ref-9, hence the `ref9` constructors). Where a rule had to be read
+//! (ref-11; the `ref9` constructors keep the name of the configuration
+//! whose numbers they first carried, and no number has changed since). Where a rule had to be read
 //! narrowly because the documents do not settle it, the code says so at a
 //! named constant or function and the sprint record carries the question to
 //! the council.
 
 pub mod beam;
 pub use krobots_api::{catalogue, config, geom};
+pub mod contention;
 pub mod deployment;
 pub mod field;
 mod hash;
@@ -52,10 +54,10 @@ mod tests {
 
     #[test]
     fn rules_and_config_versions_are_named() {
-        assert_eq!(RULES_VERSION, "draft-11");
-        // Sprint 007 checkpoint 1: ref-11's scout order and fixed scout
-        // controller without ref-11's armed contention (WI 5600).
-        assert_eq!(CONFIG_VERSION, "ref-11-scout");
+        // Sprint 008: draft v12 and ref-11 complete, armed contention
+        // included (WI 5600).
+        assert_eq!(RULES_VERSION, "draft-12");
+        assert_eq!(CONFIG_VERSION, "ref-11");
         assert_eq!(SCOUT_CONTROLLER_VERSION, "scout-1");
     }
 }

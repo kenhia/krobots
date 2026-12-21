@@ -13,7 +13,9 @@
 //! unit and team summary, and each team's whole controller-visible picture
 //! and every controller's state (N8).
 
+use krobots_run::records::records;
 use krobots_run::{check_ticks, play, report, setup, survivor_standing, Match, Shuffle};
+use krobots_sim::life::Life;
 use krobots_sim::random::Role;
 use krobots_sim::reference;
 use krobots_sim::scoring::{whole, TeamScore};
@@ -33,6 +35,7 @@ fn the_match(seed: u64) -> Match {
         hold_fire: false,
         programs: Vec::new(),
         ticks: None,
+        diagnostic: false,
     }
 }
 
@@ -295,6 +298,7 @@ fn a_different_seed_or_gate_exchange_changes_the_segment_seed() {
         hold_fire: false,
         programs: Vec::new(),
         ticks: None,
+        diagnostic: false,
     };
     let c = krobots_run::setup(&twins(1, 2), Shuffle::default()).unwrap();
     let d = krobots_run::setup(&twins(2, 1), Shuffle::default()).unwrap();
@@ -434,20 +438,22 @@ fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
 /// the same result and hash under every shuffle (teams, units, gate array,
 /// obstacle array)." S20: "A full segment means a segment played to its
 /// lawful end. Require a separate tick-limit fixture." Wanderer (Balanced)
-/// against Hunter (Scout net): seed 11 ends early, after the last of one
-/// team's units is disabled (ruleset v10 §9.6); seed 1 plays to the tick
-/// limit. Both are scored, both teams earn hostile credit, and every
+/// against Hunter (Scout net): seed 12 ends early, after the last of one
+/// team's armed units is disabled (ruleset v12 §9.6); seed 1 plays to the
+/// tick limit. Both are scored, both teams earn hostile credit, and every
 /// reordering gives the same scores, ending, metrics and hash.
 #[test]
 fn scored_segments_between_the_fighting_teams_ignore_every_order() {
     for (seed, reason) in [
         // Seed 7 ended early until sprint 007 gave scouts the fixed
-        // controller; seed 11 is the early ending since its checkpoint 2,
-        // when the scouts move. Of seeds 1 to 24, 3, 10, 11, 13, 18, 19 and
-        // 22 end early; 11 is the first that ends after tick 4125, so that
-        // a 5500-tick limit's later broadcast schedule shows in the
-        // tick-limit test below.
-        (11, EndReason::FiringClosed),
+        // controller, and seed 11 until sprint 008's armed contention ended
+        // it after tick 4015 instead of 4156. Of seeds 1 to 24, 3, 10, 11,
+        // 12, 13, 18, 19, 20 and 22 end early. In seed 12, Scout net loses
+        // its last weapon on tick 3784 with six scouts still in play, and
+        // the segment ends after 3798, once the lobs in flight have landed:
+        // a team reduced to scouts ends the segment (the tick-limit test
+        // below uses seed 19, which ends after tick 4378).
+        (12, EndReason::FiringClosed),
         // Seed 20261219 played to the tick limit until sprint 006's exact
         // heading wrap (checkpoint 1, H4) moved a heading by an ulp, and
         // seed 3 until the scouts moved (sprint 007 checkpoint 2); seed 1
@@ -469,6 +475,38 @@ fn scored_segments_between_the_fighting_teams_ignore_every_order() {
                 assert_eq!(ending.contenders.len(), 1);
                 assert!(ending.bonus.is_some());
                 assert!(first.in_flight().is_empty());
+                // Ruleset v12 §9.6: a team reduced to unarmed units (here
+                // Scout net, down to scouts) leaves contention, and that
+                // ends the segment. Its scouts are still in play, and the
+                // §9.5 elimination record counts them and their value.
+                let loser = if ending.contenders == [1] { 2 } else { 1 };
+                let left: Vec<_> = first
+                    .units()
+                    .into_iter()
+                    .filter(|u| u.gate == loser && !matches!(u.life, Life::Disabled { .. }))
+                    .collect();
+                assert!(!left.is_empty(), "seed {seed}: units left in play");
+                for u in &left {
+                    let spec = first.unit_spec(loser, u.roster_index).unwrap();
+                    assert!(spec.emitters.is_empty(), "seed {seed}: {u:?}");
+                }
+                let e = &first.metrics().eliminations[&loser];
+                assert_eq!(Some(e.tick), first.firing_closed());
+                assert!(e.tick < ending.last_tick, "lobs were in flight");
+                assert!(e.unarmed.units >= left.len() as u64);
+                // Scout net's six scouts, worth 120 together, all still in
+                // play when its last weapon went.
+                assert_eq!(
+                    (loser, e.tick, e.unarmed.units, e.unarmed.value.clone()),
+                    (2, 3784, 6, whole(120))
+                );
+                assert!(!first
+                    .metrics()
+                    .eliminations
+                    .contains_key(&ending.contenders[0]));
+                let r = report(&m, Shuffle::default(), &first);
+                let line = format!("elimination gate {loser}: tick {}", e.tick);
+                assert!(r.lines().any(|l| l.starts_with(&line)), "{r}");
             }
             EndReason::TickLimit => {
                 assert_eq!(first.tick(), 6000);
@@ -519,11 +557,10 @@ fn scored_segments_between_the_fighting_teams_ignore_every_order() {
                 ..Shuffle::default()
             },
         ] {
-            assert_same(
-                &first,
-                &play(&m, shuffle).unwrap(),
-                &format!("{seed} {shuffle:?}"),
-            );
+            let other = play(&m, shuffle).unwrap();
+            assert_same(&first, &other, &format!("{seed} {shuffle:?}"));
+            // The result log, elimination and ending records included.
+            assert_eq!(records(&first), records(&other), "{seed} {shuffle:?}");
         }
     }
 }
@@ -546,8 +583,8 @@ fn the_scripted_demonstration_is_labelled_unscored() {
 /// F3: ruleset v10 §10.3 [council]: "Record the configured segment tick
 /// limit separately from the number of ticks actually played. Record any
 /// override of a named configuration needed to reproduce the segment. A
-/// segment must have a positive configured tick limit." Seed 11 ends early
-/// after tick 4156 whatever the limit (5500 or 6000), but the limit sets
+/// segment must have a positive configured tick limit." Seed 19 ends early
+/// after tick 4378 whatever the limit (5500 or 6000), but the limit sets
 /// the broadcast schedule, so it is recorded, compared and hashed. A zero
 /// limit is refused by the engine, and `--ticks` allows 1 to 6000.
 #[test]
@@ -555,7 +592,7 @@ fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
     let fighting = |ticks| Match {
         programs: vec![Program::Wanderer, Program::Hunter],
         ticks,
-        ..the_match(11)
+        ..the_match(19)
     };
     let full = play(&fighting(None), Shuffle::default()).unwrap();
     let short = play(&fighting(Some(5500)), Shuffle::default()).unwrap();
@@ -567,13 +604,12 @@ fn the_configured_tick_limit_is_recorded_apart_from_the_ticks_played() {
     let r = report(&fighting(Some(5500)), Shuffle::default(), &short);
     assert!(
         r.lines()
-            .any(|l| l == "segment tick limit: 5500 (override of ref-11-scout's 6000)"),
+            .any(|l| l == "segment tick limit: 5500 (override of ref-11's 6000)"),
         "{r}"
     );
     let r = report(&fighting(None), Shuffle::default(), &full);
     assert!(
-        r.lines()
-            .any(|l| l == "segment tick limit: 6000 (ref-11-scout)"),
+        r.lines().any(|l| l == "segment tick limit: 6000 (ref-11)"),
         "{r}"
     );
     assert!(setup(&fighting(Some(0)), Shuffle::default()).is_err());
