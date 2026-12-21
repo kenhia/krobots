@@ -247,8 +247,8 @@ checkpoint 2, along with one council clarification.
 
 Friendly involvement:
 `contention_tests::friendly_involvement_is_any_armed_unit_finished_by_its_own_team_on_the_tick`.
-It has five cases, each played with the teams listed both ways (same
-metrics and hash):
+It has five cases (a sixth was added after the checkpoint 2 review, E2),
+each played with the teams listed both ways (same metrics and hash):
 
 1. own finish of one armed unit while the other falls to hostile fire
    (true);
@@ -289,7 +289,7 @@ with `git diff --stat`:
 | friendly flag from a hit on any tick up to the elimination tick | caught (D2b test) |
 | friendly flag ignoring whether the unit was disabled | caught (3 tests) |
 | deployed unarmed value = price instead of the ledger | caught (D2a test) |
-| coach skipped once a team is out of contention | caught (D1 test) |
+| every coach skipped once any team is out of contention | caught (D1 test) |
 | friendly flag ignoring `valid` | survives (see above: cannot change an outcome) |
 
 #### What moved
@@ -315,3 +315,43 @@ None at checkpoint 2.
 Gate: `just check` green, **526 tests** (515 at checkpoint 1, plus 5 in
 `contention_tests`, 4 in `krobots-run/tests/diagnostic.rs` and 2 in the
 viewer).
+
+### Checkpoint 2 review
+
+Astra answered CLEAR, with four test should-fixes, and the overseer's
+gate run on 1a59754 was green. Her reply and brief are kept as
+`sprints/planning/ruleset/reviews/s008-cp2-astra.md` and
+`s008-cp2-brief.md`. All four are fixed in one commit:
+
+- **E1.** The D1 test discarded gate 1's own log, so a build that skipped
+  only the eliminated team's coach would have passed. The checkpoint 2
+  mutation table overstated this: the mutation run there skipped every
+  coach once any team was out, not just the eliminated one. The test now
+  asserts gate 1's coach calls on ticks 0, 20 and 40 in both runs. The
+  narrower mutation, skipping only an out-of-contention team's coach, now
+  fails it.
+- **E2.** The fifth friendly case never disabled the unarmed unit. A sixth
+  case does: C is stunned on 5, then on 65 gate 1's own lob disables C
+  while hostile fire disables A and B. The test expects `friendly == false`
+  and no unarmed units left. A mutation that drops the armed-target
+  condition from the friendly predicate fails it.
+- **E3.** A new test,
+  `contention_tests::the_state_hash_covers_every_elimination_statistic`,
+  changes each field of both §9.5 maps one at a time and checks that the
+  hash changes. Each field is changed by a half where it is a value.
+  Mutations that each remove one piece from `Metrics::hash_into`, the
+  `Unarmed` and `Elimination` hashes included, each fail it:
+  - the eliminations map;
+  - the unarmed-at-end map;
+  - the friendly flag;
+  - the unarmed value.
+
+  `diagnostic.rs` also gains
+  `the_result_log_writes_credit_as_exact_fractions`. It checks that seed
+  12's survivor credits are written as `"1579/2"` (before the first
+  elimination) and `"159/2"` (on that tick).
+- **E4.** The scored replay test's doc comment named seed 19; it now says
+  seed 12. The test asserts the elimination record directly: gate 2, tick
+  3784, six unarmed units worth 120.
+
+Gate: `just check` green, **528 tests**.

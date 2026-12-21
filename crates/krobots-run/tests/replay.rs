@@ -438,7 +438,7 @@ fn a_segment_with_lobs_replays_identically_and_ignores_every_order() {
 /// the same result and hash under every shuffle (teams, units, gate array,
 /// obstacle array)." S20: "A full segment means a segment played to its
 /// lawful end. Require a separate tick-limit fixture." Wanderer (Balanced)
-/// against Hunter (Scout net): seed 19 ends early, after the last of one
+/// against Hunter (Scout net): seed 12 ends early, after the last of one
 /// team's armed units is disabled (ruleset v12 §9.6); seed 1 plays to the
 /// tick limit. Both are scored, both teams earn hostile credit, and every
 /// reordering gives the same scores, ending, metrics and hash.
@@ -494,7 +494,12 @@ fn scored_segments_between_the_fighting_teams_ignore_every_order() {
                 assert_eq!(Some(e.tick), first.firing_closed());
                 assert!(e.tick < ending.last_tick, "lobs were in flight");
                 assert!(e.unarmed.units >= left.len() as u64);
-                assert!(e.unarmed.value > whole(0));
+                // Scout net's six scouts, worth 120 together, all still in
+                // play when its last weapon went.
+                assert_eq!(
+                    (loser, e.tick, e.unarmed.units, e.unarmed.value.clone()),
+                    (2, 3784, 6, whole(120))
+                );
                 assert!(!first
                     .metrics()
                     .eliminations

@@ -247,3 +247,24 @@ fn the_runner_needs_diagnostic_for_unarmed_wall() {
         "competitive, unmarked: {help}"
     );
 }
+
+/// Credits in the result log are exact fractions, not rounded or integral
+/// (E3 of the checkpoint 2 review). Seed 12 (Wanderer with Balanced against
+/// Hunter with Scout net, the scored replay fixture) ends with gate 1 the
+/// sole survivor, whose hostile credit before the first elimination is
+/// 1579/2 and on that tick 159/2.
+///
+/// Catches: credit written as a float, a rounded decimal or an integer.
+#[test]
+fn the_result_log_writes_credit_as_exact_fractions() {
+    let m = Match {
+        seed: 12,
+        ..the_match("Balanced", false, None)
+    };
+    let log = records(&play(&m, Shuffle::default()).unwrap());
+    let ending = &kind(&log, "ending")[0];
+    let survivor = &ending["survivor"];
+    assert_eq!(survivor["gate"], 1);
+    assert_eq!(survivor["credit_before_first_elimination"], "1579/2");
+    assert_eq!(survivor["credit_on_first_elimination"], "159/2");
+}

@@ -794,6 +794,7 @@ fn the_sole_armed_survivor_takes_the_bonus_and_still_loses_on_points() {
 /// | both finish A | A by gate 1 and gate 2, B by gate 2 | | 65 | true |
 /// | own finish earlier | A by gate 1 | B by gate 2 | 70 | false |
 /// | own hit on its unarmed unit | A, B by gate 2; gate 1's lob on its Minimum unit C | | 65 | false |
+/// | own finish of its unarmed unit | A, B by gate 2; C (stunned on 5) finished by gate 1 | | 65 | false |
 ///
 /// Each case is played with the teams listed both ways, with the same
 /// record. (The rule's "Beam fouls and invalid hits do not count" cannot
@@ -807,15 +808,17 @@ fn the_sole_armed_survivor_takes_the_bonus_and_still_loses_on_points() {
 /// an unarmed unit, or from no own hit at all.
 #[test]
 fn friendly_involvement_is_any_armed_unit_finished_by_its_own_team_on_the_tick() {
-    type Case = (&'static str, u32, bool);
-    let cases: [Case; 5] = [
-        ("own finish of A only", 65, true),
-        ("hostile only", 65, false),
-        ("both finish A", 65, true),
-        ("own finish earlier", 70, false),
-        ("own hit on its unarmed unit", 65, false),
+    // (name, elimination tick, friendly, unarmed units left at elimination)
+    type Case = (&'static str, u32, bool, u64);
+    let cases: [Case; 6] = [
+        ("own finish of A only", 65, true, 1),
+        ("hostile only", 65, false, 1),
+        ("both finish A", 65, true, 1),
+        ("own finish earlier", 70, false, 1),
+        ("own hit on its unarmed unit", 65, false, 1),
+        ("own finish of its unarmed unit", 65, false, 0),
     ];
-    for (name, tick, friendly) in cases {
+    for (name, tick, friendly, left) in cases {
         let mut records = Vec::new();
         for reversed in [false, true] {
             let mut entries = vec![
@@ -853,7 +856,17 @@ fn friendly_involvement_is_any_armed_unit_finished_by_its_own_team_on_the_tick()
                     lob_at(&mut s, 65, (1, 1, 0), 40, a);
                     lob_at(&mut s, 70, (2, 0, 0), 41, b);
                 }
+                "own hit on its unarmed unit" => {
+                    lob_at(&mut s, 65, (1, 0, 0), 40, c);
+                    lob_at(&mut s, 65, (2, 0, 0), 41, a);
+                    lob_at(&mut s, 65, (2, 0, 1), 42, b);
+                }
                 _ => {
+                    // C is stunned on 5 too, so gate 1's lob on 65 disables
+                    // it on the tick hostile fire disables A and B: an own
+                    // finish on the elimination tick, of an unarmed unit.
+                    let small = spec(&s, 1, 2).ip;
+                    pound(&mut s, 5, (2, 0), c, small, 60);
                     lob_at(&mut s, 65, (1, 0, 0), 40, c);
                     lob_at(&mut s, 65, (2, 0, 0), 41, a);
                     lob_at(&mut s, 65, (2, 0, 1), 42, b);
@@ -864,7 +877,21 @@ fn friendly_involvement_is_any_armed_unit_finished_by_its_own_team_on_the_tick()
             }
             let e = s.metrics().eliminations[&1].clone();
             assert_eq!((e.tick, e.friendly), (tick, friendly), "{name} {reversed}");
-            assert_eq!(e.unarmed.units, 1, "the Minimum unit, stunned or not");
+            assert_eq!(
+                e.unarmed.units, left,
+                "{name}: the Minimum unit, unless disabled"
+            );
+            if left == 0 {
+                assert!(e.unarmed.value.is_zero());
+                let c = s
+                    .units()
+                    .into_iter()
+                    .find(|u| u.gate == 1 && u.roster_index == 2);
+                assert!(
+                    matches!(c.unwrap().life, Life::Disabled { since: 65 }),
+                    "{name}"
+                );
+            }
             records.push((e, s.metrics().clone(), s.state_hash()));
         }
         assert_eq!(records[0], records[1], "{name}");
@@ -975,6 +1002,17 @@ fn no_program_observes_an_elimination_or_the_contender_count() {
             s.step();
         }
         assert_eq!(s.firing_closed(), None);
+        // Gate 1's own coach is still called on every coach tick, eliminated
+        // or not: skipping only the eliminated team's coach is an
+        // observation too (its own inputs would change).
+        for t in [0, 20, 40] {
+            assert!(
+                one.borrow()
+                    .iter()
+                    .any(|l| l.starts_with(&format!("coach CoachView {{ tick: {t},"))),
+                "gate 1's coach call on {t}"
+            );
+        }
         let out = (
             two.borrow().clone(),
             three.borrow().clone(),
@@ -1002,4 +1040,53 @@ fn no_program_observes_an_elimination_or_the_contender_count() {
     }
     assert_eq!(armed_run.0, unarmed_run.0, "gate 2's inputs");
     assert_eq!(armed_run.1, unarmed_run.1, "gate 3's inputs");
+}
+
+/// The state hash covers both §9.5 maps, field by field (E3 of the
+/// checkpoint 2 review): changing any one of an elimination's tick, unarmed
+/// count, exact unarmed value or friendly flag, or a team's unarmed count
+/// or value at end, changes the hash, and restoring it restores the hash.
+/// The value changes by a half, so a hash of a rounded value would miss it.
+///
+/// Catches: either map, or any field of it, left out of the hash, and a
+/// value hashed as a float or an integer.
+#[test]
+fn the_state_hash_covers_every_elimination_statistic() {
+    let mut s = diagnostic(
+        duel_rules(),
+        vec![(2, minimum_unit())],
+        vec![(1, minimum_armed())],
+    );
+    play_out(&mut s);
+    let h = s.state_hash();
+    let half = Credit::new(1.into(), 2.into());
+    type Change = fn(&mut Metrics, &Credit);
+    let changes: [(&str, Change); 6] = [
+        ("tick", |m, _| m.eliminations.get_mut(&1).unwrap().tick += 1),
+        ("units", |m, _| {
+            m.eliminations.get_mut(&1).unwrap().unarmed.units += 1
+        }),
+        ("value", |m, d| {
+            let e = m.eliminations.get_mut(&1).unwrap();
+            e.unarmed.value = &e.unarmed.value + d;
+        }),
+        ("friendly", |m, _| {
+            let e = m.eliminations.get_mut(&1).unwrap();
+            e.friendly = !e.friendly;
+        }),
+        ("units at end", |m, _| {
+            m.unarmed_at_end.get_mut(&1).unwrap().units += 1
+        }),
+        ("value at end", |m, d| {
+            let u = m.unarmed_at_end.get_mut(&1).unwrap();
+            u.value = &u.value + d;
+        }),
+    ];
+    for (what, change) in changes {
+        let saved = s.metrics.clone();
+        change(&mut s.metrics, &half);
+        assert_ne!(s.state_hash(), h, "{what}");
+        s.metrics = saved;
+        assert_eq!(s.state_hash(), h, "{what} restored");
+    }
 }
