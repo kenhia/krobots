@@ -24,8 +24,8 @@
 //! - [`clearance`]: the distance from a point or segment to one discovered
 //!   obstacle block (scout controller specification `scout-1` §4.1).
 //!
-//! The rules are `sprints/planning/ruleset/ruleset.md` (draft v11) and the
-//! numbers `sprints/planning/reference-config/reference-config.md` (ref-10).
+//! The rules are `sprints/planning/ruleset/ruleset.md` (draft v12) and the
+//! numbers `sprints/planning/reference-config/reference-config.md` (ref-12).
 
 pub mod catalogue;
 pub mod clearance;

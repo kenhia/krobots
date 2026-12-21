@@ -13,7 +13,7 @@
 //!
 //! The rules are `sprints/planning/ruleset/ruleset.md` (draft v12) and the
 //! numbers are `sprints/planning/reference-config/reference-config.md`
-//! (ref-11; the `ref9` constructors keep the name of the configuration
+//! (ref-12; the `ref9` constructors keep the name of the configuration
 //! whose numbers they first carried, and no number has changed since). Where a rule had to be read
 //! narrowly because the documents do not settle it, the code says so at a
 //! named constant or function and the sprint record carries the question to

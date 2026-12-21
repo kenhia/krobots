@@ -191,6 +191,9 @@ decide-with-council below).
   specification was the council's draft "until sprint 007 publishes the
   manager-facing copy"; it now points at the published copy. (Text only;
   `just check` green with it.)
+- The crate documentation of `krobots-api` named draft v11 and ref-10,
+  and `krobots-sim`'s ref-11, as the documents they follow; both now say
+  draft v12 and ref-12. (Text only; `just check` green with it.)
 - Astra's note that `SPECIFICATION.md`'s header still called the sprint
   007 clarifications `[council]` was already fixed on `main` before this
   sprint (commit `5712892`); nothing to do.
