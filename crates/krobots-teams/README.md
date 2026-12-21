@@ -26,7 +26,7 @@ and their transcripts may be checked for it.
 | Hunter | test team: a coached pack that hunts the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
 
 A team's XS spec scouts are not driven by its own code: every one runs the
-league's fixed controller, `scout-1`, which the team steers only with its
+league's fixed controller, `scout-2`, which the team steers only with its
 coach's scout orders. What that controller does is published in
 [`krobots-scout/SPECIFICATION.md`](../krobots-scout/SPECIFICATION.md),
 beside its source.
@@ -109,7 +109,7 @@ no random draw, and a program keeps no mutable state between constructions:
 each segment starts fresh.
 
 The XS spec scout is the exception: since sprint 007 the simulator
-supplies its fixed controller (`scout-1`, in the `krobots-scout` crate),
+supplies its fixed controller (`scout-2`, in the `krobots-scout` crate),
 and your `controller` is never called for one. It uses the permitted
 observations and its scout order, makes no random decisions, and receives
 no other team-program input.
@@ -143,9 +143,10 @@ is your own bookkeeping (Hunter's `group.rs` is one way, free to copy).
   and the simulator never checks that a unit obeyed it.
 - `Order::Scout(ScoutOrder)` for an XS spec scout: `GoTo { point,
   keep_away }` or `Recall`. With `keep_away` true the scout tries to stay
-  160 m from recently observed active enemies; `Recall` takes it back to
+  160 m from recently observed active enemies other than XS contacts
+  (enemy scouts, which it does not avoid); `Recall` takes it back to
   the centre of its own gate with keep-away off. The scout runs the
-  league's fixed controller (`scout-1`, in the `krobots-scout` crate), not
+  league's fixed controller (`scout-2`, in the `krobots-scout` crate), not
   yours: your program is never asked to build one.
 
 Before the first coach call each unit holds its default: `HOLD` at its own

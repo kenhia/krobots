@@ -102,17 +102,19 @@ pub enum Target {
 /// data."
 ///
 /// What the scout does with them is the fixed controller's specification,
-/// `scout-1` (published beside the `krobots-scout` source).
+/// `scout-2` (published beside the `krobots-scout` source).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ScoutOrder {
-    /// Travel to `point` and stay there (ref-11 §8.1), applying keep-away
-    /// from recently observed active enemies when `keep_away` is true.
+    /// Travel to `point` and stay there (ref-12 §8.1), applying keep-away
+    /// from recently observed active enemies other than XS contacts (enemy
+    /// scouts) when `keep_away` is true.
     GoTo {
         /// An absolute field point, finite and within the closed field
         /// boundary.
         point: Vec2,
         /// Whether the scout keeps 160 m from recently observed active
-        /// enemies (ref-11 §8.1). The default order has it on.
+        /// enemies of size S, M or L (ref-12 §8.1 [Ken]: "Active XS
+        /// contacts do not cause avoidance"). The default order has it on.
         keep_away: bool,
     },
     /// Return to the centre of its own gate area and stay there, with

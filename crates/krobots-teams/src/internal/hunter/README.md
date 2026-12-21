@@ -28,7 +28,7 @@ replay of the same segment opens the same way.
 - the **pack**: every armed unit that is not an XS spec scout;
 - the **spotters**: unarmed units that are not XS spec scouts;
 - the **scouts**: XS spec scouts, which run the league's fixed controller
-  (`scout-1`, [specification](../../../../krobots-scout/SPECIFICATION.md))
+  (`scout-2`, [specification](../../../../krobots-scout/SPECIFICATION.md))
   and take a different kind of order;
 - the **reserve**: empty at first.
 
@@ -46,8 +46,8 @@ Then it sends, only where a unit's standing order would change:
 - the spotters `SCOUT` towards the waypoint;
 - the scouts `GoTo` the waypoint, with keep-away on (`ScoutOrder::go_to`):
   they scout ahead and attempt to stay 160 m from active enemies in the
-  team's recent observations (not guaranteed: they can be trapped or
-  caught);
+  team's recent observations, other than enemy scouts (XS contacts), which
+  they do not avoid (not guaranteed: they can be trapped or caught);
 - the reserve `RETREAT` to the team's own gate.
 
 A pack unit down to a third of its integrity or less moves to the reserve;
@@ -58,7 +58,7 @@ It declares the opening and the pack and reserve membership for replay.
 ## The controllers (`controller.rs`)
 
 Every unit but the XS spec scouts gets the same controller (the scouts run
-`scout-1`, and the simulator never asks Hunter for their controllers). It
+`scout-2`, and the simulator never asks Hunter for their controllers). It
 reads its standing order each tick (`Plan::of`):
 
 | Order | What the unit does |

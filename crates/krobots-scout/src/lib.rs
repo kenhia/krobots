@@ -1,4 +1,4 @@
-//! The XS spec scout's fixed controller, version [`VERSION`] (`scout-1`).
+//! The XS spec scout's fixed controller, version [`VERSION`] (`scout-2`).
 //!
 //! A team that buys the XS spec scout buys this behaviour with it (ruleset
 //! v11 §3.2, T17 [council]): "The simulator selects and constructs the
@@ -11,12 +11,13 @@
 //! It is ordinary controller code, written against `krobots-api` alone
 //! (the crate has no other dependency), and receives exactly the [`View`] a
 //! team-written controller receives. It draws from no random stream and
-//! returns no firing requests (scout-1 §1).
+//! returns no firing requests (scout-2 §1).
 //!
-//! The specification is `sprints/planning/scout-controller/scout-controller.md`
-//! (scout-1, draft 4) until sprint 007 publishes the manager-facing copy
-//! beside this source. Where the source and the specification differ, that
-//! is a defect for the council to settle, not a choice for the build.
+//! The specification is published beside this source (`SPECIFICATION.md`,
+//! `scout-2`), word for word the council's text in
+//! `sprints/planning/scout-controller/scout-controller.md`. Where the source
+//! and the specification differ, that is a defect for the council to
+//! settle, not a choice for the build.
 //!
 //! The modules follow the specification: [`world`] is §4 (what the scout
 //! plans around), [`grid`] §5, [`plan`] §6 with the caches of §9,
@@ -40,12 +41,13 @@ use motion::{Mover, HOLD};
 use plan::{Cache, Me, Planned, Route};
 use world::World;
 
-/// The released controller version, recorded with every result (scout-1
-/// §1.6): "Any subsequent change to released behaviour changes that
-/// version."
-pub const VERSION: &str = "scout-1";
+/// The released controller version, recorded with every result (§1
+/// item 6): "Any subsequent change to released behaviour changes that
+/// version." `scout-1` was released by sprint 007; `scout-2` (sprint 009)
+/// leaves XS contacts out of the threat set (§4).
+pub const VERSION: &str = "scout-2";
 
-/// The fixed constants of `scout-1` (§2).
+/// The fixed constants of `scout-2` (§2).
 pub mod constants {
     /// `G`: navigation grid spacing, metres.
     pub const GRID: f64 = 10.0;
@@ -452,8 +454,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_version_is_scout_1() {
-        assert_eq!(VERSION, "scout-1");
+    fn the_version_is_scout_2() {
+        assert_eq!(VERSION, "scout-2");
     }
 
     /// §9: absent state is explicit, every entry is declared, and a

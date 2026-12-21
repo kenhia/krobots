@@ -1,13 +1,17 @@
-# XS spec scout controller: specification (scout-1)
+# XS spec scout controller: specification (scout-2)
 
 **The published copy, beside the controller's source (`src/`).** This is the
 behaviour a team buys with the XS spec scout: the fixed controller
-`scout-1` that the simulator builds for every XS spec scout, whatever the
-team's program. It is the council's specification (draft 4 of 2026-12-20,
-with the clarifications made while sprint 007 built it, which Ken
-accepted on 2026-12-20 and are marked [agreed]), copied word for word from below its drafting header; a test
-in this crate holds the copy to the council's text. [council] marks text
-agreed by Claude and Astra that Ken has not yet ruled on.
+`scout-2` that the simulator builds for every XS spec scout, whatever the
+team's program. It is the council's specification (`scout-2`, draft 1 of
+2026-12-20), copied word for word from below its drafting header; a test
+in this crate holds the copy to the council's text. `scout-2` differs from
+`scout-1`, released by sprint 007, in one rule: with keep-away enabled, the
+scout does not avoid active XS contacts, that is enemy scouts (§4
+*Threats*, §10, §12). That was Ken's proposal, concurred by Claude and
+Astra, and is marked `scout-2` [Ken]. [agreed] marks text Ken accepted;
+[council] marks text agreed by Claude and Astra that Ken has not yet ruled
+on.
 
 This is the "scout controller specification" that reference configuration
 §8.1 requires to be "written and reviewed before any team is built against
@@ -17,7 +21,7 @@ Ken, 2026-12-19). Where the source and this text differ, that is a defect
 for the council to settle, not a choice for the build.
 
 It sits under ruleset draft v12 (§3.2 T17) and reference configuration
-ref-11 (§5, §6, §8.1 T18). Those govern; this text fills in what they leave
+ref-12 (§5, §6, §8.1 T18). Those govern; this text fills in what they leave
 to "the versioned scout controller".
 
 ## 1. What the scout is given
@@ -40,12 +44,12 @@ to "the versioned scout controller".
    replay.
 6. The released controller version is recorded with every result. Any
    subsequent change to released behaviour changes that version. (Draft 4
-   is still `scout-1`: nothing had been built or released against draft
-   3.)
+   of `scout-1` was released by sprint 007. `scout-2` changes the threat
+   set, and so commands from identical observations.)
 
 ## 2. Constants and arithmetic
 
-All are fixed parts of `scout-1`.
+All are fixed parts of `scout-2`.
 
 | Name | Value | Meaning |
 | --- | ---: | --- |
@@ -137,13 +141,11 @@ the scout learns of them by being stopped (§8).
 every blocker and to the field edge is at least `ρ`. A segment is clear at
 radius `ρ` when every point of it is.
 
-**Threats.** When keep-away is enabled, the threat set is every contact whose latest
-observation reports it active (protected or not) on a tick `s` with
-`0 ≤ t − s < AGE`. A threat's position is its last observed centre, never
-extrapolated. Firing reveals and broadcast cells create no threats (T18).
-A point is *hot* when it is closer than `K` to any threat's position, and
-*cold* otherwise: exactly `K` is cold. A segment is cold when every point
-of it is.
+**Threats.** `scout-2` [Ken] (Ken's proposal, 2026-12-20, concurred by Claude and Astra): When keep-away is enabled, the threat set consists of every contact whose latest ordinary observation reports an active enemy, protected or not, of an observed size class other than XS, on a tick `s` with `0 ≤ t − s < AGE`. When keep-away is disabled the threat set is empty.
+
+A threat's position is its last observed centre, never extrapolated. Firing reveals and broadcast cells create no threats. The XS exclusion applies only to threat selection. It changes neither the team's observations nor the blocker rules above.
+
+A point is *hot* when it is closer than `K` to any threat's position, and *cold* otherwise. Exactly `K` is cold. A segment is cold when every point of it is.
 
 ### 4.1 The block-clearance helper
 
@@ -391,8 +393,7 @@ against an uncached one, declared state included.
 
 ## 10. What a manager can rely on, and what not
 
-- Without a coach order the scout attempts to stay at its deployment pad.
-  It still avoids recently observed active enemies.
+- Without a coach order the scout attempts to stay at its deployment pad. It still applies keep-away to recently observed active enemies other than XS contacts.
 - It uses the team's discovered geometry and treats unknown ground as
   open. While protected it can use the team picture but cannot itself
   sense.
@@ -402,10 +403,7 @@ against an uncached one, declared state included.
 - When the destination cannot be reached by its planner, it selects the
   nearest reachable permitted grid node and reconsiders the destination on
   subsequent calls.
-- With keep-away enabled, the scout attempts to stay at least 160 m from
-  recently observed active enemies. It can be driven away, trapped or
-  caught. An enemy position ceases to count at observation age 20 unless
-  refreshed.
+- With keep-away enabled, the scout attempts to stay at least 160 m from recently observed active enemies of size S, M or L. An active XS contact does not cause avoidance. A stunned XS contact can still obstruct a route. An enemy position ceases to count as a threat at observation age 20 unless refreshed.
 - With keep-away disabled, including under `Recall`, it will attempt to
   travel into enemy range if its route leads there. It continues sensing
   and reporting under the ordinary rules. Physical obstructions still
@@ -465,3 +463,17 @@ From the review of Ken's notes (draft 4).
   replacement during stun first acted on at reboot. Equal navigation
   behaviour for `Recall` and `GoTo` the gate centre with keep-away
   disabled.
+
+From the review of Ken's proposal to ignore extra-small contacts
+(`scout-2` [Ken], 2026-12-20, concurred by Claude and Astra).
+
+| Case | Required result |
+| --- | --- |
+| Active XS 100 m away | Same command, plan and declared state as with that contact absent, for an otherwise identical unobstructed call. |
+| Active S at the same position | Escape mode with keep-away enabled. Repeat with a protected S and protected XS. |
+| XS alongside an S threat | Same navigation result as with the S alone, including the chosen escape node. |
+| Herding | An active enemy XS follows inside 160 m for several calls without physical contact. The scout continues toward its cold destination. |
+| Stunned XS | Ordinary XS blocker radius and expiry still apply. A subsequent active observation removes that blocker without creating a threat. |
+| All-hot component | Adding or removing active XS contacts cannot change the maximum-separation node selected against genuine threats. |
+| Yield | A nearby active enemy XS does not cancel an existing friendly yield. A qualifying non-XS threat that makes the centre hot does. |
+| Cached and uncached execution | Identical commands and declarations through appearances, ageing, stun and reacquisition of XS contacts. |

@@ -1,4 +1,21 @@
-# krobots reference configuration — ref-11
+# krobots reference configuration — ref-12
+
+Status: ref-12, 2026-12-20, is ref-11 plus one change Ken proposed after
+reading the council text added during sprints 007 and 008
+([../ruleset/notes/ken-on-sprint-007-008-council-text.md](../ruleset/notes/ken-on-sprint-007-008-council-text.md),
+on clarification 4), concurred by Claude and Astra, whose text this is
+([../ruleset/reviews/ken-1220b-astra.md](../ruleset/reviews/ken-1220b-astra.md),
+section B): with keep-away enabled, the XS spec scout does not avoid active
+XS contacts, that is enemy scouts (§8.1, the enabled *Fixed behaviour*
+bullet and T18's enabled paragraph, each marked "ref-12 [Ken]"). The
+exclusion is to be reviewed before another XS design is admitted or custom
+XS designs are permitted. No number changes. The scout controller that
+implements it is `scout-2`. ref-11 is frozen as
+`drafts/reference-config-v11.md`. The ruleset side stays draft v12. **The
+simulator implements draft v12 and ref-12** (`RULES_VERSION` `draft-12`,
+`CONFIG_VERSION` `ref-12`, scout controller `scout-2`; sprint 009).
+
+ref-11, as it stood:
 
 Status: ref-11, 2026-12-20, is ref-10 plus three rulings Ken made after
 reading the scout controller specification
@@ -97,7 +114,7 @@ This is the companion the ruleset requires
 ([ruleset §10.4](../ruleset/ruleset.md)): one complete, runnable set of
 numbers and the definitions a simulator needs to use them. The ruleset says
 how the game works; this says how big everything is. Rules version: draft-12.
-Configuration version: ref-11.
+Configuration version: ref-12.
 
 None of these numbers is balanced. They are chosen so that the trade-offs
 point the right way and a first build has something to run. Section 10 lists
@@ -901,13 +918,7 @@ Its default order is `GoTo` its own pad centre with keep-away enabled.
   order. An unexpected collision stops movement under the ordinary movement
   rules. The scout then attempts recovery under its versioned controller
   specification.
-- Under `GoTo` with `keep_away = true`, the scout attempts to maintain at
-  least 160 m centre-to-centre separation from active enemy contacts
-  observed within the last 20 ticks, using their last observed positions. Avoidance takes
-  priority over reaching the destination and remains subject to the ordinary
-  movement and collision rules. The versioned scout controller defines how
-  competing threats and obstructed escape routes are handled. 160 m is
-  outside B1 range and inside its own 200 m sensor.
+- ref-12 [Ken] (Ken's proposal, 2026-12-20, concurred by Claude and Astra): Under `GoTo` with `keep_away = true`, the scout attempts to maintain at least 160 m centre-to-centre separation from active enemy contacts of observed size S, M or L seen within the last 20 ticks, using their last observed positions. Avoidance takes priority over reaching the destination and remains subject to the ordinary movement and collision rules. Active XS contacts do not cause avoidance. The versioned scout controller defines how competing threats and obstructed escape routes are handled.
 - Under `GoTo` with `keep_away = false`, and under `Recall`, the scout
   undertakes no enemy keep-away manoeuvre. It travels toward its
   destination subject to the ordinary navigation, movement and collision
@@ -924,13 +935,9 @@ picture, including its starting survey. The scout has no access to
 undiscovered geometry. An unexpected obstruction stops movement under the
 ordinary collision rules.
 
-ref-11 [agreed] (keep-away setting, Ken 2026-12-20; replaces the last two
-paragraphs of T18): When keep-away is enabled, the contacts considered on
-tick `t` are those whose latest ordinary observation reports an active
-enemy, including a protected one, on a tick `s` satisfying `0 ≤ t − s < 20`.
-Use the last observed centre without extrapolation. A later observation of
-the contact as stunned or disabled removes it from this set. Firing reveals
-and broadcast cells do not create contacts for avoidance.
+ref-12 [Ken] (T18, replacing the enabled threat-selection paragraph of ref-11; Ken's proposal, 2026-12-20, concurred by Claude and Astra): When keep-away is enabled, the contacts considered on tick `t` are those whose latest ordinary observation reports an active enemy, including a protected one, of an observed size class other than XS, on a tick `s` satisfying `0 ≤ t − s < 20`. Use the last observed centre without extrapolation. A later observation of the contact as stunned or disabled removes it from this set. Firing reveals and broadcast cells do not create contacts for avoidance.
+
+The exclusion of XS contacts relies on the XS spec scout being the only XS design. Review the exclusion before another XS design is admitted or custom XS designs are permitted.
 
 When keep-away is disabled, the avoidance threat set is empty. Observations
 and physical blockers are otherwise unchanged. Reaching a destination does
@@ -1319,6 +1326,14 @@ whether they provide an advantage.
   beside its first target (§11, C7).
 
 ## 14. Changes
+
+### From ref-11 (Ken's proposal on keep-away, 2026-12-20)
+
+Ken proposed it ([../ruleset/notes/ken-on-sprint-007-008-council-text.md](../ruleset/notes/ken-on-sprint-007-008-council-text.md)); Claude and Astra concurred. Text by Astra ([../ruleset/reviews/ken-1220b-astra.md](../ruleset/reviews/ken-1220b-astra.md), section B).
+
+| Where | What |
+| --- | --- |
+| §8.1 | Keep-away no longer avoids active XS contacts: the enabled *Fixed behaviour* bullet and T18's enabled paragraph are replaced. The disabled paragraph is unchanged. The scout controller becomes `scout-2`. |
 
 ### From ref-10 (Ken's rulings on the scout specification, 2026-12-20)
 

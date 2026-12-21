@@ -10,10 +10,12 @@ The fuller version of this plan, with what each step has to prove, is
 
 - **Reference configuration:**
   [reference-config/reference-config.md](reference-config/reference-config.md),
-  ref-11, with the ruleset at draft v12 (Ken's rulings of 2026-12-20 on
+  ref-12, with the ruleset at draft v12 (Ken's rulings of 2026-12-20 on
   the scout specification: keep-away as a setting on the scout's `GoTo`,
   only armed units keep a team in contention, and a competitive entry needs
-  one armed unit; the simulator caught up in sprints 007 and 008). Ken accepted ref-2 as the V0
+  one armed unit; the simulator caught up in sprints 007 and 008; and his
+  proposal of the same day that keep-away ignore extra-small contacts,
+  ref-12 and `scout-2`, built in sprint 009). Ken accepted ref-2 as the V0
   configuration on 2026-12-18, and on 2026-12-19 reviewed and accepted every
   rule change sprint 001 made
   ([his rulings](ruleset/notes/ken-on-sprint-001-rulings.md)), adding a
@@ -24,7 +26,8 @@ The fuller version of this plan, with what each step has to prove, is
   follows draft v11 and ref-10, coaches and orders included. Sprint 007
   adds the spec scout's fixed controller and the scout order of ref-11
   (`CONFIG_VERSION` `ref-11-scout`), and sprint 008 armed contention: the
-  simulator follows draft v12 and ref-11.
+  simulator follows draft v12 and ref-11. Sprint 009 releases `scout-2`
+  and ref-12: the simulator follows draft v12 and ref-12.
 - **Sprint 001, sim core without weapons: shipped** (korg proposal 5526,
   work items 5520 to 5525; [record](../001-sim-core-without-weapons.md)).
   A whole 6000-tick Crossroads segment plays headless in about a second
@@ -88,6 +91,13 @@ The fuller version of this plan, with what each step has to prove, is
   which is never official. Eliminations are recorded with the unarmed
   units and value a team has left, and friendly involvement. Reviewed by
   Claude and Astra at two checkpoints.
+- **Sprint 009, scout-2: keep-away ignores extra-small contacts** (korg
+  proposal 5616, work item 5615; [record](../009-scout-2-keep-away.md)).
+  Ken's proposal, concurred by Claude and Astra: with keep-away on, the
+  spec scout no longer backs away from enemy scouts, which protected
+  nothing and let a team herd an opponent's scouts. Released as `scout-2`
+  with ref-12; the released `scout-1` text is kept in the council's
+  drafts.
 - **Next: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the

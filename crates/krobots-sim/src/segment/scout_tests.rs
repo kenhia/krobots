@@ -197,7 +197,7 @@ fn scouts_run_the_fixed_controller_without_a_stream() {
 }
 
 /// Each league failure operation, at the gate, roster position and tick it
-/// happened, recorded against `scout-1`; the lowest gate is reported when
+/// happened, recorded against `scout-2`; the lowest gate is reported when
 /// both teams' scouts fail in the same phase.
 #[test]
 fn a_fixed_controller_failure_is_a_league_failure() {
@@ -245,7 +245,7 @@ fn a_fixed_controller_failure_is_a_league_failure() {
             (tick, 1, operation, Some(k)),
             "{operation:?} {after_call}"
         );
-        assert_eq!(f.program.as_deref(), Some("scout-1"));
+        assert_eq!(f.program.as_deref(), Some("scout-2"));
         assert!(f.league);
         assert!(f.message.contains(message), "{}", f.message);
         // A construction-time declaration fault places nothing from that
@@ -270,7 +270,7 @@ fn league_and_team_failures_are_selected_canonically() {
     play_out(&mut s);
     let f = s.failure().unwrap().clone();
     assert_eq!((f.gate, f.roster_index, f.league), (1, Some(0), true));
-    assert_eq!(f.program.as_deref(), Some("scout-1"));
+    assert_eq!(f.program.as_deref(), Some("scout-2"));
     // The Trooper alone: the team's program.
     let mut s = segment(None, Some((30, 4)));
     play_out(&mut s);
@@ -393,7 +393,7 @@ fn a_team_factory_failure_does_not_skip_a_later_scout_at_its_gate() {
 // ------------------------------- the fixed controller in play (§12) ---
 
 /// The fixed controller and its uncached reference, run side by side: every
-/// call must give the same command and the same declared state (scout-1
+/// call must give the same command and the same declared state (scout-2
 /// §9: "The build compares the cached implementation against an uncached
 /// one, declared state included").
 struct Twin {
@@ -875,7 +875,7 @@ fn waypoints(seed: u64, ticks: u32) -> Vec<(u32, usize, Order)> {
     script
 }
 
-/// The benchmark with ten scouts a team (scout-1 §12): three Scout net
+/// The benchmark with ten scouts a team (scout-2 §12): three Scout net
 /// teams on Crossroads, thirty scouts roaming the field under orders
 /// renewed every 200 ticks, half of them with keep-away. It prints the
 /// cost of the scouts' calls, cached for the whole segment and uncached for

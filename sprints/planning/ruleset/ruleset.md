@@ -16,8 +16,9 @@ In §9.6 the first two bullets and one paragraph, all council text, are
 replaced; in §9.5 one sentence is. The [agreed] line in §3.1 is left in
 place with its amendment below it. v11 is frozen as
 `drafts/ruleset-v11.md`. **The simulator implements draft v12 and
-ref-11** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`), armed
-contention included (sprint 008).
+ref-12** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-12`), armed
+contention included (sprint 008), with the scout controller `scout-2`,
+whose keep-away ignores extra-small contacts (sprint 009).
 
 Draft v11, as it stood:
 

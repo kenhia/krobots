@@ -1,4 +1,4 @@
-//! The acceptance cases of the scout controller specification (scout-1
+//! The acceptance cases of the scout controller specification (scout-2
 //! §12), on a bench: one XS spec scout of Swarm (gate 1, Crossroads) with
 //! a view the test writes, moved by the simulator's own movement and
 //! collision rules against the real field, and any friends the test
@@ -75,6 +75,9 @@ struct Bench {
     stunned: Vec<(usize, u32)>,
     /// Enemies observed active afresh on every tick, by contact.
     watched: Vec<(u32, Vec2)>,
+    /// Enemy scouts (size XS) observed active afresh on every tick, by
+    /// contact.
+    watched_xs: Vec<(u32, Vec2)>,
     cached: ScoutController,
     uncached: ScoutController,
     /// Whether the last movement stopped the scout against something.
@@ -162,6 +165,7 @@ impl Bench {
             }],
             stunned: Vec::new(),
             watched: Vec::new(),
+            watched_xs: Vec::new(),
             cached,
             uncached,
             stopped: false,
@@ -256,6 +260,9 @@ impl Bench {
     fn call(&mut self) -> MoveCommand {
         for (id, p) in self.watched.clone() {
             self.enemy(id, p, self.t, ACTIVE);
+        }
+        for (id, p) in self.watched_xs.clone() {
+            self.contact(id, p, self.t, ACTIVE, SizeClass::XS);
         }
         let (mut cached, mut uncached) = (self.cached.clone(), self.uncached.clone());
         let (a, b) = self.with_view(|view| {
@@ -1133,4 +1140,309 @@ fn a_scout_deploys_off_a_pad_recorded_closed_among_closed_pads() {
             b.at_rest_on(d)
         });
     }
+}
+
+// ------------------------- scout-2: extra-small contacts (§4, §10, §12) ---
+
+/// Plays one tick on two benches that differ only in their contacts and
+/// requires the same command, plan and declared state.
+fn same_tick(a: &mut Bench, b: &mut Bench, what: &str) -> MoveCommand {
+    let (ca, cb) = (a.step(), b.step());
+    assert_eq!(ca, cb, "{what}: command, tick {}", a.t - 1);
+    assert_eq!(
+        a.cached.inspection(),
+        b.cached.inspection(),
+        "{what}: plan, tick {}",
+        a.t - 1
+    );
+    assert_eq!(a.state(), b.state(), "{what}: declared state");
+    assert_eq!(a.me().pos, b.me().pos, "{what}: position");
+    ca
+}
+
+/// "Active XS 100 m away: Same command, plan and declared state as with
+/// that contact absent, for an otherwise identical unobstructed call."
+/// The scout travels with keep-away on, an enemy scout 100 m abeam,
+/// observed afresh on every tick.
+///
+/// Catches: an active XS contact counted as a threat (`scout-1`), which
+/// sends the scout into escape mode on the first call.
+#[test]
+fn an_active_xs_100_m_away_changes_nothing() {
+    let d = Vec2::new(500.0, 840.0);
+    let start = Vec2::new(300.0, 840.0);
+    let mut with = Bench::new(start, 0.0, go_to(d.x, d.y, true));
+    let mut without = Bench::new(start, 0.0, go_to(d.x, d.y, true));
+    with.watched_xs = vec![(1, Vec2::new(300.0, 940.0))];
+    let c = same_tick(&mut with, &mut without, "first call");
+    assert_ne!(c, MoveCommand::default(), "it sets off");
+    assert!(!with.cached.inspection().escape);
+    for _ in 0..150 {
+        same_tick(&mut with, &mut without, "travelling");
+    }
+    assert!(with.at_rest_on(d), "{:?}", with.me().pos);
+}
+
+/// "Active S at the same position: Escape mode with keep-away enabled.
+/// Repeat with a protected S and protected XS." An S contact, protected or
+/// not, 100 m away is a threat; a protected XS is not, and changes nothing.
+///
+/// Catches: a predicate that drops every contact, or every protected one
+/// (the S cases), and one that excludes only unprotected XS contacts (the
+/// protected XS case).
+#[test]
+fn an_s_at_the_same_position_drives_the_scout_off_and_a_protected_xs_does_not() {
+    let d = Vec2::new(500.0, 840.0);
+    let start = Vec2::new(300.0, 840.0);
+    let enemy = Vec2::new(300.0, 940.0);
+    for (size, protected, escape) in [
+        (SizeClass::S, false, true),
+        (SizeClass::S, true, true),
+        (SizeClass::XS, true, false),
+    ] {
+        let what = format!("{size:?} protected {protected}");
+        let mut b = Bench::new(start, 0.0, go_to(d.x, d.y, true));
+        let mut none = Bench::new(start, 0.0, go_to(d.x, d.y, true));
+        let t = b.t;
+        b.contact(1, enemy, t, UnitState::Active { protected }, size);
+        let c = b.step();
+        assert_eq!(b.cached.inspection().escape, escape, "{what}");
+        let plain = none.step();
+        if escape {
+            assert_ne!(c, plain, "{what}: it escapes");
+        } else {
+            assert_eq!(c, plain, "{what}");
+            assert_eq!(b.cached.inspection(), none.cached.inspection(), "{what}");
+            assert_eq!(b.state(), none.state(), "{what}");
+        }
+    }
+}
+
+/// "XS alongside an S threat: Same navigation result as with the S alone,
+/// including the chosen escape node." The S at `(335, 465)` drives the
+/// scout at `(494.75, 465)` to the cold node `(495, 465)`; an enemy scout
+/// 65 m east of it, which would make that node hot, changes nothing.
+///
+/// Catches: the XS counted as a threat, which moves the escape node.
+#[test]
+fn an_xs_alongside_an_s_threat_leaves_the_escape_node() {
+    let start = Vec2::new(494.75, 465.0);
+    let mut both = Bench::new(start, 0.0, go_to(start.x, start.y, true));
+    let mut alone = Bench::new(start, 0.0, go_to(start.x, start.y, true));
+    for b in [&mut both, &mut alone] {
+        b.watched = vec![(1, Vec2::new(335.0, 465.0))];
+    }
+    both.watched_xs = vec![(2, Vec2::new(560.0, 465.0))];
+    same_tick(&mut both, &mut alone, "first call");
+    let i = both.cached.inspection();
+    assert!(i.escape);
+    assert_eq!(i.target.map(|t| t.0), Some(node(495.0, 465.0)));
+    for _ in 0..60 {
+        same_tick(&mut both, &mut alone, "escaping");
+    }
+    assert_eq!(both.me().pos, Vec2::new(495.0, 465.0));
+    assert!(both.holding());
+}
+
+/// "Herding: An active enemy XS follows inside 160 m for several calls
+/// without physical contact. The scout continues toward its cold
+/// destination." An enemy scout keeps 72 m behind and to one side of the
+/// travelling scout on every call, and the scout arrives regardless.
+///
+/// Catches: the XS counted as a threat, under which the follower herds the
+/// scout away from its destination.
+#[test]
+fn an_enemy_scout_cannot_herd_the_scout() {
+    let d = Vec2::new(500.0, 840.0);
+    let mut b = Bench::new(Vec2::new(250.0, 840.0), 0.0, go_to(d.x, d.y, true));
+    let mut followed = 0;
+    for _ in 0..300 {
+        let shadow = b.me().pos + Vec2::new(-60.0, 40.0);
+        assert!(b.me().pos.dist(shadow) < 160.0);
+        b.watched_xs = vec![(1, shadow)];
+        b.step();
+        assert!(!b.cached.inspection().escape, "tick {}", b.t - 1);
+        assert!(!b.stopped, "no physical contact");
+        followed += 1;
+        if b.at_rest_on(d) {
+            break;
+        }
+    }
+    assert!(b.at_rest_on(d), "{:?}", b.me().pos);
+    assert!(followed > 50, "followed for many calls");
+}
+
+/// "Stunned XS: Ordinary XS blocker radius and expiry still apply. A
+/// subsequent active observation removes that blocker without creating a
+/// threat." With keep-away on, a stunned enemy scout on the straight line
+/// to `D`, just inside the XS clearance, forces a grid route at age 149
+/// and not at 150, and not just outside that clearance. The same contact
+/// then observed active is neither a blocker nor a threat: the route is
+/// direct again.
+///
+/// Catches: XS contacts dropped from the picture's use altogether (no
+/// blocker), a chassis radius used for XS, a stunned XS kept as a blocker
+/// after an active observation, and the XS counted as a threat once active.
+#[test]
+fn a_stunned_xs_still_blocks_and_an_active_one_neither_blocks_nor_threatens() {
+    let start = Vec2::new(300.0, 840.0);
+    let d = Vec2::new(500.0, 840.0);
+    let probe = Bench::new(start, 0.0, go_to(d.x, d.y, true));
+    let rho = probe.spec().radius + 3.0 + probe.mechanics.catalogue.scout.radius;
+    let grid = |offset: f64, age: u32| {
+        let mut b = Bench::new(start, 0.0, go_to(d.x, d.y, true));
+        let t = b.t;
+        let at = Vec2::new(400.0, 840.0 + offset);
+        b.contact(1, at, t - age, UnitState::Stunned, SizeClass::XS);
+        b.step();
+        let blocked = b.cached.inspection().target.is_some();
+        // Observed again on the next call, active: no blocker and no
+        // threat.
+        let t = b.t;
+        b.contact(1, at, t, ACTIVE, SizeClass::XS);
+        b.call();
+        let i = b.cached.inspection();
+        assert!(!i.escape, "active XS is no threat");
+        assert_eq!(i.target, None, "a direct route again");
+        blocked
+    };
+    let inside = rho - 0.5;
+    assert!(grid(inside, 149), "age 149 blocks");
+    assert!(!grid(inside, 150), "age 150 does not");
+    assert!(!grid(rho + 0.5, 149), "the XS radius");
+    // The S radius would have blocked here.
+    let s = probe.mechanics.catalogue.chassis(Chassis::S).radius;
+    assert!(rho + 0.5 < probe.spec().radius + 3.0 + s);
+}
+
+/// "All-hot component: Adding or removing active XS contacts cannot change
+/// the maximum-separation node selected against genuine threats." The
+/// lattice of S threats of the all-hot case selects `(835, 835)`; enemy
+/// scouts at the gap and beside it, then removed again, change nothing.
+///
+/// Catches: XS contacts counted as threats, which fill the gap and move the
+/// farthest node.
+#[test]
+fn xs_contacts_do_not_move_the_all_hot_target() {
+    let start = Vec2::new(755.0, 745.0);
+    let gap = Vec2::new(840.0, 840.0);
+    let lattice: Vec<(u32, Vec2)> = (0..47)
+        .flat_map(|i| {
+            (0..30).map(move |j| Vec2::new(30.0 + 30.0 * f64::from(i), 30.0 + 30.0 * f64::from(j)))
+        })
+        .filter(|&p| p != gap)
+        .enumerate()
+        .map(|(n, p)| (n as u32, p))
+        .collect();
+    let mut with = Bench::new(start, 0.0, go_to(start.x, start.y, true));
+    let mut without = Bench::new(start, 0.0, go_to(start.x, start.y, true));
+    with.watched = lattice.clone();
+    without.watched = lattice;
+    let scouts = vec![
+        (5000, gap),
+        (5001, Vec2::new(835.0, 835.0)),
+        (5002, Vec2::new(845.0, 845.0)),
+    ];
+    for phase in 0..3 {
+        // Added, then removed: they stop being observed and their last
+        // observations are dropped from the picture.
+        if phase == 1 {
+            with.watched_xs = scouts.clone();
+        } else if phase == 2 {
+            with.watched_xs.clear();
+            with.picture.contacts.retain(|c| c.contact.0 < 5000);
+        }
+        for _ in 0..40 {
+            same_tick(&mut with, &mut without, &format!("phase {phase}"));
+            let i = with.cached.inspection();
+            assert!(i.escape);
+            assert_eq!(i.target.map(|t| t.0), Some(node(835.0, 835.0)));
+        }
+    }
+}
+
+/// "Yield: A nearby active enemy XS does not cancel an existing friendly
+/// yield. A qualifying non-XS threat that makes the centre hot does."
+///
+/// Catches: the XS counted as a threat (which cancels the yield and
+/// escapes), and a yield that ignores threats altogether (the S half).
+#[test]
+fn an_enemy_scout_does_not_cancel_a_yield_and_a_threat_does() {
+    let d = Vec2::new(400.0, 840.0);
+    let mut b = Bench::scout(2, Vec2::new(300.0, 840.0), 0.0, go_to(d.x, d.y, true));
+    b.friend(1, Vec2::new(320.0, 840.0));
+    b.run(30, |b| b.stopped);
+    let started = b.t;
+    b.step();
+    assert_eq!(b.state().yield_end, Some(started + 10));
+    // An enemy scout 140 m away: the yield goes on.
+    let near = Vec2::new(300.0, 700.0);
+    b.watched_xs = vec![(1, near)];
+    for _ in 0..5 {
+        assert_eq!(b.step(), MoveCommand::default());
+        assert!(!b.cached.inspection().escape);
+        assert_eq!(b.state().yield_end, Some(started + 10));
+    }
+    // An S at the same point makes the centre hot: escape cancels it.
+    b.watched = vec![(2, near)];
+    let c = b.step();
+    assert!(b.cached.inspection().escape);
+    assert_eq!(b.state().yield_end, None);
+    assert_eq!(b.state().last_yield_start, Some(started));
+    assert_ne!(c, MoveCommand::default(), "it escapes");
+}
+
+/// "Cached and uncached execution: Identical commands and declarations
+/// through appearances, ageing, stun and reacquisition of XS contacts."
+/// Every call on the bench compares the cached controller with the
+/// uncached reference. Here the scout holds, arrived, on the reachable node
+/// `(695, 365)` nearest a destination inside rectangle 1, planning a grid
+/// route on every call, so the caches are in use throughout. An enemy
+/// scout appears 60 m away and ages out (no threat either way); then one
+/// is observed stunned 8.5 m from the held node, which leaves that node
+/// short of `r + C` and moves the target to `(705, 365)`; then it is
+/// reacquired active there, the blocker goes, and the scout returns.
+///
+/// Catches: a cache keyed on blocker words that leave XS contacts out
+/// (mutation-tested), which keeps the stale layer when the stunned XS
+/// appears: the reference moves, the cache holds.
+#[test]
+fn cached_and_uncached_agree_through_xs_contacts_coming_and_going() {
+    let d = Vec2::new(700.0, 450.0);
+    let mut b = Bench::new(Vec2::new(560.0, 450.0), 0.0, go_to(d.x, d.y, true));
+    b.discover(1);
+    let held = Vec2::new(695.0, 365.0);
+    b.run(400, |b| b.at_rest_on(held) && b.holding());
+    assert_eq!(
+        b.cached.inspection().target.map(|t| t.0),
+        Some(node(695.0, 365.0)),
+        "a grid route, arrived"
+    );
+    // Appearance, refreshed for ten calls: nothing changes.
+    b.watched_xs = vec![(1, held + Vec2::new(-60.0, 0.0))];
+    for _ in 0..10 {
+        assert_eq!(b.step(), MoveCommand::default());
+    }
+    // Ageing: no longer observed, past age 20.
+    b.watched_xs.clear();
+    for _ in 0..25 {
+        assert_eq!(b.step(), MoveCommand::default());
+    }
+    // Stunned 8.5 m from the held node: it is no longer free.
+    let stunned = Vec2::new(689.0, 359.0);
+    let t = b.t;
+    b.contact(1, stunned, t, UnitState::Stunned, SizeClass::XS);
+    b.step();
+    assert_eq!(
+        b.cached.inspection().target.map(|t| t.0),
+        Some(node(705.0, 365.0))
+    );
+    let next = Vec2::new(705.0, 365.0);
+    b.run(200, |b| b.at_rest_on(next) && b.holding());
+    // Reacquired active where it lay: no blocker, no threat.
+    b.watched_xs = vec![(1, stunned)];
+    b.run(200, |b| {
+        assert!(!b.cached.inspection().escape);
+        b.at_rest_on(held) && b.holding()
+    });
 }

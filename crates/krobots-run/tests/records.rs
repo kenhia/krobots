@@ -222,8 +222,8 @@ fn the_result_log_holds_every_draw_and_order_exactly() {
     assert_eq!(hex(&header["segment_seed"]), s.seed());
     assert_eq!(header["random_service"], "krobots-team-random-v1");
     assert_eq!(header["rules"], "draft-12");
-    assert_eq!(header["configuration"], "ref-11");
-    assert_eq!(header["scout_controller"], "scout-1");
+    assert_eq!(header["configuration"], "ref-12");
+    assert_eq!(header["scout_controller"], "scout-2");
 
     // Every draw, in the canonical order, word exact.
     let draws = s.draws();

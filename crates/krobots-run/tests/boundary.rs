@@ -67,7 +67,7 @@ fn the_teams_crate_depends_on_the_workspace_api_alone() {
 
 /// The XS spec scout's fixed controller is ordinary controller code
 /// "written against `krobots-api` alone" (scout controller specification
-/// `scout-1` §1; §11: "A separate `krobots-scout` crate depending on
+/// `scout-2` §1; §11: "A separate `krobots-scout` crate depending on
 /// `krobots-api` alone, constructed by `krobots-sim`"), held to the same
 /// boundary as a team.
 #[test]
