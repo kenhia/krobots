@@ -10,7 +10,7 @@ use krobots_eval::play::{play, play_job};
 use krobots_eval::record::{FailureRecord, SegmentRecord};
 use krobots_eval::report::Report;
 use krobots_eval::run::{replay, run, Conduct, Import, FILES, PROGRESS, SUMS};
-use krobots_eval::schedule::{Entry, Fixture, Schedule, Team};
+use krobots_eval::schedule::{Entry, Fixture, Job, Schedule, Team};
 use krobots_eval::seeds::{Kind, SeedList};
 use krobots_run::Status;
 use krobots_sim::movement::MoveCommand;
@@ -497,6 +497,37 @@ fn a_run_checks_its_seeds_itself() {
     refused(&schedule, Kind::HeldOut, Some("000000000000"), HeldOut);
 }
 
+/// A schedule of permitted seeds is no pass for a job from elsewhere.
+#[test]
+fn a_replay_plays_only_a_segment_of_its_schedule() {
+    let list = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../eval/seeds/heldout-100.txt"
+    );
+    let reserved = SeedList::read(list).unwrap().seeds[0];
+    let schedule = wanderers(&["Balanced"], vec![1]);
+    let dir = fresh("unscheduled");
+    let how = conduct(&dir, "one.jsonl", 1);
+    let job = schedule.jobs()[0];
+    let strangers = [
+        Job {
+            seed: reserved,
+            ..job
+        },
+        Job { seed: 2, ..job },
+        Job {
+            gates: (1, 3),
+            ..job
+        },
+        Job { pairing: 1, ..job },
+    ];
+    for stranger in strangers {
+        let e = replay(&schedule, &stranger, &source(1), &how).unwrap_err();
+        assert!(e.contains("not a segment of this schedule"), "{e}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{e}");
+    }
+}
+
 #[test]
 fn a_replay_is_entered_and_never_replaces_a_file() {
     let schedule = wanderers(&["Balanced"], vec![1]);
@@ -512,6 +543,15 @@ fn a_replay_is_entered_and_never_replaces_a_file() {
     let mut totals = Totals::default();
     totals.read("ledger", &ledger).unwrap();
     assert_eq!((totals.all().runs, totals.all().completed), (1, 1));
+    // The start says which segment it was.
+    let start: serde_json::Value = serde_json::from_str(ledger.lines().next().unwrap()).unwrap();
+    assert_eq!(start["scheduled"], 1);
+    let of = &start["job"];
+    assert_eq!((&of["pairing"], &of["seed"]), (&0.into(), &"1".into()));
+    assert_eq!(
+        (&of["gates"], &of["assignment"]),
+        (&"1-2".into(), &"swapped".into())
+    );
     // Again: refused before it plays, so there is nothing to enter.
     assert!(replay(&schedule, &job, &source(1), &how).is_err());
     assert_eq!(std::fs::read(dir.join("one.jsonl")).unwrap(), kept);

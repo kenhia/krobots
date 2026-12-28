@@ -134,6 +134,12 @@ Processes may share a ledger; each locks it while it writes.
   name is refused twice, in one ledger or across several added together.
   Runs played again are a new batch. Say `unknown` for what was not measured;
   do not guess.
+- **Never edit the ledger.** From the start of team development, a mistake is
+  corrected by adding a correction record that names the superseded entry and
+  the reason. `totals` does not read such records yet and refuses a ledger
+  that holds one; that has to be built before the first correction.
+- Entering a batch again under another name is not detected. Not doing so is a
+  matter of conduct.
 - The segments that `cargo test` plays are not counted.
 
 `krobots-eval totals` adds the ledger up by author, team and purpose, and by

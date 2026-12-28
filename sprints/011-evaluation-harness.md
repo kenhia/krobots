@@ -205,6 +205,29 @@ bytes on Linux. The ledger and the admission of seeds were not.
 The baselines were played again on the fixed build, for the new layout of the
 summary. The figures are the same.
 
+### Re-review
+
+B1 to B7 are confirmed fixed
+([Astra's review](planning/ruleset/reviews/s011-cp3-astra.md),
+[brief](planning/ruleset/reviews/s011-cp3-brief.md)), with one more fault in
+the admission of seeds.
+
+- **C1.** `replay` checked the schedule's seeds and then played whatever job it
+  was given. It now refuses a job that is not one of the schedule's before it
+  creates anything, and its ledger entry names the segment: pairing, gates,
+  seed and assignment.
+- **C2.** `play`, `play_job` and `Schedule::set_up` stay public for tests and
+  diagnostics, and say that they do no admission or accounting.
+
+**Rulings** (Claude and Astra)
+
+- Entering an import batch again under another name is a conduct matter. No
+  further machinery.
+- The ledger line removed by hand is accepted this once. From the start of team
+  development, a correction is a record that names the superseded entry and
+  the reason; the ledger is never edited. `totals` cannot read such a record
+  yet.
+
 ## Follow-up
 
 - **korg:5670:** what the engine may record, without it entering the live
@@ -222,6 +245,6 @@ summary. The figures are the same.
 
 ## State
 
-Checkpoint 2 fixes: `just check` on Windows, 597 passed, 0 failed, 1 ignored
+After the re-review: `just check` on Windows, 598 passed, 0 failed, 1 ignored
 (the scout benchmark). The held-out list has not been run. Waiting for review
 and the overseer's clearance to ship.

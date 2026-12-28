@@ -63,6 +63,11 @@ impl Work {
 }
 
 /// Plays one job to its end.
+///
+/// This low-level interface performs no seed admission or ledger accounting.
+/// Its results are ineligible for held-out evaluation claims. Development work
+/// performed through it must be imported into the ledger. Use `run` or `replay`
+/// for accounted evaluation.
 pub fn play_job(schedule: &Schedule, job: &Job) -> SegmentRecord {
     let mut s = schedule
         .set_up(job)
@@ -87,6 +92,11 @@ pub enum Step<'a> {
 /// account. Stops early if `sink` fails or the simulator itself panics; a
 /// team program's panic is a failed run, which is a result like any other.
 /// Always says what was played.
+///
+/// This low-level interface performs no seed admission or ledger accounting.
+/// Its results are ineligible for held-out evaluation claims. Development work
+/// performed through it must be imported into the ledger. Use `run` or `replay`
+/// for accounted evaluation.
 pub fn play(
     schedule: &Schedule,
     threads: usize,

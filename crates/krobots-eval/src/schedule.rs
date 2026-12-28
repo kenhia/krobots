@@ -369,6 +369,11 @@ impl Schedule {
     }
 
     /// The segment for one job, ready to play.
+    ///
+    /// This low-level interface performs no seed admission or ledger accounting.
+    /// Its results are ineligible for held-out evaluation claims. Development work
+    /// performed through it must be imported into the ledger. Use `run` or `replay`
+    /// for accounted evaluation.
     pub fn set_up(&self, job: &Job) -> Result<krobots_sim::segment::Segment, String> {
         let at = job.assignment.gates(job.gates);
         let teams = &self.pairings[job.pairing].teams;

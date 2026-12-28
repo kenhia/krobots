@@ -123,8 +123,7 @@ pub fn run(schedule: &Schedule, seeds: &SeedSource, how: &Conduct) -> Result<Out
         }
     }
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let scheduled = schedule.jobs().len();
-    let start = start_line(&id, "run", scheduled, schedule, seeds, how, &out);
+    let start = start_line(&id, None, schedule, seeds, how, &out);
     append(&how.ledger, &start)?;
     let mut progress = Progress::new();
     let end = carry_out(schedule, seeds, how, &id, &out, &mut progress);
@@ -141,6 +140,11 @@ pub fn replay(
     how: &Conduct,
 ) -> Result<(Outcome, u64), String> {
     check(schedule, seeds, &how.whose)?;
+    // The check above is of the schedule's seeds, so it says nothing of a job
+    // from anywhere else.
+    if !schedule.jobs().contains(job) {
+        return Err(format!("not a segment of this schedule: {job:?}"));
+    }
     let out = how.out.clone().ok_or("--out FILE is needed")?;
     let mut file = create(&out)?;
     // The new file can only be the ledger if there was no ledger yet.
@@ -151,7 +155,7 @@ pub fn replay(
         return Err(format!("--out {}: that is the ledger", out.display()));
     }
     let id = identity(schedule);
-    let start = start_line(&id, "records", 1, schedule, seeds, how, &out);
+    let start = start_line(&id, Some(job), schedule, seeds, how, &out);
     append(&how.ledger, &start)?;
     let mut progress = Progress::new();
     progress.work.workers = 1;
@@ -216,11 +220,10 @@ fn finish(
     })
 }
 
-/// `command` is what made the run; `scheduled` how many segments it is of.
+/// `job` is the one segment a replay plays; a whole run has none.
 fn start_line(
     id: &str,
-    command: &str,
-    scheduled: usize,
+    job: Option<&Job>,
     schedule: &Schedule,
     seeds: &SeedSource,
     how: &Conduct,
@@ -239,11 +242,27 @@ fn start_line(
             ("version", Json::text(version)),
         ])
     };
+    let scheduled = job.map_or(schedule.jobs().len(), |_| 1);
     let mut line = vec![
         ("record", Json::text("start")),
         ("run", Json::text(id)),
         ("utc", Json::text(utc(now()))),
-        ("command", Json::text(command)),
+        (
+            "command",
+            Json::text(if job.is_some() { "records" } else { "run" }),
+        ),
+        (
+            "job",
+            Json::option(job, |j| {
+                Json::object([
+                    ("pairing", Json::Int(j.pairing as u64)),
+                    ("teams", Json::text(schedule.pairings[j.pairing].label())),
+                    ("gates", gates(j.gates)),
+                    ("seed", Json::text(j.seed.to_string())),
+                    ("assignment", Json::text(j.assignment.name())),
+                ])
+            }),
+        ),
     ];
     line.extend(how.whose.fields());
     line.extend([
