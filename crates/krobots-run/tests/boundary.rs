@@ -1,6 +1,6 @@
 //! The team boundary, checked against Cargo's own reading of the workspace
-//! (sprint 006 checkpoint 1, H3). `krobots-api` must have no dependencies
-//! of any kind, and `krobots-teams` and `krobots-scout` (sprint 007)
+//! (sprint 006 checkpoint 1, H3). `krobots-api` has exactly one dependency,
+//! the pinned `libm` behind its `maths` module (sprint 010), and `krobots-teams` and `krobots-scout` (sprint 007)
 //! exactly one: the workspace's own `krobots-api`, as an ordinary,
 //! non-optional, unrenamed dependency for every target. Cargo's parsed metadata sees every way a manifest can
 //! declare a dependency (ordinary, optional, renamed, development, build,
@@ -48,15 +48,28 @@ fn workspace_root(meta: &Value) -> PathBuf {
 }
 
 #[test]
-fn the_api_crate_has_no_dependencies_of_any_kind() {
+fn the_api_crate_depends_on_the_pinned_libm_alone() {
     let meta = metadata();
     let deps = package(&meta, "krobots-api")["dependencies"]
         .as_array()
         .expect("dependencies");
     let names: Vec<&str> = deps.iter().filter_map(|d| d["name"].as_str()).collect();
-    assert!(
-        deps.is_empty(),
-        "krobots-api must depend on nothing: {names:?}"
+    assert_eq!(names, ["libm"], "krobots-api may depend on libm only");
+    let d = &deps[0];
+    // One exact version: another may move last bits, and with them every
+    // recorded result.
+    assert_eq!(d["req"], "=0.2.16", "the pin");
+    // Its features are named, not inherited (crates/krobots-api/Cargo.toml).
+    assert_eq!(d["uses_default_features"], false);
+    assert_eq!(d["features"], serde_json::json!(["arch"]));
+    // An ordinary dependency from crates.io, for every target.
+    assert!(d["kind"].is_null(), "kind {}", d["kind"]);
+    assert!(d["target"].is_null(), "target {}", d["target"]);
+    assert_eq!(d["optional"], false);
+    assert!(d["rename"].is_null(), "rename {}", d["rename"]);
+    assert_eq!(
+        d["source"],
+        "registry+https://github.com/rust-lang/crates.io-index"
     );
 }
 

@@ -14,6 +14,11 @@
 //! the rules give a team program (README.md, "What a team may use"); the
 //! compiler holds that boundary ([`boundary`]).
 
+// No `extern "C"` door back to the platform's maths either (or anywhere else).
+#![forbid(unsafe_code)]
+// Until sprint 010's second checkpoint replaces the calls.
+#![allow(clippy::disallowed_methods)]
+
 mod boundary;
 pub mod internal;
 

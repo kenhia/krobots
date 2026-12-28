@@ -75,7 +75,7 @@ The simulator, field definitions, competition setup, random machinery,
 hidden identity mappings, scoring records, replay internals and viewer are
 outside this interface. The api exposes no handle, conversion or callback
 through which a team can obtain them, and the compiler holds the boundary:
-`krobots-api` has no dependencies and this crate depends on nothing else,
+`krobots-api`'s one dependency is private arithmetic and this crate depends on nothing else,
 which `crates/krobots-run/tests/boundary.rs` checks, and this crate's
 `src/boundary.rs` holds the negative compilation examples (team code
 cannot name the simulator). If a team needs something the api does not

@@ -19,6 +19,9 @@
 //! named constant or function and the sprint record carries the question to
 //! the council.
 
+// Until sprint 010's second checkpoint replaces the calls.
+#![allow(clippy::disallowed_methods)]
+
 pub mod beam;
 pub use krobots_api::{catalogue, config, geom};
 pub mod contention;

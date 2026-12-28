@@ -106,6 +106,7 @@ mod tests {
         assert_eq!(shot(5), SHOTS[4]);
     }
 
+    #[expect(clippy::disallowed_methods, reason = "drawing only")]
     fn linear(c: u8) -> f64 {
         let c = f64::from(c) / 255.0;
         if c <= 0.04045 {
@@ -116,6 +117,7 @@ mod tests {
     }
 
     /// CIELAB from linear RGB (D65).
+    #[expect(clippy::disallowed_methods, reason = "drawing only")]
     fn lab(rgb: [f64; 3]) -> [f64; 3] {
         let [r, g, b] = rgb.map(|v| v.clamp(0.0, 1.0));
         let x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047;
@@ -161,6 +163,7 @@ mod tests {
         lab(m.map(|row| row[0] * v[0] + row[1] * v[1] + row[2] * v[2]))
     }
 
+    #[expect(clippy::disallowed_methods, reason = "drawing only")]
     fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
         a.iter()
             .zip(b)

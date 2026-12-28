@@ -7,7 +7,8 @@
 //! helpers. The simulator, the field, competition setup, random machinery,
 //! hidden identities, scoring records and the viewer are in other crates,
 //! and nothing here is a handle, conversion or callback that reaches them:
-//! this crate has no dependencies, so no type reachable from it can be
+//! this crate's one dependency is private arithmetic (`libm`, behind
+//! [`maths`]) and is never re-exported, so no type reachable from it can be
 //! anything but its own or the standard library's.
 //!
 //! - [`program`]: [`program::TeamProgram`], [`program::Coach`],
@@ -21,17 +22,23 @@
 //! - [`config`]: the match parameters and movement constants.
 //! - [`geom`], [`movement`] and [`helpers`]: geometry, the heading
 //!   convention, headings and turns, broadcast cells.
+//! - [`maths`]: sine, arctangent and the rest, the same on every machine;
+//!   the standard library's are not, and a lint bans them.
 //! - [`clearance`]: the distance from a point or segment to one discovered
 //!   obstacle block (scout controller specification `scout-1` §4.1).
 //!
 //! The rules are `sprints/planning/ruleset/ruleset.md` (draft v12) and the
 //! numbers `sprints/planning/reference-config/reference-config.md` (ref-12).
 
+// Until sprint 010's second checkpoint replaces the calls.
+#![allow(clippy::disallowed_methods)]
+
 pub mod catalogue;
 pub mod clearance;
 pub mod config;
 pub mod geom;
 pub mod helpers;
+pub mod maths;
 pub mod movement;
 pub mod orders;
 pub mod program;

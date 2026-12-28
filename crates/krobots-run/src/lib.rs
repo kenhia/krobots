@@ -15,6 +15,11 @@
 //! cycle (stun, grace, reboot, disable) in a whole segment;
 //! `krobots-run --scripted-hits` plays it, with every team holding fire.
 
+// Results are the same on every machine: the standard library's sines and
+// their relatives are not, so `krobots_api::maths` replaces them (clippy.toml
+// has the list). `forbid`, so that no `#[allow]` further in can lift it.
+#![forbid(clippy::disallowed_methods)]
+
 pub mod records;
 
 use krobots_sim::config::CONFIG_VERSION;

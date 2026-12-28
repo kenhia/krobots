@@ -437,6 +437,7 @@ pub fn latest_fight(s: &Segment) -> Option<([f64; 2], [f64; 2])> {
             .map(|u| p(u.pos))
     };
     let near = |firer: [f64; 2], target: [f64; 2]| {
+        #[expect(clippy::disallowed_methods, reason = "drawing only")]
         let d = ((firer[0] - target[0]).powi(2) + (firer[1] - target[1]).powi(2)).sqrt();
         if d <= FIGHT_REACH {
             firer
@@ -700,6 +701,7 @@ mod tests {
                         ..
                     } => assert!(*x <= r + 1e-9, "a body larger than its footprint"),
                     Mark::Line { from, to, .. } => {
+                        #[expect(clippy::disallowed_methods, reason = "drawing only")]
                         let d = ((to[0] - from[0]).powi(2) + (to[1] - from[1]).powi(2)).sqrt();
                         assert!(d < r, "a heading mark past the footprint");
                     }

@@ -42,6 +42,7 @@ const KEYS: &str =
     "Space pause · → step · [ ] speed · F fit · R restart · Tab settings · drag pan · wheel zoom";
 
 /// The zoom factor for one mouse-wheel event.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn wheel_zoom(unit: egui::MouseWheelUnit, dy: f32) -> f64 {
     let notches = match unit {
         egui::MouseWheelUnit::Point => f64::from(dy) / 50.0,
@@ -530,6 +531,7 @@ fn stroke(view: &Viewport, pen: Pen) -> Stroke {
 }
 
 /// Draws one mark.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn paint(painter: &egui::Painter, view: &Viewport, mark: &Mark) {
     match mark {
         Mark::Disc {

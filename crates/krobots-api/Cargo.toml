@@ -6,9 +6,21 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# No dependencies, on purpose. This crate is the boundary the compiler holds
-# for team code: `krobots-teams` depends on it alone, and anything it can
-# reach is something a team may know. `krobots-sim` depends on it, never the
-# other way round. crates/krobots-run/tests/boundary.rs fails, from Cargo's
-# own metadata, if a dependency of any kind is added.
+# One dependency, on purpose, and no other. This crate is the boundary the
+# compiler holds for team code: `krobots-teams` depends on it alone, and
+# anything it can reach is something a team may know. `krobots-sim` depends on
+# it, never the other way round. crates/krobots-run/tests/boundary.rs fails,
+# from Cargo's own metadata, if this list grows or the pin changes.
 [dependencies]
+# The arithmetic behind `krobots_api::maths` (Ken, 2026-12-20, korg work item
+# 5617): results must not depend on the platform's C maths library. Pinned
+# exactly, because another version may move last bits and with them every
+# recorded result. Never re-exported.
+#
+# `arch` is named rather than left to chance. Features add up across a build,
+# and the window's crates turn it on, so without it here the headless runner
+# and the workspace would compile different code. For the functions `maths`
+# uses, all it changes is `sqrt`, from software to the processor's
+# instruction; IEEE 754 fixes that answer exactly, so both give the same
+# bits, and hardware makes a whole segment about 30% shorter.
+libm = { version = "=0.2.16", default-features = false, features = ["arch"] }
