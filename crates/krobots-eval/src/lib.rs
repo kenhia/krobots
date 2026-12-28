@@ -14,8 +14,12 @@
 //! - [`play`]: plays the schedule on any number of threads, with the same
 //!   answer for every number.
 //! - [`record`]: what is kept of a segment, and its JSON line.
-//! - [`output`]: the run's header and entry lines.
+//! - [`output`]: the run's header and entry lines, and digests.
 //! - [`round`]: two segments make a round; placement points (ruleset §1).
+//! - [`stats`] and [`student`]: means and 95% intervals over seeds.
+//! - [`report`] and [`markdown`]: the summary, for machines and for people.
+//! - [`ledger`]: what every run cost and what it was for.
+//! - [`run`]: one run from start to finish.
 //!
 //! It never changes the simulation or a team's code.
 
@@ -26,10 +30,16 @@
 #![forbid(unsafe_code)]
 
 pub mod json;
+pub mod ledger;
+pub mod markdown;
 pub mod output;
 pub mod play;
 pub mod record;
+pub mod report;
 pub mod round;
+pub mod run;
 pub mod schedule;
 pub mod seeds;
+pub mod stats;
+pub mod student;
 pub mod variant;

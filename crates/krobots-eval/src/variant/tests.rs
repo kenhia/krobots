@@ -123,6 +123,8 @@ struct Log {
     controllers: Vec<String>,
     coach_built: usize,
     coach_calls: Vec<u32>,
+    /// The coach's calls so far, each time its state was asked for.
+    declared: Vec<u64>,
     named: usize,
 }
 
@@ -161,6 +163,7 @@ impl Coach for ProbeCoach {
         }
     }
     fn replay_state(&self) -> Vec<u64> {
+        self.log.borrow_mut().declared.push(self.calls);
         vec![self.calls]
     }
 }
@@ -186,9 +189,9 @@ impl TeamProgram for Probe {
     }
 }
 
-fn probe(variant: Variant, after: AfterOpening) -> (Log, Segment) {
+fn probe(variant: Variant) -> (Log, Segment) {
     let log = Rc::new(RefCell::new(Log::default()));
-    let program = variant.field_with(Box::new(Probe(log.clone())), after);
+    let program = variant.field(Box::new(Probe(log.clone())));
     assert_eq!(*log.borrow(), Log::default(), "fielding calls no team code");
     let armed = reference::twin_beam_runner();
     let roster = krobots_sim::roster::Roster::from_groups("Three", vec![(3, armed)]);
@@ -220,7 +223,7 @@ fn probe(variant: Variant, after: AfterOpening) -> (Log, Segment) {
 /// which variant they play in.
 #[test]
 fn every_variant_builds_the_same_controllers_from_the_same_setups() {
-    let runs = Variant::ALL.map(|v| probe(v, AFTER_OPENING));
+    let runs = Variant::ALL.map(probe);
     let controller_draws = |s: &Segment| -> Vec<DrawRecord> {
         s.draws()
             .into_iter()
@@ -238,9 +241,9 @@ fn every_variant_builds_the_same_controllers_from_the_same_setups() {
 
 #[test]
 fn a_coach_that_always_acts_is_silenced_after_the_opening() {
-    let (full_log, full) = probe(Variant::Full, AFTER_OPENING);
-    let (log, opening) = probe(Variant::OpeningOnly, AFTER_OPENING);
-    let (none_log, _) = probe(Variant::Autonomous, AFTER_OPENING);
+    let (full_log, full) = probe(Variant::Full);
+    let (log, opening) = probe(Variant::OpeningOnly);
+    let (none_log, _) = probe(Variant::Autonomous);
     assert_eq!(full_log.coach_calls, [0, 20, 40, 60, 80]);
     assert_eq!(log.coach_calls, [0]);
     assert_eq!((none_log.coach_built, none_log.coach_calls.len()), (0, 0));
@@ -257,22 +260,66 @@ fn a_coach_that_always_acts_is_silenced_after_the_opening() {
     assert_eq!(opening.teams()[0].coach_faults.values().sum::<u64>(), 1);
     // Its declared state is the opening's.
     assert_eq!(opening.coach_states()[0].1, Some(vec![1]));
+    // It was asked for that state at construction and after the opening,
+    // and never again; the full coach, after every call.
+    assert_eq!(full_log.declared, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(log.declared, [0, 1]);
 }
 
-/// The open choice [`AfterOpening`] cannot change play: only the coach's
-/// own record differs.
+/// A panic in the declaration after the opening is still the
+/// declaration's failure, as it is for the full coach.
 #[test]
-fn whether_the_silenced_coach_still_runs_changes_only_its_own_record() {
-    let (_, idle) = probe(Variant::OpeningOnly, AfterOpening::Idle);
-    let (log, called) = probe(Variant::OpeningOnly, AfterOpening::CalledAndDropped);
-    assert_eq!(log.coach_calls, [0, 20, 40, 60, 80]);
-    assert_eq!(coach_draws(&idle).len(), 3);
-    assert_eq!(coach_draws(&called).len(), 15);
-    assert_eq!(idle.order_records(), called.order_records());
-    assert_eq!(idle.units(), called.units());
-    assert_eq!(idle.scores(), called.scores());
-    assert_eq!(idle.metrics(), called.metrics());
-    assert_eq!(idle.controller_states(), called.controller_states());
+fn a_panic_in_the_opening_declaration_fails_the_run_there() {
+    struct Tongueless;
+    struct Mute(bool);
+    impl Coach for Mute {
+        fn orders(&mut self, _: &CoachView, _: &mut [Option<Order>], _: &mut dyn Draws) {
+            self.0 = true;
+        }
+        fn replay_state(&self) -> Vec<u64> {
+            assert!(!self.0, "cannot say");
+            vec![]
+        }
+    }
+    impl TeamProgram for Tongueless {
+        fn name(&self) -> &str {
+            "tongueless"
+        }
+        fn version(&self) -> &str {
+            "1"
+        }
+        fn controller(&self, _: &UnitSetup) -> Box<dyn Controller> {
+            Box::new(ProbeUnit)
+        }
+        fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
+            Some(Box::new(Mute(false)))
+        }
+    }
+    for variant in [Variant::Full, Variant::OpeningOnly] {
+        let entry = |entrant, gate, program| TeamEntry {
+            entrant,
+            gate,
+            roster: reference::balanced(),
+            program,
+        };
+        let mut s = krobots_run::setup_entries(
+            vec![
+                entry(1, 1, variant.field(Box::new(Tongueless))),
+                entry(2, 2, Program::Wanderer.build(false)),
+            ],
+            1,
+            Some(100),
+            false,
+            krobots_run::Shuffle::default(),
+        )
+        .unwrap();
+        assert!(s.failure().is_none(), "construction's declaration is fine");
+        s.run_to_end();
+        let f = s.failure().expect("a failed run");
+        assert_eq!(format!("{:?}", f.operation), "DeclareCoach");
+        assert_eq!((f.gate, f.tick), (1, 0));
+        assert!(f.message.contains("cannot say"), "{}", f.message);
+    }
 }
 
 /// The team is asked its name only where the engine guards the call, so a

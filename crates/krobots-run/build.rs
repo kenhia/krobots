@@ -1,6 +1,7 @@
 //! Records the build's git hash in `KROBOTS_BUILD` (ruleset §10.3: each
 //! result records the build hash). `-dirty` marks tracked changes not yet
-//! committed; `unknown` means git was not available.
+//! committed; `unknown` means git was not available, or could not say whether
+//! there are any: a build that cannot tell never passes for a clean one.
 
 use std::process::Command;
 
@@ -12,17 +13,12 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    let build = match git(&["rev-parse", "--short=12", "HEAD"]) {
-        Some(hash) => {
-            let dirty = git(&["status", "--porcelain", "--untracked-files=no"])
-                .is_some_and(|s| !s.is_empty());
-            if dirty {
-                format!("{hash}-dirty")
-            } else {
-                hash
-            }
-        }
-        None => "unknown".to_string(),
+    let hash = git(&["rev-parse", "--short=12", "HEAD"]);
+    let changes = git(&["status", "--porcelain", "--untracked-files=no"]);
+    let build = match (hash, changes) {
+        (Some(hash), Some(changes)) if changes.is_empty() => hash,
+        (Some(hash), Some(_)) => format!("{hash}-dirty"),
+        _ => "unknown".to_string(),
     };
     println!("cargo:rustc-env=KROBOTS_BUILD={build}");
     for path in [
@@ -37,6 +33,8 @@ fn main() {
         "../krobots-teams/src",
         "src",
         "../../Cargo.lock",
+        "../../Cargo.toml",
+        "../../rust-toolchain.toml",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }

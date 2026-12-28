@@ -10,6 +10,7 @@ repository.workspace = true
 krobots-run = { path = "../krobots-run" }
 krobots-sim = { path = "../krobots-sim" }
 krobots-teams = { path = "../krobots-teams" }
-
-[dev-dependencies]
+# Reads the ledger and saved segments back (writing is src/json.rs).
 serde_json = "1"
+# Digests of the outputs and of the schedule. The simulator's own version.
+sha2 = "0.10"

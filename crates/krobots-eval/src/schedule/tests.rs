@@ -145,3 +145,72 @@ fn a_schedule_refuses_what_it_cannot_play_or_would_count_twice() {
         .unwrap_err()
         .contains("NoArmedUnit"));
 }
+
+/// Variants on both sides: three by three, every cell compared both ways.
+#[test]
+fn a_nine_cell_matrix_gives_eighteen_comparisons() {
+    let second = entries(&[
+        "wanderer:autonomous@Swarm",
+        "wanderer:opening-only@Swarm",
+        "wanderer:full@Swarm",
+    ]);
+    let s = Schedule::new(&hunters(), &second, vec![(1, 2)], vec![1], FIXTURE).unwrap();
+    let found = s.comparisons();
+    let shown: std::collections::BTreeSet<_> = found
+        .iter()
+        .map(|c| {
+            let v = |p: usize, side: usize| s.pairings[p].teams[side].variant;
+            assert_eq!(v(c.more, 1 - c.side), v(c.less, 1 - c.side));
+            (
+                c.side,
+                v(c.more, c.side),
+                v(c.less, c.side),
+                v(c.more, 1 - c.side),
+            )
+        })
+        .collect();
+    let mut wanted = std::collections::BTreeSet::new();
+    for side in SIDES {
+        for opponent in Variant::ALL {
+            wanted.insert((side, Variant::Full, Variant::OpeningOnly, opponent));
+            wanted.insert((side, Variant::Full, Variant::Autonomous, opponent));
+            wanted.insert((side, Variant::OpeningOnly, Variant::Autonomous, opponent));
+        }
+    }
+    assert_eq!(found.len(), 18);
+    assert_eq!(shown, wanted);
+    assert!(found.iter().all(|c| c.against == Against::CrossTeam));
+}
+
+#[test]
+fn what_an_opponent_is_to_a_comparison() {
+    let s = Schedule::new(
+        &hunters(),
+        &entries(&["wanderer@Balanced", "hunter@Balanced", "hunter@Swarm"]),
+        vec![(1, 2)],
+        vec![1],
+        FIXTURE,
+    )
+    .unwrap();
+    for c in s.comparisons() {
+        let wanted = match s.pairings[c.more].teams[1].label().as_str() {
+            "hunter:full@Balanced" => Against::SelfPlay,
+            _ => Against::CommonOpponent,
+        };
+        assert_eq!(c.against, wanted);
+    }
+}
+
+#[test]
+fn a_label_names_one_entry() {
+    let plain = entry("wanderer@Balanced");
+    let mut other = plain.clone();
+    other.roster.units.pop();
+    use std::slice::from_ref;
+    let new = |a: &Entry, b: &Entry| {
+        Schedule::new(from_ref(a), from_ref(b), vec![(1, 2)], vec![1], FIXTURE)
+    };
+    assert!(new(&plain, &plain).is_ok());
+    let e = new(&plain, &other).unwrap_err();
+    assert!(e.contains("two different entries"), "{e}");
+}

@@ -1733,6 +1733,7 @@ dependencies = [
  "krobots-sim",
  "krobots-teams",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

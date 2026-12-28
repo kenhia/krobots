@@ -24,12 +24,15 @@ and look.
 Building. The rules are drafted and a headless simulator plays whole
 scored segments: deployment, movement, sensing and the team picture, beams
 and lobs, units that are stunned, reboot and are disabled, scoring and
-segment end. A window watches a segment live. The coach is still to come.
+segment end. Coaches direct their teams, and a window watches a segment
+live.
 
 - [The teams](crates/krobots-teams/README.md): where every team's code
   lives, starting with the council's test teams, written as reference for
   team managers.
 
+- [The evaluation harness](crates/krobots-eval/README.md): plays teams over
+  many seeds and measures what a coach adds; [results](docs/eval/README.md).
 - [The ruleset](sprints/planning/ruleset/ruleset.md)
 - [How the ruleset was written](sprints/planning/ruleset/README.md): a council
   of one person and two AI models, with every draft and review kept.

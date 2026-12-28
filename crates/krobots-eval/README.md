@@ -1,0 +1,130 @@
+# krobots-eval
+
+Plays teams against each other over many seeds, says what their coaching
+added, and keeps account of what the runs cost. The design is Astra's
+([ken-1220b-astra.md](../../sprints/planning/ruleset/reviews/ken-1220b-astra.md),
+section D); how it was built is in the
+[sprint record](../../sprints/011-evaluation-harness.md). It changes neither
+the simulator nor any team's code. Results so far are in
+[docs/eval/](../../docs/eval/README.md).
+
+## The experiment
+
+Any registered team can be fielded three ways, with the same hardware and
+controllers:
+
+| Variant | Coaching |
+| --- | --- |
+| `autonomous` | none: the program supplies no coach |
+| `opening-only` | the team's own coach on tick 0, then nothing |
+| `full` | the team as it is |
+
+**Full minus opening-only** is the primary figure: what coaching adds after
+the opening. Full minus autonomous and opening-only minus autonomous are
+secondary. A team whose controllers do nothing useful without orders makes
+its autonomous variant a weak opponent, and says little about its coach.
+
+A **round** is one seed on one pair of gates, played in both gate
+assignments. Placement points (ruleset §1) are worked out for each round,
+before anything is averaged. The **independent observation is a competition
+seed**: each gate pair gives one difference a seed, and a pooled figure
+averages the gate pairs within the seed first. Intervals are 95% Student's t
+over seeds. A round with a failed segment has no result; its seed is left out
+and listed, never counted as zero.
+
+## Run a matrix
+
+Build the release profile from a clean commit, so that the output names it.
+
+```sh
+cargo run --release -p krobots-eval -- run \
+  --first hunter:autonomous@Balanced \
+  --first hunter:opening-only@Balanced \
+  --first hunter@Balanced \
+  --second wanderer@Balanced \
+  --seeds eval/seeds/dev-32.txt \
+  --author claude --team hunter --purpose development \
+  --label "first look" --machine desktop
+```
+
+`--help` lists every option. Every first team plays every second team. The
+first team is always entrant 1 and the second entrant 2, whichever gates they
+stand at, so a team keeps its random streams when another variant replaces
+it. `--take N` uses the first N seeds. `--jobs` is how many segments play at
+once (default: half the logical processors) and changes nothing but the time.
+
+A run writes a new directory, by default in `eval/out/` (git-ignored), and
+never writes over an old one:
+
+| File | Holds |
+| --- | --- |
+| `segments.jsonl` | the build, versions and plan; each team's complete roster; every segment |
+| `summary.jsonl` | one object a comparison, one a pairing: every figure, exact |
+| `summary.md` | the same for reading |
+| `SHA256SUMS` | digests of the three; `sha256sum -c SHA256SUMS` checks them |
+
+These hold no clock, thread count or machine, so the same build and schedule
+give the same bytes anywhere. Exact amounts are fractions in strings with a
+rounded reading beside them; an interval's ends are `f64` bits with a decimal
+beside them.
+
+If full and opening-only do not open with the same orders and draws, the run
+stops with an experiment error.
+
+To look into one segment, write its complete records (every draw and order,
+as `krobots-run --records` does). Compare the final state hash it prints with
+the segment's line:
+
+```sh
+cargo run --release -p krobots-eval -- records \
+  --first hunter:opening-only@Balanced --second wanderer@Balanced \
+  --seed 1101 --gates 1-3 --assignment swapped --out .scratch/one.jsonl
+```
+
+## Seeds
+
+Lists are in `eval/seeds/`, each marked `kind: development` or
+`kind: held-out`.
+
+- `dev-32`: use freely.
+- `heldout-100`: **not to be run until the programs are frozen.** The tool
+  refuses it unless `--frozen` names the very commit the running program was
+  built from (the 12 characters a build records, or the full hash), built
+  clean. Its seeds are refused in any development list.
+
+Running part of the held-out list is seeing that part. Do not tune on what it
+showed and then report the same seeds as fresh evidence. Repeating a frozen
+run confirms it; it is not more evidence.
+
+## The ledger
+
+Every run is entered in `eval/ledger.jsonl` (git-ignored: it changes with
+every run): who ran it, for which team and purpose, on what build and
+schedule, and what it cost. A line is written before the first segment, every
+half minute, and at the end, so a run that failed or was killed still counts.
+
+- `--team` is the team under development. A run that serves several teams is
+  entered once, as `shared`.
+- `--machine` is a class, such as `desktop-20-threads`. This repo is public:
+  no host names.
+- `--parent RUN` names the run a retry or a reproduction repeats.
+- **Runs made with other tools count too.** Enter them with `krobots-eval
+  import`, as one entry for a batch:
+
+  ```sh
+  cargo run --release -p krobots-eval -- import \
+    --author claude --team hunter --purpose development \
+    --label "krobots-run while debugging" --machine desktop \
+    --completed 12 --ticks 61000 --wall-seconds 40
+  ```
+
+  A `records` replay is one segment and is not entered by itself.
+
+`krobots-eval totals` adds the ledger up by author, team and purpose, and by
+machine. Commit the result as `docs/eval/totals.md` now and then:
+
+```sh
+cargo run --release -p krobots-eval -- totals --out docs/eval/totals.md
+```
+
+Give `--ledger` once for each machine's ledger to add several together.

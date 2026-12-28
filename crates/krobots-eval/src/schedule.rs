@@ -20,16 +20,66 @@
 use crate::variant::Variant;
 use krobots_sim::reference;
 use krobots_sim::roster::Roster;
-use krobots_sim::segment::TeamEntry;
+use krobots_sim::segment::{TeamEntry, TeamProgram};
 use krobots_teams::Program;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-/// A team as the matrix names it: a registered program, how it is coached,
-/// and its hardware.
+/// A team program made for a test, which the registry does not hold.
+#[derive(Debug)]
+pub struct Fixture {
+    /// The name its entries are labelled with.
+    pub name: &'static str,
+    /// Builds it.
+    pub build: fn() -> Box<dyn TeamProgram>,
+}
+
+/// Where a team's program comes from.
+#[derive(Clone, Copy, Debug)]
+pub enum Team {
+    /// The registry: every team a command line can name.
+    Registered(Program),
+    /// A test's own program.
+    Fixture(&'static Fixture),
+}
+
+impl PartialEq for Team {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Team::Registered(a), Team::Registered(b)) => a == b,
+            (Team::Fixture(a), Team::Fixture(b)) => std::ptr::eq(*a, *b),
+            _ => false,
+        }
+    }
+}
+
+/// Whether the harness's teams hold fire: never. It is the one parameter a
+/// registered program takes that its version does not determine (ruleset
+/// v11 §10.3, J8), so it is recorded with every entry.
+pub const HOLD_FIRE: bool = false;
+
+impl Team {
+    /// Its name in labels.
+    pub fn name(self) -> &'static str {
+        match self {
+            Team::Registered(p) => p.name(),
+            Team::Fixture(f) => f.name,
+        }
+    }
+
+    fn build(self) -> Box<dyn TeamProgram> {
+        match self {
+            Team::Registered(p) => p.build(HOLD_FIRE),
+            Team::Fixture(f) => (f.build)(),
+        }
+    }
+}
+
+/// A team as the matrix names it: a program, how it is coached, and its
+/// hardware.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Entry {
     /// The team's program.
-    pub program: Program,
+    pub program: Team,
     /// How it is coached.
     pub variant: Variant,
     /// Its hardware, in deployment order.
@@ -46,10 +96,10 @@ impl Entry {
             .ok_or(format!("{s:?}: an entry is PROGRAM[:VARIANT]@ROSTER"))?;
         let (program, variant) = team.split_once(':').unwrap_or((team, "full"));
         Ok(Self {
-            program: Program::named(program).ok_or(format!(
+            program: Team::Registered(Program::named(program).ok_or(format!(
                 "{s:?}: no program named {program:?} ({})",
                 Program::names()
-            ))?,
+            ))?),
             variant: Variant::named(variant).ok_or(format!(
                 "{s:?}: no variant named {variant:?} ({})",
                 Variant::ALL.map(Variant::name).join(", ")
@@ -83,7 +133,7 @@ impl Entry {
             entrant,
             gate,
             roster: self.roster.clone(),
-            program: self.variant.field(self.program.build(false)),
+            program: self.variant.field(self.program.build()),
         }
     }
 }
@@ -154,9 +204,35 @@ pub struct Job {
     pub assignment: Assignment,
 }
 
+/// What a comparison's fixed opponent is. The three are reported apart: they
+/// answer different questions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Against {
+    /// A team fielded one way only: the question the harness is for.
+    CommonOpponent,
+    /// A team that is itself fielded in several variants in this run: one
+    /// cell of a cross-team matrix.
+    CrossTeam,
+    /// The changing team itself, in some variant.
+    SelfPlay,
+}
+
+impl Against {
+    /// Its name in every record.
+    pub fn name(self) -> &'static str {
+        match self {
+            Against::CommonOpponent => "common-opponent",
+            Against::CrossTeam => "cross-team",
+            Against::SelfPlay => "self-play",
+        }
+    }
+}
+
 /// Two pairings that differ in how one team is coached and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Comparison {
+    /// What the opponent is.
+    pub against: Against,
     /// The side whose variant differs.
     pub side: usize,
     /// The pairing with more coaching.
@@ -176,6 +252,9 @@ pub struct Schedule {
     pub seeds: Vec<u64>,
     /// A shorter segment than the configuration's, for fixtures.
     pub ticks: Option<u32>,
+    /// Each entry's program name and version, by its label, as the engine
+    /// identified it; absent if it could not be identified.
+    pub programs: BTreeMap<String, (String, String)>,
 }
 
 /// Refuses a repeated value: it would be counted twice as if it were new
@@ -221,12 +300,21 @@ impl Schedule {
                 })
             })
             .collect();
-        let s = Self {
+        let mut s = Self {
             pairings,
             gates,
             seeds,
             ticks,
+            programs: BTreeMap::new(),
         };
+        // Every record names a team by its label alone.
+        let mut named: BTreeMap<String, &Entry> = BTreeMap::new();
+        for e in first.iter().chain(second) {
+            if *named.entry(e.label()).or_insert(e) != e {
+                return Err(format!("{} names two different entries", e.label()));
+            }
+        }
+        let mut programs = BTreeMap::new();
         for (n, p) in s.pairings.iter().enumerate() {
             for &gates in &s.gates {
                 if gates.0 >= gates.1 {
@@ -242,11 +330,19 @@ impl Schedule {
                         seed: s.seeds[0],
                         assignment,
                     };
-                    s.set_up(&job)
+                    let segment = s
+                        .set_up(&job)
                         .map_err(|e| format!("{} refused: {e}", p.label()))?;
+                    for t in segment.teams() {
+                        let side = SIDES[usize::from(t.entrant == entrant(1))];
+                        if let (Some(name), Some(version)) = (t.program, t.version) {
+                            programs.insert(p.teams[side].label(), (name, version));
+                        }
+                    }
                 }
             }
         }
+        s.programs = programs;
         Ok(s)
     }
 
@@ -288,6 +384,20 @@ impl Schedule {
         .map_err(|e| format!("{e:?}"))
     }
 
+    fn against(&self, side: usize, changing: &Entry, opponent: &Entry) -> Against {
+        let fielded = |p: &Pairing| {
+            let other = &p.teams[1 - side];
+            other.same_team(opponent) && other.variant != opponent.variant
+        };
+        if changing.same_team(opponent) {
+            Against::SelfPlay
+        } else if self.pairings.iter().any(fielded) {
+            Against::CrossTeam
+        } else {
+            Against::CommonOpponent
+        }
+    }
+
     /// Every matched comparison of two variants of one team: the same
     /// opponent on the same side, so the same entrant identities. In order
     /// of interest: full against opening only (the primary comparison), full
@@ -309,6 +419,7 @@ impl Schedule {
                             && a.teams[1 - side] == b.teams[1 - side]
                         {
                             out.push(Comparison {
+                                against: self.against(side, x, &a.teams[1 - side]),
                                 side,
                                 more: m,
                                 less: l,

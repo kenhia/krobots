@@ -104,7 +104,16 @@ The fuller version of this plan, with what each step has to prove, is
   pure-Rust implementation: `krobots_api::maths`, which every crate that
   decides a result and every team must use, held by a lint, with four whole
   segments pinned for every machine to reproduce.
-- **Next: iterate the look with Ken, the rest of the
+- **Sprint 011, the evaluation harness** (korg proposal 5667, work item
+  5666; [record](../011-evaluation-harness.md)). Ken wants to see the effect
+  of a coach. `krobots-eval` fields any team in full, with its coach's
+  opening only, or with no coach, over many seeds and both gate assignments
+  of each gate pair, and reports the paired differences with 95% intervals.
+  It counts every run in a ledger, for the training budget (work item 5606).
+  First figures: [docs/eval/](../../docs/eval/README.md).
+- **Next: the council's first two teams**, one by Claude and one by Astra,
+  measured with the harness.
+- **Also next: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.

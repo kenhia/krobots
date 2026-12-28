@@ -8,8 +8,14 @@
 //! ```
 //!
 //! A held-out list is for the reported comparison, once the programs are
-//! frozen. [`SeedList::admit`] refuses to run one, or any part of one,
-//! without the commit the programs were frozen at.
+//! frozen. [`admit`] refuses to run one, or any part of one, unless the
+//! build playing it is the clean commit the programs were frozen at. The
+//! committed held-out list, [`RESERVED`], is compiled in, so its seeds are
+//! refused under any other name too.
+//!
+//! Running part of a held-out list is seeing that part. Do not tune on what
+//! it showed and then report the same seeds as fresh evidence; and a repeat
+//! of the same frozen experiment confirms it, but adds no evidence.
 
 /// What a seed list may be used for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -87,37 +93,57 @@ impl SeedList {
             .map_or(path.into(), |s| s.to_string_lossy());
         Self::parse(&name, &text)
     }
+}
 
-    /// Whether this list may be run now. `frozen` is the commit the
-    /// programs were frozen at, as given on the command line; `build` is the
-    /// build about to play. A held-out list needs both to be real commits:
-    /// results from uncommitted code could not be reproduced, and the list
-    /// is spent once it has been seen.
-    pub fn admit(&self, frozen: Option<&str>, build: &str) -> Result<(), String> {
-        if self.kind == Kind::Development {
-            return Ok(());
-        }
-        let commit = frozen.ok_or(format!(
-            "{} is a held-out list: it is not to be run until the programs are frozen. \
-             Name the commit they were frozen at with --frozen COMMIT",
-            self.name
-        ))?;
-        let is_commit = |s: &str| {
-            (7..=40).contains(&s.len()) && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+/// The committed held-out list's text.
+const RESERVED: &str = include_str!("../../../eval/seeds/heldout-100.txt");
+
+/// Whether `seed` is on the committed held-out list.
+pub fn is_reserved(seed: u64) -> bool {
+    SeedList::parse("heldout-100", RESERVED)
+        .expect("the committed list is well formed")
+        .seeds
+        .contains(&seed)
+}
+
+/// Whether seeds of this kind may be run now, by the build with commit
+/// `build` (`krobots_run::BUILD`). `frozen` is what `--frozen` gave.
+///
+/// - A development list may not hold a reserved seed.
+/// - Held-out seeds need `frozen` to name this very build: the 12 characters
+///   it records, or a full 40-character hash that starts with them. A
+///   shorter name, another commit, and a build that is dirty or cannot tell
+///   are refused.
+pub fn admit(kind: Kind, seeds: &[u64], frozen: Option<&str>, build: &str) -> Result<(), String> {
+    if kind == Kind::Development {
+        return match seeds.iter().find(|s| is_reserved(**s)) {
+            Some(s) => Err(format!(
+                "seed {s} is reserved: it is on the committed held-out list"
+            )),
+            None => Ok(()),
         };
-        if !is_commit(commit) {
-            return Err(format!(
-                "--frozen {commit:?}: not a commit hash (7 to 40 hex digits)"
-            ));
-        }
-        if !is_commit(build) {
-            return Err(format!(
-                "{} is a held-out list, and this build ({build}) is not a clean commit",
-                self.name
-            ));
-        }
-        Ok(())
     }
+    let frozen = frozen.ok_or(
+        "these seeds are held out: they are not to be run until the programs are frozen. \
+         Name the commit they were frozen at with --frozen COMMIT",
+    )?;
+    let hex = |s: &str| s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'));
+    if build.len() != 12 || !hex(build) {
+        return Err(format!(
+            "held-out seeds need a build of a clean commit; this one is {build}"
+        ));
+    }
+    if !hex(frozen) || !matches!(frozen.len(), 12 | 40) {
+        return Err(format!(
+            "--frozen {frozen:?}: give the 12 characters a build records, or the full commit"
+        ));
+    }
+    if !frozen.starts_with(build) {
+        return Err(format!(
+            "--frozen {frozen}: this build is {build}. Check that commit out and build it"
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -141,19 +167,40 @@ mod tests {
     }
 
     #[test]
-    fn a_held_out_list_needs_a_frozen_commit_and_a_clean_build() {
-        let held = committed("heldout-100");
+    fn held_out_seeds_need_the_very_build_they_were_frozen_at() {
+        let held = committed("heldout-100").seeds;
         let build = "0123456789ab";
-        assert!(held.admit(None, build).unwrap_err().contains("--frozen"));
-        assert!(held.admit(Some("soon"), build).is_err());
-        assert!(held.admit(Some("86736ca"), "unknown").is_err());
-        assert!(held
-            .admit(Some("86736ca"), "0123456789ab-dirty")
-            .unwrap_err()
-            .contains("not a clean commit"));
-        assert_eq!(held.admit(Some("86736ca"), build), Ok(()));
-        let dev = committed("dev-32");
-        assert_eq!(dev.admit(None, "0123456789ab-dirty"), Ok(()));
+        let full = "0123456789abcdef0123456789abcdef01234567";
+        let admit = |frozen, build| admit(Kind::HeldOut, &held[..1], frozen, build);
+        assert_eq!(admit(Some(build), build), Ok(()));
+        assert_eq!(admit(Some(full), build), Ok(()));
+        assert!(admit(None, build).unwrap_err().contains("--frozen"));
+        for frozen in [
+            "0123456",       // the start of it, but short
+            "0123456789abc", // neither length
+            "86736ca99999",  // another commit
+            "0123456789AB",
+            "soon",
+            "",
+        ] {
+            assert!(admit(Some(frozen), build).is_err(), "{frozen}");
+        }
+        for build in ["0123456789ab-dirty", "unknown", "0123456"] {
+            for frozen in ["0123456789ab", build] {
+                let e = admit(Some(frozen), build).unwrap_err();
+                assert!(e.contains("clean commit"), "{build}: {e}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_reserved_seed_is_refused_in_a_development_list() {
+        let (dev, held) = (committed("dev-32"), committed("heldout-100"));
+        let build = "0123456789ab-dirty";
+        assert_eq!(admit(Kind::Development, &dev.seeds, None, build), Ok(()));
+        let mixed = [1101, held.seeds[99]];
+        let e = admit(Kind::Development, &mixed, Some("0123456789ab"), build).unwrap_err();
+        assert!(e.contains("reserved"), "{e}");
     }
 
     #[test]

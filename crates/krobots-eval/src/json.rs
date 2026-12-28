@@ -1,6 +1,7 @@
 //! A small ordered JSON value, so that every output line has its fields in
-//! the order the code lists them. No floating-point numbers: an exact
-//! amount is written as a fraction and as a rounded decimal, both strings.
+//! the order the code lists them. No JSON number is a fraction: an exact
+//! amount is written as a fraction and as a rounded decimal, and an interval's
+//! end as its bits and a decimal, all strings.
 
 use krobots_sim::scoring::{show, Credit};
 use std::fmt;
@@ -17,6 +18,8 @@ pub enum Json {
     Int(u64),
     /// A string.
     Text(String),
+    /// JSON already written: one of `krobots_run::records`' lines.
+    Raw(String),
     /// An array.
     List(Vec<Json>),
     /// An object, in this order.
@@ -25,8 +28,13 @@ pub enum Json {
 
 impl Json {
     /// An object from `(name, value)` pairs, in order.
-    pub fn object<const N: usize>(fields: [(&str, Json); N]) -> Self {
-        Json::Object(fields.map(|(k, v)| (k.to_string(), v)).into())
+    pub fn object<'a>(fields: impl IntoIterator<Item = (&'a str, Json)>) -> Self {
+        Json::Object(
+            fields
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect(),
+        )
     }
 
     /// A string.
@@ -48,6 +56,15 @@ impl Json {
         ])
     }
 
+    /// An `f64`: its bits, exactly, and Rust's shortest decimal that reads
+    /// back as the same number.
+    pub fn float(x: f64) -> Self {
+        Json::object([
+            ("bits", Json::hex(x.to_bits())),
+            ("shown", Json::text(format!("{x:?}"))),
+        ])
+    }
+
     /// `null` for `None`.
     pub fn option<T>(x: Option<T>, f: impl FnOnce(T) -> Json) -> Self {
         x.map_or(Json::Null, f)
@@ -66,6 +83,7 @@ impl fmt::Display for Json {
             Json::Bool(b) => write!(f, "{b}"),
             Json::Int(n) => write!(f, "{n}"),
             Json::Text(s) => f.write_str(&krobots_run::records::text(s)),
+            Json::Raw(s) => f.write_str(s),
             Json::List(v) => {
                 f.write_str("[")?;
                 for (n, x) in v.iter().enumerate() {

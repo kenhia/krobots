@@ -82,18 +82,19 @@ pub struct Coaching {
     pub refused_later: u64,
     /// Replacements refused, by reason: the coach's faults.
     pub refused: BTreeMap<String, u64>,
-    /// The words the coach drew on tick 0.
-    pub opening_draws: Vec<u64>,
-    /// The words it drew later, counted.
+    /// Every tick-0 draw in full (its number, kind and word), as
+    /// `krobots-run --records` writes it.
+    pub opening_draws: Vec<String>,
+    /// Draws after tick 0.
     pub later_draws: u64,
-    /// Every tick-0 replacement in full, as `krobots-run --records` writes
-    /// it. Compared between variants, not printed.
+    /// Every tick-0 replacement in full, accepted or refused, as
+    /// `krobots-run --records` writes it.
     pub opening_orders: Vec<String>,
 }
 
 impl Coaching {
     /// Every tick-0 order and draw: what opening only and full must share.
-    pub fn opening(&self) -> (&[u64], &[String]) {
+    pub fn opening(&self) -> (&[String], &[String]) {
         (&self.opening_draws, &self.opening_orders)
     }
 }
@@ -174,6 +175,11 @@ pub struct SegmentRecord {
     pub ticks: u32,
     /// Why it ended, if it did.
     pub ending: Option<String>,
+    /// The gates still in contention at the end.
+    pub contenders: Vec<u32>,
+    /// The gate that took the last-team-standing bonus, if one was awarded.
+    /// The award can be worth zero, so `L` alone does not say.
+    pub bonus: Option<u32>,
     /// The tick firing closed.
     pub firing_closed: Option<u32>,
     /// The failure, if it failed.
@@ -195,6 +201,10 @@ impl SegmentRecord {
             tick_limit: s.tick_limit(),
             ticks: s.tick(),
             ending: s.ending().map(|e| format!("{:?}", e.reason)),
+            contenders: s.ending().map_or(Vec::new(), |e| e.contenders.clone()),
+            bonus: s
+                .ending()
+                .and_then(|e| e.bonus.as_ref().map(|(gate, _)| *gate)),
             firing_closed: s.firing_closed(),
             failure: s.failure().map(|f| FailureRecord {
                 gate: f.gate,
@@ -208,6 +218,32 @@ impl SegmentRecord {
             teams: SIDES.map(|side| team(schedule, job, s, status, side)),
             hash: s.state_hash(),
         }
+    }
+
+    /// What failed, if it failed.
+    pub fn failed(&self) -> Option<String> {
+        let what = match (&self.failure, self.status) {
+            (Some(f), _) => format!(
+                "{} at gate {} failed in {} on tick {}: {}",
+                f.program.as_deref().unwrap_or("a program"),
+                f.gate,
+                f.operation,
+                f.tick,
+                f.message
+            ),
+            (None, Status::Failed) => "failed".to_string(),
+            (None, _) => return None,
+        };
+        Some(format!("{}: {what}", self.job.assignment.name()))
+    }
+
+    /// The team at `gate`, by gate and entrant.
+    fn at(&self, gate: u32) -> Json {
+        let side = SIDES[usize::from(self.teams[1].gate == gate)];
+        Json::object([
+            ("gate", Json::Int(gate.into())),
+            ("entrant", Json::text(entrant(side).to_string())),
+        ])
     }
 
     /// The segment's line. `entries` names the two teams.
@@ -225,6 +261,13 @@ impl SegmentRecord {
             ("tick_limit", Json::Int(self.tick_limit.into())),
             ("ticks_played", Json::Int(self.ticks.into())),
             ("ending", Json::option(self.ending.clone(), Json::Text)),
+            (
+                "contenders",
+                Json::option(self.ending.as_ref(), |_| {
+                    Json::List(self.contenders.iter().map(|g| self.at(*g)).collect())
+                }),
+            ),
+            ("bonus", Json::option(self.bonus, |g| self.at(g))),
             ("firing_closed", Json::tick(self.firing_closed)),
             ("first_contact", Json::tick(first(|t| t.first_contact))),
             (
@@ -347,7 +390,7 @@ fn team(schedule: &Schedule, job: &Job, s: &Segment, status: Status, side: usize
             opening_draws: draws
                 .iter()
                 .filter(|d| d.tick == 0)
-                .map(|d| d.word)
+                .map(krobots_run::records::draw_line)
                 .collect(),
             later_draws: draws.iter().filter(|d| d.tick > 0).count() as u64,
             opening_orders: orders()
@@ -365,6 +408,7 @@ impl TeamRecord {
         let c = &self.coaching;
         let b = &self.beams;
         let n = Json::Int;
+        let raw = |v: &[String]| Json::List(v.iter().cloned().map(Json::Raw).collect());
         Json::object([
             ("entry", Json::text(entry)),
             ("entrant", Json::text(entrant(side).to_string())),
@@ -420,15 +464,14 @@ impl TeamRecord {
                     ("calls_reaching_team_coach", n(c.reached)),
                     ("replacements_accepted", n(c.accepted)),
                     ("replacements_accepted_after_tick_0", n(c.accepted_later)),
+                    ("replacements_refused_after_tick_0", n(c.refused_later)),
                     (
                         "refused",
                         Json::Object(c.refused.iter().map(|(k, v)| (k.clone(), n(*v))).collect()),
                     ),
-                    (
-                        "opening_draws",
-                        Json::List(c.opening_draws.iter().map(|w| Json::hex(*w)).collect()),
-                    ),
-                    ("later_draws", n(c.later_draws)),
+                    ("opening_draws", raw(&c.opening_draws)),
+                    ("draws_after_tick_0", n(c.later_draws)),
+                    ("opening_orders", raw(&c.opening_orders)),
                 ]),
             ),
             ("controller_calls", n(self.controller_calls)),
