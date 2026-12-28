@@ -11,7 +11,8 @@
 # result uses `krobots_api::maths` instead. The crates that decide results
 # (api, sim, scout, teams, run) forbid the method lint, so no `#[allow]`
 # inside them can lift it; teams and scout forbid the type lint too. The
-# window, which only draws, is exempt as a crate (krobots-shell/src/main.rs).
+# window's drawing-only modules and functions are exempt, each marked; its
+# options, match and playback are not.
 #
 # A function with no replacement named here is not in `krobots_api::maths`
 # yet: add it there, with its pinned bits in the module's tests.

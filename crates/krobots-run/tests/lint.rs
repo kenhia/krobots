@@ -83,6 +83,29 @@ fn an_allow_cannot_lift_the_ban() {
     assert!(found.iter().any(|(c, _)| c == "E0453"), "{found:?}");
 }
 
+/// The window builds the match and steps the segment, so it may exempt only
+/// what draws: two modules, and functions one at a time (sprint 010
+/// checkpoint 2 review, B1).
+#[test]
+fn the_window_exempts_only_what_draws() {
+    let dir = root().join("crates/krobots-shell/src");
+    let lifts = |l: &str| l.contains("clippy::disallowed") && !l.trim_start().starts_with("//");
+    for entry in std::fs::read_dir(dir).expect("krobots-shell") {
+        let path = entry.expect("entry").path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let source = std::fs::read_to_string(&path).expect(&name);
+        let whole = source.lines().any(|l| lifts(l) && l.contains("#!["));
+        assert_eq!(
+            whole,
+            name == "palette.rs" || name == "viewport.rs",
+            "{name}"
+        );
+        if name == "options.rs" || name == "playback.rs" {
+            assert!(!source.lines().any(lifts), "{name}");
+        }
+    }
+}
+
 /// The crates that decide a result all forbid the ban's lint, and the two
 /// that hold controllers forbid the hash collections and `unsafe` too.
 #[test]

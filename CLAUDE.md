@@ -193,8 +193,11 @@ every note of Ken's (verbatim) and every review is kept beside it.
 - `just bench-scouts` runs the scout benchmark (scout-2 §12, ten scouts a
   team, release build) and prints the cost of the scouts' calls.
 - `crates/krobots-run/tests/machines.rs` pins four whole segments (ending,
-  scores, final state hash) that every machine must reproduce; re-pin only
-  for a deliberate change of rules, configuration, controller, team or maths.
+  scores, final state hash) that every machine must reproduce. Re-pin only
+  after explaining an intentional change to simulated behaviour or replay
+  encoding, updating affected versions where applicable and reproducing the
+  new figures on supported platforms; never to resolve a disagreement between
+  platforms.
   The other replay tests compare a build with itself.
 - The toolchain is pinned in `rust-toolchain.toml`, mirrored from ksim.
 

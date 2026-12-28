@@ -5,6 +5,10 @@
 //! Field coordinates have y growing down, as the screen does (the
 //! simulator's forward is `(cos θ, −sin θ)`), so no axis is flipped.
 
+// Nothing here reaches the segment, so the standard maths will do
+// (clippy.toml).
+#![expect(clippy::disallowed_methods, reason = "drawing only")]
+
 /// The most the view closes in, in screen points a metre. An XS scout
 /// (3 m radius) is then 240 points across.
 pub const MAX_SCALE: f64 = 40.0;

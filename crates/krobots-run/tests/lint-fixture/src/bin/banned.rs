@@ -4,6 +4,8 @@
 
 use std::collections::HashMap; // BANNED
 use std::collections::BTreeMap;
+use std::collections::HashSet; // BANNED
+use std::hash::RandomState; // BANNED
 
 type Real = f64;
 
@@ -64,6 +66,8 @@ fn main() {
         x.algebraic_rem(y), // BANNED
         f64::from(single.sin()), // BANNED
         f64::from(single.min(1.0)), // BANNED
+        f64::from(single.max(1.0)), // BANNED
+        f64::from(single.clamp(0.0, 1.0)), // BANNED
         f64::from(single.algebraic_add(1.0)), // BANNED
         f64::from(single.algebraic_sub(1.0)), // BANNED
         f64::from(single.algebraic_mul(1.0)), // BANNED
@@ -92,6 +96,8 @@ fn main() {
     out.push(by_name(x));
     out.push(out.iter().copied().fold(0.0, f64::max)); // BANNED
     let hashed: HashMap<u32, u32> = HashMap::new(); // BANNED
+    let set: HashSet<u32> = HashSet::new(); // BANNED
+    let state = RandomState::new(); // BANNED
     let ordered: BTreeMap<u32, u32> = BTreeMap::new();
-    println!("{out:?} {hashed:?} {ordered:?}");
+    println!("{out:?} {hashed:?} {set:?} {state:?} {ordered:?}");
 }

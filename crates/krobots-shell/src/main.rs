@@ -7,10 +7,9 @@
 //! only reads the segment, so a watched segment plays out exactly as
 //! `krobots-run` plays it headless.
 
-// The standard library's maths is fine for drawing: the window reads a
-// segment through its read-only accessors and gives nothing back but the
-// match options, so no value computed here can reach a result (clippy.toml).
-#![expect(clippy::disallowed_methods, reason = "drawing only")]
+// Platform-dependent maths stays under the lint here (clippy.toml): this
+// crate builds the match and steps the segment. Only `palette`, `viewport`
+// and single drawing functions, each marked, may use it.
 
 mod options;
 mod palette;
@@ -47,6 +46,7 @@ const KEYS: &str =
     "Space pause · → step · [ ] speed · F fit · R restart · Tab settings · drag pan · wheel zoom";
 
 /// The zoom factor for one mouse-wheel event.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn wheel_zoom(unit: egui::MouseWheelUnit, dy: f32) -> f64 {
     let notches = match unit {
         egui::MouseWheelUnit::Point => f64::from(dy) / 50.0,
@@ -490,6 +490,7 @@ impl App {
 
 /// A panel of text lines over the field, anchored at `at`; `swatches`
 /// puts a team-colour dot before the given rows.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn panel(
     painter: &egui::Painter,
     at: Pos2,
@@ -535,6 +536,7 @@ fn stroke(view: &Viewport, pen: Pen) -> Stroke {
 }
 
 /// Draws one mark.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn paint(painter: &egui::Painter, view: &Viewport, mark: &Mark) {
     match mark {
         Mark::Disc {
@@ -618,8 +620,10 @@ impl eframe::App for App {
             self.unattended_frame(&ctx);
         } else {
             self.keys(&ctx);
-            let dt = ctx.input(|i| f64::from(i.stable_dt.min(0.1)));
-            let ticks = self.clock.ticks_for(dt);
+            let dt = ctx.input(|i| i.stable_dt);
+            // A long frame counts as a tenth of a second.
+            let dt = if dt < 0.1 { dt } else { 0.1 };
+            let ticks = self.clock.ticks_for(f64::from(dt));
             self.play(ticks);
         }
         egui::CentralPanel::default()
@@ -753,14 +757,28 @@ mod tests {
         // hashes), drawing every frame along the way.
         let o =
             options::parse(&["--seed".into(), "7".into(), "--ticks".into(), "600".into()]).unwrap();
-        let (m, mut watched) = build(&o).unwrap();
+        let (_, mut watched) = build(&o).unwrap();
         while !watched.finished() {
             watched.step();
             let _ = scene::marks(&watched);
             let _ = scene::team_lines(&watched);
             let _ = scene::latest_fight(&watched);
         }
-        let headless = krobots_run::play(&m, Shuffle::default()).unwrap();
+        // Written out here, not taken from `build`: a fault in how the
+        // window makes its match would otherwise be on both sides.
+        let expected = Match {
+            seed: 7,
+            teams: vec![
+                (1, 1, reference::balanced()),
+                (2, 2, reference::scout_net()),
+            ],
+            hits: Vec::new(),
+            hold_fire: false,
+            programs: vec![Program::Wanderer, Program::Hunter],
+            ticks: Some(600),
+            diagnostic: false,
+        };
+        let headless = krobots_run::play(&expected, Shuffle::default()).unwrap();
         assert_eq!(watched.state_hash(), headless.state_hash());
     }
 

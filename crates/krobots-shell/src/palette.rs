@@ -1,5 +1,9 @@
 //! Colours (docs/look.md). Plain functions, so the choices are tested.
 
+// Nothing here reaches the segment, so the standard maths will do
+// (clippy.toml).
+#![expect(clippy::disallowed_methods, reason = "drawing only")]
+
 use eframe::egui::Color32;
 
 /// The field's background, ksim's near-black blue.

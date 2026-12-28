@@ -176,7 +176,7 @@ with cleo. What changed:
   §6 (portable arithmetic). The old §10.3 bullet said identical results across
   architectures were *not* required; it is kept below its replacement.
 
-One change of my own: the window is exempt from the ban as a crate rather
+One change of my own (undone at the next review, B1): the window is exempt from the ban as a crate rather
 than function by function, because banning `min`, `max` and `clamp` would
 have meant a mark on some thirty drawing calls. It reads the segment and gives
 nothing back.
@@ -218,6 +218,39 @@ a trial, seed 19 took 2.08 s and played out identically. Two other ways of
 writing them were no faster. This adds to the scout cost question of work
 item 5606.
 
+### Checkpoint 2 review
+
+Astra: CLEAR WITH FIXES
+([review](planning/ruleset/reviews/s010-cp2-astra.md),
+[brief](planning/ruleset/reviews/s010-cp2-brief.md)).
+
+**Linux agrees.** The overseer ran `be35e73` on 64-bit x86 Linux and it
+matched Windows exactly: `just check` with 548 passed and 0 failed; the
+endings and final state hashes of seeds 1, 3, 12, 19 and 109; the final state
+hashes of a further 41 seeds, 20 to 60; and the scout benchmark's six final
+state hashes and its counts of moving enemies.
+
+- **B1.** The window's exemption is now two drawing-only modules (`palette`,
+  `viewport`) and eight single functions, one of them a test. Options, match
+  construction and playback are under the lint, and `tests/lint.rs` holds
+  that. The test that the window plays what `krobots-run` plays now writes
+  its expected match out itself.
+- **B2.** The lint fixture also covers `HashSet`, `RandomState`, `f32::max`
+  and `f32::clamp`.
+- **B3.** `tests/machines.rs` pins scores as exact fractions, and states
+  Astra's rule for re-pinning; CLAUDE.md repeats it.
+- **B4.** Hunter again measures the distance to a teammate only when that
+  teammate is between it and the target.
+- **Cost trial: not kept.** Astra suggested a `positive_part(x)` for
+  `max(x, 0.0)`. Tried at the six places named, with identical results in every
+  run, and no gain: three alternating benchmark runs each gave means of 38.6
+  to 38.7 µs with and without it (baseline), and 173.6 to 174.0 µs without
+  against 173.8 to 174.4 µs with (moving threats). Five runs each of seeds 12,
+  19 and 109 differed by less than 1%. So the cost above is accepted. This
+  code runs the two cached workloads in 9.0 s and 33.8 s.
+
+No pinned hash, ending or score changed.
+
 ## Repaired in passing
 
 - `krobots-run/build.rs` did not watch `krobots-scout/src` or `Cargo.lock`,
@@ -225,8 +258,7 @@ item 5606.
 
 ## State
 
-`just check` on Windows: 548 passed, 0 failed, 1 ignored (the benchmark).
-The Linux run of the final code is the overseer's, before the ship.
+`just check` on Windows: 549 passed, 0 failed, 1 ignored (the benchmark).
 
 ## Follow-ups
 

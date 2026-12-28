@@ -4,17 +4,16 @@
 //!
 //! The other replay tests compare a build with itself, and so never saw
 //! that Windows and Linux played the same seed differently. These figures
-//! were made on 64-bit x86 Windows.
+//! were made on 64-bit x86 Windows and reproduced on 64-bit x86 Linux.
 //!
-//! **When to change a figure:** only when the rules, the configuration, the
-//! scout controller, a test team or the maths changes *on purpose*, and its
-//! version string with it. If this fails on one platform and passes on
-//! another, something platform-dependent has come back: find it, do not
-//! re-pin. `krobots_api::maths`' own tests say whether it is the maths.
+//! Re-pin only after explaining an intentional change to simulated behaviour
+//! or replay encoding, updating affected versions where applicable and
+//! reproducing the new figures on supported platforms. Never re-pin to
+//! resolve a disagreement between platforms. A failing maths vector helps
+//! locate a discrepancy. Passing vectors do not rule one out.
 
 use krobots_run::{play, Match, Shuffle};
 use krobots_sim::reference;
-use krobots_sim::scoring::show;
 use krobots_sim::segment::EndReason::{self, FiringClosed, TickLimit};
 use krobots_teams::Program;
 
@@ -24,8 +23,7 @@ struct Pin {
     last_tick: u32,
     /// The gate that took the last-team-standing bonus.
     bonus: Option<u32>,
-    /// Raw scores, gate 1 and gate 2, to three places; the hash covers the
-    /// exact fractions.
+    /// Raw scores, gate 1 and gate 2: the exact fractions in lowest terms.
     raw: [&'static str; 2],
     hash: u64,
 }
@@ -41,7 +39,7 @@ const PINS: [Pin; 4] = [
         reason: FiringClosed,
         last_tick: 4601,
         bonus: Some(2),
-        raw: ["426.317", "1694.583"],
+        raw: ["25579/60", "20335/12"],
         hash: 0xa20f_73f7_1744_bf8b,
     },
     // Plays to the tick limit.
@@ -50,7 +48,7 @@ const PINS: [Pin; 4] = [
         reason: TickLimit,
         last_tick: 5999,
         bonus: None,
-        raw: ["601.533", "649.850"],
+        raw: ["9023/15", "12997/20"],
         hash: 0xf29e_f850_a344_0dee,
     },
     // Work item 5617's evidence: an early ending with a bonus on Windows,
@@ -60,7 +58,7 @@ const PINS: [Pin; 4] = [
         reason: FiringClosed,
         last_tick: 3805,
         bonus: Some(1),
-        raw: ["1477.178", "271.156"],
+        raw: ["66473/45", "12202/45"],
         hash: 0xc2dc_8dee_1259_e375,
     },
     // Ends with lobs in flight after the elimination.
@@ -69,7 +67,7 @@ const PINS: [Pin; 4] = [
         reason: FiringClosed,
         last_tick: 3755,
         bonus: Some(1),
-        raw: ["1486.778", "58.183"],
+        raw: ["13381/9", "3491/60"],
         hash: 0x1c62_0d24_9bfd_1c6b,
     },
 ];
@@ -91,7 +89,7 @@ fn every_machine_plays_the_same_segments() {
         };
         let s = play(&m, Shuffle::default()).unwrap();
         let ending = s.ending().expect("ended");
-        let raw: Vec<String> = s.scores().iter().map(|t| show(&t.raw(), 3)).collect();
+        let raw: Vec<String> = s.scores().iter().map(|t| t.raw().to_string()).collect();
         // One comparison, so that a failure shows all of it.
         assert_eq!(
             (

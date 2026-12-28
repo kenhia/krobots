@@ -282,11 +282,13 @@ impl Controller for HunterUnit {
         let blocked = |to: Vec2| {
             let line = to - me;
             let len = line.len();
+            let unit = maths::max(len, 1e-9);
             mates.iter().any(|&m| {
-                let (off, along) = ((m - me).len(), (m - me).dot(line) / maths::max(len, 1e-9));
-                along > 0.0
-                    && along < len
-                    && maths::max(off * off - along * along, 0.0).sqrt() < LINE_CLEARANCE
+                let along = (m - me).dot(line) / unit;
+                along > 0.0 && along < len && {
+                    let off = (m - me).len();
+                    maths::max(off * off - along * along, 0.0).sqrt() < LINE_CLEARANCE
+                }
             })
         };
         let seen = targets(view, me);
