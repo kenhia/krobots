@@ -246,7 +246,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
   `clippy.toml` holds the ban and `crates/krobots-run/tests/lint.rs` checks
   it. Verified on 64-bit x86 Windows and Linux, and on 64-bit ARM Linux
   (2026-12-28: a Raspberry Pi 5 reproduced seeds 1, 2, 12, 19 and 109 and the
-  pinned segments of `machines.rs`, from a cross-build of `5880b3d`); ARM
-  Windows has not been tried.
+  pinned segments of `machines.rs`, from a cross-build of `5880b3d`; a Windows Dev Kit 2023 passed the pinned
+  segments from a cross-build of `3a2dda1`).
 - **Incremental builds are off** (`Cargo.toml`), for the reason ksim found:
   on cleo the incremental cache was left half-written and failed the link.
