@@ -5,6 +5,7 @@ use crate::constants::{CLEARANCE, GRID};
 use crate::world::{passes, Blocker, World};
 use crate::Node;
 use krobots_api::geom::Vec2;
+use krobots_api::maths;
 
 /// The neighbour directions in the tie order of §6: "N, NE, E, SE, S, SW,
 /// W, NW (N is the lower row)", as `(row, column)` steps.
@@ -96,10 +97,10 @@ impl Grid {
     /// widened by one node either way.
     pub(crate) fn span(&self, lo: Vec2, hi: Vec2) -> (usize, usize, usize, usize) {
         let first = |v: f64, n: usize| {
-            (((v - GRID / 2.0) / GRID).floor() - 1.0).clamp(0.0, n as f64 - 1.0) as usize
+            maths::clamp(((v - GRID / 2.0) / GRID).floor() - 1.0, 0.0, n as f64 - 1.0) as usize
         };
         let last = |v: f64, n: usize| {
-            (((v - GRID / 2.0) / GRID).ceil() + 1.0).clamp(0.0, n as f64 - 1.0) as usize
+            maths::clamp(((v - GRID / 2.0) / GRID).ceil() + 1.0, 0.0, n as f64 - 1.0) as usize
         };
         (
             first(lo.y, self.rows),
@@ -172,8 +173,8 @@ impl Layer {
                             continue;
                         };
                         let q = grid.point(j);
-                        let elo = Vec2::new(p.x.min(q.x), p.y.min(q.y));
-                        let ehi = Vec2::new(p.x.max(q.x), p.y.max(q.y));
+                        let elo = Vec2::new(maths::min(p.x, q.x), maths::min(p.y, q.y));
+                        let ehi = Vec2::new(maths::max(p.x, q.x), maths::max(p.y, q.y));
                         if !b.far_from(elo, ehi, rho) && !passes(b.dist_to_segment(p, q), rho) {
                             self.joined[i] &= !(1 << d);
                             self.joined[j] &= !(1 << opposite(d));

@@ -16,6 +16,12 @@ implements it is `scout-2`. ref-11 is frozen as
 simulator implements draft v12 and ref-12** (`RULES_VERSION` `draft-12`,
 `CONFIG_VERSION` `ref-12`, scout controller `scout-2`; sprint 009).
 
+Added 2026-12-28 with sprint 010, still ref-12: a manager's duty of portable
+arithmetic (§6, after *Isolation*, marked "ref-12 [council]"), which goes with
+machine-independent replay in ruleset §10.3. The text is Astra's
+([../ruleset/reviews/s010-cp1-astra.md](../ruleset/reviews/s010-cp1-astra.md),
+section 7); Ken has not yet ruled on the wording. No number changes.
+
 ref-11, as it stood:
 
 Status: ref-11, 2026-12-20, is ref-10 plus three rulings Ken made after
@@ -685,6 +691,14 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   randomness or time, or retain information across segments. The simulator
   supplies a restricted observation interface. Enforcement of arbitrary team
   code is deferred to the sandboxed league build.
+- ref-12 [council] (portable arithmetic): Team programs use the public API's
+  shared mathematical functions where supplied in place of platform-dependent
+  operations. A program must not make a decision or replay declaration depend
+  on unspecified floating-point results, arithmetic NaN representations,
+  unspecified signed-zero ties, machine word size, randomized collection order
+  or conditional compilation by platform. A manager is responsible for the
+  determinism of its program under the supported build and arithmetic
+  contract.
 - **Invalid commands.** ref-7 [agreed]: If either number in a movement
   command is non-finite, the engine replaces the entire movement command
   with target speed zero and turn zero and records one controller fault

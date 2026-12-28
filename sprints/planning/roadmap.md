@@ -98,6 +98,12 @@ The fuller version of this plan, with what each step has to prove, is
   nothing and let a team herd an opponent's scouts. Released as `scout-2`
   with ref-12; the released `scout-1` text is kept in the council's
   drafts.
+- **Sprint 010, machine-independent maths** (korg proposal 5619, work item
+  5617; [record](../010-machine-independent-maths.md)). The same build and
+  seed played out differently on Windows and Linux. Ken chose one shared
+  pure-Rust implementation: `krobots_api::maths`, which every crate that
+  decides a result and every team must use, held by a lint, with four whole
+  segments pinned for every machine to reproduce.
 - **Next: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the

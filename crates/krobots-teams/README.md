@@ -75,7 +75,7 @@ The simulator, field definitions, competition setup, random machinery,
 hidden identity mappings, scoring records, replay internals and viewer are
 outside this interface. The api exposes no handle, conversion or callback
 through which a team can obtain them, and the compiler holds the boundary:
-`krobots-api` has no dependencies and this crate depends on nothing else,
+`krobots-api`'s one dependency is private arithmetic and this crate depends on nothing else,
 which `crates/krobots-run/tests/boundary.rs` checks, and this crate's
 `src/boundary.rs` holds the negative compilation examples (team code
 cannot name the simulator). If a team needs something the api does not
@@ -204,6 +204,24 @@ to another, `None` for the same point), `helpers::signed_turn` (the short
 way round from one heading to another), and
 `sensing::BroadcastCell::{of, bounds, centre}`.
 
+### Maths
+
+Use `krobots_api::maths` for sines and their relatives, `exp`, `ln`, `pow`,
+and for `min`, `max` and `clamp` on `f64`:
+
+```rust
+use krobots_api::maths;
+
+let lead = maths::atan2(-dy, dx);
+let speed = maths::clamp(wanted, -spec.reverse_speed, spec.top_speed);
+```
+
+The standard library's versions can answer differently on another machine,
+and one changed bit is enough to change a match. `just check` refuses them
+and names the replacement. For a small power, multiply: `x * x`. These stay
+as they are: `+ - * / %`, `sqrt`, `rem_euclid`, `floor`, `ceil`, `round`,
+`abs`, and `min`, `max` and `clamp` on whole numbers.
+
 ## The replay contract
 
 A segment with the same seed, rosters, programs and build plays out
@@ -226,6 +244,22 @@ declares. For a team that means:
   order things happened to arrive in; break ties with something stable,
   such as the contact number (see Hunter's `targets`).
 - **Bump `TeamProgram::version`** whenever behaviour changes.
+
+- **The same answer on every machine** (reference configuration §6,
+  portable arithmetic). Three things to know:
+  - *Lints are not a sandbox.* `just check` refuses the platform-dependent
+    methods, `HashMap`, `HashSet`, `RandomState` and `unsafe`. Getting round
+    it on purpose, for example with code compiled only for some platforms or
+    profiles, breaks this contract even if the gate passes.
+  - *Hash collections.* What the contract forbids is depending on an order
+    that changes from run to run. Banning the types is the simple way to hold
+    that; use `BTreeMap` and `BTreeSet`.
+  - *Not-a-number is yours to avoid.* `krobots_api::maths` always returns the
+    same one (`maths::NAN`), but your own arithmetic does not: the sign and
+    payload of `0.0 / 0.0` or `(-1.0).sqrt()` can differ between machines,
+    and an order or a `replay_state` that carries one is recorded bit for
+    bit, even if the order is refused. Check before you divide or take a
+    root, and never let one into an order, a command or your declared state.
 
 ## Adding a team
 

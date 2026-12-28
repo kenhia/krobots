@@ -4,6 +4,7 @@
 use crate::beam::unit_draw;
 use crate::geom::Vec2;
 use crate::segment::derive_seed;
+use krobots_api::maths;
 
 /// The spatial tolerance of lob geometry, metres (ref-8 §4.6 [council]):
 /// "a spatial discrepancy of at most `1e-9 m` is treated as equality when
@@ -46,7 +47,7 @@ pub fn scatter_draws(seed: u64, launch_tick: u32, firer: u64, emitter: usize) ->
 pub fn impact(aim: Vec2, launch_distance: f64, fraction: f64, u: f64, v: f64) -> Vec2 {
     let rho = fraction * launch_distance * u.sqrt();
     let phi = std::f64::consts::TAU * v;
-    aim + Vec2::new(phi.cos(), phi.sin()) * rho
+    aim + Vec2::new(maths::cos(phi), maths::sin(phi)) * rho
 }
 
 /// Whether a unit centred at `centre` is in the blast: "Every unit whose

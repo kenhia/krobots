@@ -66,7 +66,7 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 009), every team's code
+`krobots` watches one live** (sprints 001 to 010), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
@@ -75,7 +75,9 @@ now `scout-2`, which every XS spec scout runs whatever its team's program;
 and sprint 008 armed contention: only armed units keep a team in
 contention, a competitive entry needs one, and a diagnostic run
 (`--diagnostic`) is never official; and sprint 009 released `scout-2`,
-whose keep-away ignores extra-small contacts (enemy scouts). Next: iterating the viewer's look
+whose keep-away ignores extra-small contacts (enemy scouts); and sprint 010
+made results the same on every machine (`krobots_api::maths`, version
+`krobots-maths-1`, recorded with every result). Next: iterating the viewer's look
 with Ken, per-team fog-of-war views, the inset map, and the box score
 (work item 5574).
 The ruleset is draft v12 and the numbers are ref-12 (Ken's rulings of
@@ -150,7 +152,14 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - **Stack as ksim:** eframe (wgpu + winit + egui) for the window, not Bevy.
   Simulation on the CPU. A sim crate never depends on a window or a GPU.
-- **Crates:** `krobots-api` (what team code may use; no dependencies),
+- **Machine-independent maths** (Ken, 2026-12-20, "Schedule the fix", korg
+  work item 5617): results are the same on every machine, by one shared
+  pure-Rust implementation and not by naming one platform. That licensed the
+  api's single dependency, the `libm` crate pinned `=0.2.16`, behind
+  `krobots_api::maths` and never re-exported. Changing the pin, or any answer
+  that module gives, changes `MATHS_VERSION`.
+- **Crates:** `krobots-api` (what team code may use; `libm` its only
+  dependency),
   `krobots-sim` (rules), `krobots-teams` (the teams, depending on
   `krobots-api` alone so the boundary a team may touch is a crate
   boundary), `krobots-scout` (the XS spec scout's fixed controller,
@@ -164,7 +173,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
 ### Build, run, test
 
 - `just check` is the gate: `cargo fmt --check`, clippy with warnings as
-  errors, `cargo test`. Extend it; do not weaken it.
+  errors (and again in release for the crates that decide results),
+  `cargo test`. Extend it; do not weaken it.
 - `cargo run -p krobots-run -- --seed N` plays one headless segment
   (`--program1`/`--program2` pick teams from the `krobots-teams` registry, `--ticks N` a shorter
   fixture, 1 to 6000, recorded as an override);
@@ -182,7 +192,13 @@ every note of Ken's (verbatim) and every review is kept beside it.
   wrap both.
 - `just bench-scouts` runs the scout benchmark (scout-2 §12, ten scouts a
   team, release build) and prints the cost of the scouts' calls.
-- Replay tests pin the build: a hash is only comparable within one build.
+- `crates/krobots-run/tests/machines.rs` pins four whole segments (ending,
+  scores, final state hash) that every machine must reproduce. Re-pin only
+  after explaining an intentional change to simulated behaviour or replay
+  encoding, updating affected versions where applicable and reproducing the
+  new figures on supported platforms; never to resolve a disagreement between
+  platforms.
+  The other replay tests compare a build with itself.
 - The toolchain is pinned in `rust-toolchain.toml`, mirrored from ksim.
 
 ### Read first
@@ -205,10 +221,12 @@ every note of Ken's (verbatim) and every review is kept beside it.
   array order, thread count or which machine ran it.
 - **The main clone is on cleo,** where sprints are built. A second
   clone exists on Ken's Linux laptop (made 2026-12-20); it only has what is
-  pushed, and it is the Linux machine used to verify sprint 010.
-- **Results currently differ between Windows and Linux** for the same build
-  and seed (korg work item 5617; sprint 010 fixes it). Until then a hash or
-  an ending is comparable only on one platform, and on Linux one replay
-  test (the configured-tick-limit one) may fail for that reason.
+  pushed. Sprint 010 was verified on a Linux machine from a disposable clone.
+- **Never call the standard library's `sin`, `powi`, `min` and the like on
+  floats** outside the window's drawing code: they can differ between
+  machines, which once ended the same seed early on Windows and at the tick
+  limit on Linux (korg work item 5617). Use `krobots_api::maths`;
+  `clippy.toml` holds the ban and `crates/krobots-run/tests/lint.rs` checks
+  it. Verified on 64-bit x86 Windows and Linux; ARM has not been tried.
 - **Incremental builds are off** (`Cargo.toml`), for the reason ksim found:
   on cleo the incremental cache was left half-written and failed the link.

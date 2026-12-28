@@ -90,7 +90,8 @@ impl Clock {
         if self.paused {
             return std::mem::take(&mut self.steps);
         }
-        self.owed += dt.max(0.0) * TICKS_PER_SECOND * self.speed();
+        let dt = if dt > 0.0 { dt } else { 0.0 };
+        self.owed += dt * TICKS_PER_SECOND * self.speed();
         let whole = self.owed.floor();
         self.owed -= whole;
         (whole as u32).min(MAX_TICKS_A_FRAME)

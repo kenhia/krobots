@@ -1,0 +1,9 @@
+# Code that must not pass the lint (../lint.rs runs clippy on it). A
+# workspace of its own, so that the gate does not trip over it.
+[workspace]
+
+[package]
+name = "lint-fixture"
+version = "0.0.0"
+edition = "2021"
+publish = false

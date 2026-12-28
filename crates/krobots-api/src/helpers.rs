@@ -9,6 +9,7 @@
 //! [`crate::sensing::BroadcastCell::centre`] (the inverse).
 
 use crate::geom::Vec2;
+use crate::maths;
 use crate::movement::wrap_heading;
 
 /// The heading from `a` to `b` (ref-10 §1 T11 [council]): "The heading from
@@ -23,7 +24,7 @@ pub fn heading_to(a: Vec2, b: Vec2) -> Option<f64> {
     if dx == 0.0 && dy == 0.0 {
         return None;
     }
-    Some(wrap_heading((-dy).atan2(dx)))
+    Some(wrap_heading(maths::atan2(-dy, dx)))
 }
 
 /// The signed turn from heading `from` to heading `to`, in `[−π, π)`

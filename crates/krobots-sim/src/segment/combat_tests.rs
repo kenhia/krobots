@@ -6,6 +6,7 @@ use super::tests::{duel, duel_rules, entry, entry_with, hit, Still};
 use super::*;
 use crate::catalogue::BeamAccuracy;
 use crate::field::{Gate, Inward};
+use krobots_api::maths;
 
 /// A firing plan: roster index and view to this tick's requests.
 type Plan = fn(usize, &View) -> Vec<FireRequest>;
@@ -60,7 +61,7 @@ pub(super) fn beam(emitter: usize, heading: f64) -> FireRequest {
 /// The heading from one point to another (ref-8 §1: forward is
 /// `(cos θ, −sin θ)`).
 pub(super) fn aim(from: Vec2, to: Vec2) -> f64 {
-    (-(to.y - from.y)).atan2(to.x - from.x)
+    maths::atan2(-(to.y - from.y), to.x - from.x)
 }
 
 /// The accuracy draw a shot's event identity gives (ref-8 §4.9).

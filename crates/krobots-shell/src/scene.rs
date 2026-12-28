@@ -41,6 +41,7 @@ pub enum Extent {
 
 impl Extent {
     /// Screen points on this view.
+    #[expect(clippy::disallowed_methods, reason = "drawing only")]
     pub fn on(self, view: &Viewport) -> f64 {
         match self {
             Extent::Metres(m) => view.length(m),
@@ -306,6 +307,7 @@ fn lights(s: &Segment, u: &UnitSummary, out: &mut Vec<Mark>) {
 
 /// How far through its reboot a unit stunned on `since` is, 0 to 1, once
 /// `played` ticks have been played.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 pub fn reboot_progress(played: u32, since: u32, reboot_ticks: u32) -> f64 {
     (f64::from(played.saturating_sub(since)) / f64::from(reboot_ticks.max(1))).clamp(0.0, 1.0)
 }
@@ -351,6 +353,7 @@ fn beams(s: &Segment, out: &mut Vec<Mark>) {
 
 /// Where a lob is in its flight once `played` ticks have been played:
 /// along the straight line from launch to impact.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 pub fn lob_position(from: Vec2, impact: Vec2, launched: u32, lands_on: u32, played: u32) -> Vec2 {
     let flight = f64::from(lands_on.saturating_sub(launched).max(1));
     let t = (f64::from(played.saturating_sub(launched)) / flight).clamp(0.0, 1.0);
@@ -428,6 +431,7 @@ pub const FIGHT_REACH: f64 = 160.0;
 /// where its target is now (a unit's position, or the point a beam met). The latest of the last
 /// valid hit and the last beam that met an enemy wins; failing both, the
 /// last beam fired.
+#[expect(clippy::disallowed_methods, reason = "drawing only")]
 pub fn latest_fight(s: &Segment) -> Option<([f64; 2], [f64; 2])> {
     let units = s.units();
     let at = |gate: u32, roster_index: usize| {
@@ -653,6 +657,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::disallowed_methods, reason = "drawing only")]
     fn every_body_is_at_its_true_radius_and_its_mark_stays_inside() {
         let s = played(20261219, 400);
         let marks = marks(&s);

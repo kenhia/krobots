@@ -31,9 +31,11 @@ fn main() {
         "../../.git/index",
         "../krobots-api/src",
         "../krobots-api/Cargo.toml",
+        "../krobots-scout/src",
         "../krobots-sim/src",
         "../krobots-teams/src",
         "src",
+        "../../Cargo.lock",
     ] {
         println!("cargo:rerun-if-changed={path}");
     }

@@ -23,6 +23,12 @@
 //! plans around), [`grid`] §5, [`plan`] §6 with the caches of §9,
 //! [`motion`] §7, and this file §3, §8 and §9's state.
 
+// Results are the same on every machine: the standard library's sines and
+// their relatives are not, so `krobots_api::maths` replaces them (clippy.toml
+// has the list). `forbid`, so that no `#[allow]` further in can lift it.
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
+#![forbid(unsafe_code)]
+
 use krobots_api::geom::Vec2;
 use krobots_api::helpers::{heading_to, signed_turn};
 use krobots_api::movement::MoveCommand;

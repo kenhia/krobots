@@ -6,6 +6,7 @@ use crate::TempBlock;
 use krobots_api::catalogue::{Chassis, SizeClass};
 use krobots_api::clearance::BlockRegion;
 use krobots_api::geom::{point_segment_dist, Circle, Rect, Vec2};
+use krobots_api::maths;
 use krobots_api::program::{FriendStatus, View};
 use krobots_api::sensing::{BlockShape, Cell, UnitState};
 
@@ -51,18 +52,18 @@ impl Blocker {
         let bounds = match &region {
             BlockRegion::Hull(h) => h.first().map(|&p0| {
                 h.iter().fold(Rect { min: p0, max: p0 }, |r, &p| Rect {
-                    min: Vec2::new(r.min.x.min(p.x), r.min.y.min(p.y)),
-                    max: Vec2::new(r.max.x.max(p.x), r.max.y.max(p.y)),
+                    min: Vec2::new(maths::min(r.min.x, p.x), maths::min(r.min.y, p.y)),
+                    max: Vec2::new(maths::max(r.max.x, p.x), maths::max(r.max.y, p.y)),
                 })
             }),
             BlockRegion::Disc { circle, square } => {
                 let min = Vec2::new(
-                    square.min.x.max(circle.centre.x - circle.radius),
-                    square.min.y.max(circle.centre.y - circle.radius),
+                    maths::max(square.min.x, circle.centre.x - circle.radius),
+                    maths::max(square.min.y, circle.centre.y - circle.radius),
                 );
                 let max = Vec2::new(
-                    square.max.x.min(circle.centre.x + circle.radius),
-                    square.max.y.min(circle.centre.y + circle.radius),
+                    maths::min(square.max.x, circle.centre.x + circle.radius),
+                    maths::min(square.max.y, circle.centre.y + circle.radius),
                 );
                 (min.x <= max.x && min.y <= max.y).then_some(Rect { min, max })
             }
@@ -297,16 +298,19 @@ impl World {
 
     /// The distance from `p` to the outside of the field: zero outside.
     pub(crate) fn edge_dist_to_point(&self, p: Vec2) -> f64 {
-        p.x.min(p.y)
-            .min(self.width - p.x)
-            .min(self.height - p.y)
-            .max(0.0)
+        maths::max(
+            maths::min(
+                maths::min(maths::min(p.x, p.y), self.width - p.x),
+                self.height - p.y,
+            ),
+            0.0,
+        )
     }
 
     /// The distance from a segment to the outside of the field: the field
     /// is convex, so the lesser of its ends'.
     pub(crate) fn edge_dist_to_segment(&self, a: Vec2, b: Vec2) -> f64 {
-        self.edge_dist_to_point(a).min(self.edge_dist_to_point(b))
+        maths::min(self.edge_dist_to_point(a), self.edge_dist_to_point(b))
     }
 
     /// Whether `p` is clear at radius `rho` (§4).
@@ -320,8 +324,8 @@ impl World {
 
     /// Whether the segment `ab` is clear at radius `rho` (§4).
     pub(crate) fn clear_segment(&self, a: Vec2, b: Vec2, rho: f64) -> bool {
-        let lo = Vec2::new(a.x.min(b.x), a.y.min(b.y));
-        let hi = Vec2::new(a.x.max(b.x), a.y.max(b.y));
+        let lo = Vec2::new(maths::min(a.x, b.x), maths::min(a.y, b.y));
+        let hi = Vec2::new(maths::max(a.x, b.x), maths::max(a.y, b.y));
         passes(self.edge_dist_to_segment(a, b), rho)
             && self
                 .blockers
@@ -348,7 +352,7 @@ impl World {
         self.threats
             .iter()
             .map(|&q| p.dist(q))
-            .fold(f64::INFINITY, f64::min)
+            .fold(f64::INFINITY, maths::min)
     }
 
     /// Words naming the threats, for a cache key.

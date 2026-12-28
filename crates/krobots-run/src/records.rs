@@ -32,7 +32,7 @@ use krobots_sim::geom::Vec2;
 use krobots_sim::orders::{Order, OrderOutcome, OrderRecord, ScoutOrder, Target};
 use krobots_sim::random::{DrawKind, DrawRecord, Role, RANDOM_SERVICE_VERSION};
 use krobots_sim::segment::Segment;
-use krobots_sim::{RULES_VERSION, SCOUT_CONTROLLER_VERSION};
+use krobots_sim::{MATHS_VERSION, RULES_VERSION, SCOUT_CONTROLLER_VERSION};
 
 use crate::{Status, BUILD};
 use krobots_sim::metrics::Unarmed;
@@ -164,11 +164,12 @@ pub fn order_line(r: &OrderRecord) -> String {
 pub fn records(s: &Segment) -> String {
     let mut out = String::new();
     out.push_str(&format!(
-        "{{\"record\":\"header\",\"build\":{},\"rules\":{},\"configuration\":{},\"scout_controller\":{},\"random_service\":{},\"result\":{},\"diagnostic\":{},\"segment_seed\":{},\"ticks_played\":{},\"final_state_hash\":{}}}\n",
+        "{{\"record\":\"header\",\"build\":{},\"rules\":{},\"configuration\":{},\"scout_controller\":{},\"maths\":{},\"random_service\":{},\"result\":{},\"diagnostic\":{},\"segment_seed\":{},\"ticks_played\":{},\"final_state_hash\":{}}}\n",
         text(BUILD),
         text(RULES_VERSION),
         text(CONFIG_VERSION),
         text(SCOUT_CONTROLLER_VERSION),
+        text(MATHS_VERSION),
         text(RANDOM_SERVICE_VERSION),
         text(Status::of(s).name()),
         s.is_diagnostic(),

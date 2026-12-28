@@ -14,6 +14,7 @@ use crate::orders::ScoutOrder;
 use crate::reference;
 use crate::unit::UnitChoice;
 use krobots_api::catalogue::SizeClass;
+use krobots_api::maths;
 use krobots_api::sensing::UnitState;
 use std::cell::Cell;
 
@@ -731,7 +732,7 @@ fn head_on_scouts_both_arrive() {
     while s.tick() < 1400 {
         s.step();
         if s.tick() > 400 {
-            closest = closest.min(unit(&s, 1, 0).pos.dist(unit(&s, 1, 1).pos));
+            closest = maths::min(closest, unit(&s, 1, 0).pos.dist(unit(&s, 1, 1).pos));
         }
     }
     assert!(closest <= 7.0, "they met: {closest}");
@@ -1023,7 +1024,7 @@ impl Controller for Patrol {
             } else {
                 view.spec.top_speed
             },
-            turn: delta.clamp(-omega, omega),
+            turn: maths::clamp(delta, -omega, omega),
         }
     }
     fn replay_state(&self) -> Vec<u64> {
@@ -1126,7 +1127,7 @@ fn ten_scouts_a_team_benchmark() {
             "{} ticks: wall {:.2} s, scout calls {}, in scout calls {:.2} s \
              ({:.0}% of wall), per call mean {:.1} us, median {:.1} us, \
              p99 {:.1} us, max {:.1} us; keep-away calls with a fresh moving \
-             non-XS enemy, by team: {fresh:?}",
+             non-XS enemy, by team: {fresh:?}; final state hash {:#018x}",
             s.tick(),
             wall.as_secs_f64(),
             ns.len(),
@@ -1136,6 +1137,7 @@ fn ten_scouts_a_team_benchmark() {
             pick(0.5),
             pick(0.99),
             pick(1.0),
+            s.state_hash(),
         );
         if patrols {
             assert_eq!(fresh.len(), 3, "every team's scouts were called");

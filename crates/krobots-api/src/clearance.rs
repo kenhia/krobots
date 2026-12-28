@@ -24,6 +24,7 @@
 //! `1e-9 m` clearance tolerance is the caller's (§2), not the helper's.
 
 use crate::geom::{point_segment_dist, segment_segment_dist, Circle, Rect, Vec2};
+use crate::maths;
 use crate::sensing::{cell_square, ArcPiece, BlockShape, Cell};
 
 /// The region one discovered block occupies (§4.1).
@@ -129,7 +130,7 @@ impl BlockRegion {
                         hull_edges(h)
                             .map(|(a, b)| canonical(a, b))
                             .map(|(a, b)| point_segment_dist(p, a, b))
-                            .fold(f64::INFINITY, f64::min)
+                            .fold(f64::INFINITY, maths::min)
                     }
                 }
             },
@@ -139,10 +140,10 @@ impl BlockRegion {
                 }
                 let mut best = chords(circle, square)
                     .map(|(a, b)| point_segment_dist(p, a, b))
-                    .fold(f64::INFINITY, f64::min);
+                    .fold(f64::INFINITY, maths::min);
                 if let Some(q) = radial(circle, p) {
                     if square.contains(q) {
-                        best = best.min(p.dist(q));
+                        best = maths::min(best, p.dist(q));
                     }
                 }
                 best
@@ -168,7 +169,7 @@ impl BlockRegion {
                         hull_edges(h)
                             .map(|(c, d)| canonical(c, d))
                             .map(|(c, d)| segment_segment_dist(a, b, c, d))
-                            .fold(f64::INFINITY, f64::min)
+                            .fold(f64::INFINITY, maths::min)
                     }
                 }
             },
@@ -185,10 +186,10 @@ impl BlockRegion {
                 // whose normal is perpendicular to the segment.
                 let mut best = chords(circle, square)
                     .map(|(c, d)| segment_segment_dist(a, b, c, d))
-                    .fold(f64::INFINITY, f64::min);
+                    .fold(f64::INFINITY, maths::min);
                 let mut consider = |q: Vec2| {
                     if square.contains(q) {
-                        best = best.min(point_segment_dist(q, a, b));
+                        best = maths::min(best, point_segment_dist(q, a, b));
                     }
                 };
                 for e in [a, b] {
@@ -264,8 +265,8 @@ fn chord_in_disc(a: Vec2, b: Vec2, c: &Circle) -> Option<(Vec2, Vec2)> {
     if h > c.radius {
         return None;
     }
-    let half = (c.radius * c.radius - h * h).max(0.0).sqrt() / dd.sqrt();
-    let (lo, hi) = ((s0 - half).max(0.0), (s0 + half).min(1.0));
+    let half = maths::max(c.radius * c.radius - h * h, 0.0).sqrt() / dd.sqrt();
+    let (lo, hi) = (maths::max(s0 - half, 0.0), maths::min(s0 + half, 1.0));
     (lo <= hi).then(|| (a + d * lo, a + d * hi))
 }
 
@@ -287,9 +288,9 @@ fn clip_to_rect(a: Vec2, b: Vec2, r: &Rect) -> Option<(Vec2, Vec2)> {
         } else {
             let t = q / p;
             if p < 0.0 {
-                lo = lo.max(t);
+                lo = maths::max(lo, t);
             } else {
-                hi = hi.min(t);
+                hi = maths::min(hi, t);
             }
         }
     }
@@ -346,7 +347,7 @@ mod tests {
     use std::f64::consts::PI;
 
     fn on(c: Circle, phi: f64) -> Vec2 {
-        c.centre + Vec2::new(phi.cos(), phi.sin()) * c.radius
+        c.centre + Vec2::new(maths::cos(phi), maths::sin(phi)) * c.radius
     }
 
     fn arc(c: Circle, from: f64, span: f64) -> ArcPiece {
@@ -368,7 +369,7 @@ mod tests {
                     square.min.y + square.height() * f64::from(j) / f64::from(n),
                 );
                 if q.dist(circle.centre) <= circle.radius {
-                    best = best.min(p.dist(q));
+                    best = maths::min(best, p.dist(q));
                 }
             }
         }

@@ -52,8 +52,8 @@ mod tests {
     fn the_unit_interval_includes_zero_and_excludes_one() {
         assert_eq!(unit_interval(0), 0.0);
         assert_eq!(unit_interval((1 << 11) - 1), 0.0);
-        assert_eq!(unit_interval(1 << 11), 2f64.powi(-53));
-        assert_eq!(unit_interval(u64::MAX), 1.0 - 2f64.powi(-53));
+        assert_eq!(unit_interval(1 << 11), 1.0 / (1u64 << 53) as f64);
+        assert_eq!(unit_interval(u64::MAX), 1.0 - 1.0 / (1u64 << 53) as f64);
         assert!(unit_interval(u64::MAX) < 1.0);
         assert_eq!(unit_interval(1 << 63), 0.5);
     }

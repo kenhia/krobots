@@ -3,6 +3,8 @@
 //! Every number here comes from the reference configuration. None is
 //! balanced; they are what a first build runs on.
 
+use crate::maths;
+
 /// The reference configuration this build carries. Every recorded result
 /// names it alongside [`crate::RULES_VERSION`].
 ///
@@ -188,12 +190,12 @@ impl MovementParams {
 
     /// Top speed for thrust `t` and mass `m`.
     pub fn top_speed(&self, t: f64, m: f64) -> f64 {
-        self.speed_cap.min(self.speed_factor * t / m)
+        maths::min(self.speed_cap, self.speed_factor * t / m)
     }
 
     /// Turn rate for thrust `t` and mass `m`.
     pub fn turn_rate(&self, t: f64, m: f64) -> f64 {
-        self.turn_cap.min(self.turn_factor * t / m)
+        maths::min(self.turn_cap, self.turn_factor * t / m)
     }
 
     /// The fastest acceleration any unit can have: `speed_cap ÷ accel_divisor`

@@ -7,6 +7,7 @@
 //!
 //! Weapons are catalogue entries only in sprint 001; nothing fires yet.
 
+use crate::maths;
 use std::f64::consts::{PI, TAU};
 
 /// The custom-unit chassis sizes. XS is not one of them: the only XS unit is
@@ -329,7 +330,7 @@ impl BeamAccuracy {
     pub fn chance(&self, r: f64, d: f64, range: f64, vt: f64) -> f64 {
         let p = self.scale * (r / self.reference_radius) * (1.0 - self.range_falloff * d / range)
             / (1.0 + vt / self.crossing_divisor);
-        p.clamp(self.floor, self.ceiling)
+        maths::clamp(p, self.floor, self.ceiling)
     }
 }
 
@@ -349,7 +350,7 @@ pub fn discounted_price(parts_total: u32, discount_percent: u32) -> u32 {
 }
 
 fn deg(d: f64) -> f64 {
-    d.to_radians()
+    maths::radians(d)
 }
 
 impl Catalogue {
@@ -593,12 +594,12 @@ impl Catalogue {
         self.chassis
             .iter()
             .map(|c| c.radius)
-            .fold(self.scout.radius, f64::max)
+            .fold(self.scout.radius, maths::max)
     }
 
     /// The longest lob maximum range in the catalogue (600 m in ref-6).
     pub fn longest_lob_range(&self) -> f64 {
-        self.lobs().map(|(_, l)| l.max_range).fold(0.0, f64::max)
+        self.lobs().map(|(_, l)| l.max_range).fold(0.0, maths::max)
     }
 }
 
@@ -669,7 +670,7 @@ mod tests {
         use ComponentId::*;
         use ComponentKind as K;
         let cat = Catalogue::ref9();
-        let a120 = 120f64.to_radians();
+        let a120 = maths::radians(120.0);
         let rows: [(ComponentId, u32, f64, u32, Option<u32>, ComponentKind); 17] = [
             (D1, 10, 10.0, 1, None, K::Drive { thrust: 60.0 }),
             (D2, 22, 20.0, 1, None, K::Drive { thrust: 140.0 }),

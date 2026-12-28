@@ -43,6 +43,7 @@ use crate::geom::{point_segment_dist, polygons_overlap_interior, Circle, Rect, S
 use crate::hash::Fnv;
 use crate::movement::wrap_heading;
 use crate::unit::FittedSensor;
+use krobots_api::maths;
 pub use krobots_api::sensing::{
     ArcPiece, BlockShape, Broadcast, BroadcastCell, Cell, ContactId, FiringReveal, HitReport,
     KnownGate, KnownObstacle, KnownPad, Observation, ObstacleId, Picture, TeamLabel, UnitState,
@@ -329,7 +330,7 @@ fn chord_in_disc(a: Vec2, b: Vec2, c: &Circle) -> Option<(Vec2, Vec2)> {
         return None;
     }
     let half = (c.radius * c.radius - h * h).sqrt() / dd.sqrt();
-    let (lo, hi) = ((s0 - half).max(0.0), (s0 + half).min(1.0));
+    let (lo, hi) = (maths::max(s0 - half, 0.0), maths::min(s0 + half, 1.0));
     (hi > lo).then(|| (a + d * lo, a + d * hi))
 }
 
@@ -352,9 +353,9 @@ fn clip_segment(a: Vec2, b: Vec2, r: &Rect) -> Option<(Vec2, Vec2)> {
         } else {
             let t = q / p;
             if p < 0.0 {
-                lo = lo.max(t);
+                lo = maths::max(lo, t);
             } else {
-                hi = hi.min(t);
+                hi = maths::min(hi, t);
             }
         }
     }
@@ -421,7 +422,7 @@ fn arcs_in(c: &Circle, r: &Rect) -> Vec<Piece> {
         let along = if is_x { c.centre.x } else { c.centre.y };
         let q = (x - along) / c.radius;
         if q.abs() <= 1.0 {
-            let base = if is_x { q.acos() } else { q.asin() };
+            let base = if is_x { maths::acos(q) } else { maths::asin(q) };
             if is_x {
                 angles.push(base.rem_euclid(TAU));
                 angles.push((-base).rem_euclid(TAU));
@@ -433,7 +434,7 @@ fn arcs_in(c: &Circle, r: &Rect) -> Vec<Piece> {
     }
     angles.sort_by(f64::total_cmp);
     angles.dedup();
-    let point = |phi: f64| c.centre + Vec2::new(phi.cos(), phi.sin()) * c.radius;
+    let point = |phi: f64| c.centre + Vec2::new(maths::cos(phi), maths::sin(phi)) * c.radius;
     if angles.is_empty() {
         // A whole circle is two semicircles, so every published arc has
         // three distinct points (P4).
@@ -509,7 +510,7 @@ impl Piece {
             Piece::Seg(a, b) => a + (b - a) * s,
             Piece::Arc { circle, from, span } => {
                 let phi = from + span * s;
-                circle.centre + Vec2::new(phi.cos(), phi.sin()) * circle.radius
+                circle.centre + Vec2::new(maths::cos(phi), maths::sin(phi)) * circle.radius
             }
         }
     }
@@ -545,10 +546,10 @@ impl Piece {
                 if k.abs() > circle.radius + BOUNDARY_EPSILON {
                     return;
                 }
-                let q = (k / circle.radius).clamp(-1.0, 1.0);
-                let alpha = u.y.atan2(u.x);
-                self.push_angle(alpha + q.asin(), out);
-                self.push_angle(alpha + PI - q.asin(), out);
+                let q = maths::clamp(k / circle.radius, -1.0, 1.0);
+                let alpha = maths::atan2(u.y, u.x);
+                self.push_angle(alpha + maths::asin(q), out);
+                self.push_angle(alpha + PI - maths::asin(q), out);
             }
         }
     }
@@ -587,8 +588,8 @@ impl Piece {
                     return;
                 }
                 let a = (r0 * r0 - r * r + dd * dd) / (2.0 * dd);
-                let beta = dv.y.atan2(dv.x);
-                let delta = (a / r0).clamp(-1.0, 1.0).acos();
+                let beta = maths::atan2(dv.y, dv.x);
+                let delta = maths::acos(maths::clamp(a / r0, -1.0, 1.0));
                 self.push_angle(beta + delta, out);
                 self.push_angle(beta - delta, out);
             }
@@ -643,9 +644,9 @@ impl Occ<'_> {
                     } else {
                         let t = -num / den;
                         if den < 0.0 {
-                            lo = lo.max(t);
+                            lo = maths::max(lo, t);
                         } else {
-                            hi = hi.min(t);
+                            hi = maths::min(hi, t);
                         }
                     }
                 }
@@ -685,7 +686,7 @@ impl Eye {
             return true;
         }
         let f = Vec2::from_heading(self.direction);
-        f.cross(v).atan2(f.dot(v)).abs() <= self.arc / 2.0 + BOUNDARY_EPSILON
+        maths::atan2(f.cross(v), f.dot(v)).abs() <= self.arc / 2.0 + BOUNDARY_EPSILON
     }
 
     fn clear(&self, p: Vec2, occ: &[Occ]) -> bool {
@@ -700,8 +701,14 @@ impl Eye {
         }
         // Only occluders that can lie between the eye and the piece matter.
         let region = Rect::from_corners(
-            Vec2::new(pb.min.x.min(self.origin.x), pb.min.y.min(self.origin.y)),
-            Vec2::new(pb.max.x.max(self.origin.x), pb.max.y.max(self.origin.y)),
+            Vec2::new(
+                maths::min(pb.min.x, self.origin.x),
+                maths::min(pb.min.y, self.origin.y),
+            ),
+            Vec2::new(
+                maths::max(pb.max.x, self.origin.x),
+                maths::max(pb.max.y, self.origin.y),
+            ),
         );
         let occ: Vec<Occ> = all
             .iter()
@@ -730,10 +737,10 @@ impl Eye {
                     let to = c.centre - o;
                     let d = to.len();
                     if d > c.radius {
-                        let base = to.y.atan2(to.x);
-                        let half = (c.radius / d).asin();
+                        let base = maths::atan2(to.y, to.x);
+                        let half = maths::asin(c.radius / d);
                         for a in [base - half, base + half] {
-                            piece.line_hits(o, Vec2::new(a.cos(), a.sin()), &mut s);
+                            piece.line_hits(o, Vec2::new(maths::cos(a), maths::sin(a)), &mut s);
                         }
                     }
                 }
@@ -750,7 +757,7 @@ impl Eye {
         s.retain(|x| x.is_finite());
         for x in s.iter_mut() {
             // A parameter a rounding error outside the piece is its end.
-            *x = x.clamp(0.0, 1.0);
+            *x = maths::clamp(*x, 0.0, 1.0);
         }
         s.sort_by(f64::total_cmp);
         s.dedup();
@@ -2351,7 +2358,7 @@ mod tests {
                 for k in 0..24 {
                     let phi = f64::from(k) * TAU / 24.0;
                     for reach in [5.0, 25.0, 60.0] {
-                        let p = sq.centre() + Vec2::new(phi.cos(), phi.sin()) * reach;
+                        let p = sq.centre() + Vec2::new(maths::cos(phi), maths::sin(phi)) * reach;
                         let (got, want) = (published.dist_to_point(p), truth.dist_to_point(p));
                         assert!((got - want).abs() < 1e-6, "{centre:?} {p:?}: {got} {want}");
                     }

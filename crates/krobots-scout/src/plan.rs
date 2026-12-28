@@ -8,6 +8,7 @@ use crate::motion::{toward, Mover, HOLD};
 use crate::world::{canonical, World};
 use crate::Node;
 use krobots_api::geom::{point_segment_dist, Vec2};
+use krobots_api::maths;
 use krobots_api::movement::MoveCommand;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -118,7 +119,7 @@ impl Heat {
                         let Some(j) = grid.neighbour(i, d) else {
                             continue;
                         };
-                        let near = di.min(dist_of(j));
+                        let near = maths::min(di, dist_of(j));
                         // Every point of an edge (at most 14.15 m long) is
                         // within 7.1 m of an end: with both ends 8 m beyond
                         // `K` the edge is cold. With an end hot by more
@@ -467,10 +468,16 @@ pub(crate) fn plan(
     // Start node: free nodes within 2G whose segment from the centre is
     // clear at r; cold, with a cold segment, in travelling mode.
     let window = |v: f64, n: usize| {
-        let lo =
-            (((v - 2.0 * GRID - GRID / 2.0) / GRID).floor()).clamp(0.0, n as f64 - 1.0) as usize;
-        let hi =
-            (((v + 2.0 * GRID - GRID / 2.0) / GRID).ceil()).clamp(0.0, n as f64 - 1.0) as usize;
+        let lo = maths::clamp(
+            ((v - 2.0 * GRID - GRID / 2.0) / GRID).floor(),
+            0.0,
+            n as f64 - 1.0,
+        ) as usize;
+        let hi = maths::clamp(
+            ((v + 2.0 * GRID - GRID / 2.0) / GRID).ceil(),
+            0.0,
+            n as f64 - 1.0,
+        ) as usize;
         lo..=hi
     };
     let candidates = window(c.y, grid.rows)
