@@ -24,6 +24,6 @@ watch *ARGS:
 shots:
     cargo run -p krobots-shell -- --seed 20261219 --screenshot docs/viewer/whole-field-tick-1591.png --at-tick 1591 --screenshot docs/viewer/fight-tick-1591.png --at-tick 1591 --fight --screenshot docs/viewer/launch-pads-tick-30.png --at-tick 30 --view 1280,450,4.5 --screenshot docs/viewer/segment-end.png
 
-# The scout benchmark: three Scout net teams, ten scouts each (scout-1 §12)
+# The scout benchmark: three Scout net teams, ten scouts each (scout-2 §12)
 bench-scouts:
     cargo test --release -p krobots-sim ten_scouts_a_team_benchmark -- --ignored --nocapture

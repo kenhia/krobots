@@ -1,6 +1,6 @@
 # krobots-scout
 
-The fixed controller every XS spec scout runs: `scout-1`. The simulator
+The fixed controller every XS spec scout runs: `scout-2`. The simulator
 builds it for each XS spec scout whatever the team's program, and a team's
 factory is never asked for one. A team steers its scouts only through the
 coach's `ScoutOrder`s: `GoTo { point, keep_away }` and `Recall`.

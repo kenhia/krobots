@@ -66,26 +66,29 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 008), every team's code
+`krobots` watches one live** (sprints 001 to 009), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
 failure contract; and sprint 007 the XS spec scout's fixed controller,
-`scout-1`, which every XS spec scout runs whatever its team's program;
+now `scout-2`, which every XS spec scout runs whatever its team's program;
 and sprint 008 armed contention: only armed units keep a team in
 contention, a competitive entry needs one, and a diagnostic run
-(`--diagnostic`) is never official. Next: iterating the viewer's look
+(`--diagnostic`) is never official; and sprint 009 released `scout-2`,
+whose keep-away ignores extra-small contacts (enemy scouts). Next: iterating the viewer's look
 with Ken, per-team fog-of-war views, the inset map, and the box score
 (work item 5574).
-The ruleset is draft v12 and the numbers are ref-11 (Ken's rulings of
+The ruleset is draft v12 and the numbers are ref-12 (Ken's rulings of
 2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
-units keeping a team in contention), and the simulator follows both
-(`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`). `krobots-scout` is the fixed scout controller, to the council's
+units keeping a team in contention; and his proposal of the same day that
+keep-away ignore active XS contacts, which he confirmed as the released
+`scout-2` behaviour), and the simulator follows both
+(`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-12`). `krobots-scout` is the fixed scout controller, to the council's
 specification published beside its source
 (`crates/krobots-scout/SPECIFICATION.md`, a test holds it to the council's
 text in `sprints/planning/scout-controller/`); like team code it depends
 on `krobots-api` alone, and `krobots-sim` builds it for every XS spec
-scout. A failure of it is a league failure, recorded against `scout-1`
+scout. A failure of it is a league failure, recorded against `scout-2`
 with no team fault. `krobots-sim`
 simulates the field (with check 1's 13.2 m reachability margin), rosters,
 deployment, each team's starting survey, movement and collision, energy,
@@ -177,7 +180,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
   it plays to each tick, saves a PNG and exits. That is how to check the
   window with nobody watching; read the PNGs. `just watch` and `just shots`
   wrap both.
-- `just bench-scouts` runs the scout benchmark (scout-1 §12, ten scouts a
+- `just bench-scouts` runs the scout benchmark (scout-2 §12, ten scouts a
   team, release build) and prints the cost of the scouts' calls.
 - Replay tests pin the build: a hash is only comparable within one build.
 - The toolchain is pinned in `rust-toolchain.toml`, mirrored from ksim.
@@ -200,7 +203,12 @@ every note of Ken's (verbatim) and every review is kept beside it.
   document. That matters once there is a league.
 - **Fairness is a tested property.** No result may depend on team order,
   array order, thread count or which machine ran it.
-- **One clone,** on cleo. Unlike ksim there is no second clone to keep in
-  step.
+- **The main clone is on cleo,** where sprints are built. A second
+  clone exists on Ken's Linux laptop (made 2026-12-20); it only has what is
+  pushed, and it is the Linux machine used to verify sprint 010.
+- **Results currently differ between Windows and Linux** for the same build
+  and seed (korg work item 5617; sprint 010 fixes it). Until then a hash or
+  an ending is comparable only on one platform, and on Linux one replay
+  test (the configured-tick-limit one) may fail for that reason.
 - **Incremental builds are off** (`Cargo.toml`), for the reason ksim found:
   on cleo the incremental cache was left half-written and failed the link.

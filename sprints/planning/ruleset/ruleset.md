@@ -16,8 +16,9 @@ In §9.6 the first two bullets and one paragraph, all council text, are
 replaced; in §9.5 one sentence is. The [agreed] line in §3.1 is left in
 place with its amendment below it. v11 is frozen as
 `drafts/ruleset-v11.md`. **The simulator implements draft v12 and
-ref-11** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-11`), armed
-contention included (sprint 008).
+ref-12** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-12`), armed
+contention included (sprint 008), with the scout controller `scout-2`,
+whose keep-away ignores extra-small contacts (sprint 009).
 
 Draft v11, as it stood:
 
@@ -772,10 +773,9 @@ that controller against its released controller version, with the gate,
 roster position, operation and tick. It is a league failure and incurs no team
 fault or penalty. The run supplies no competitive result or placement.
 
-**Pre-season.** v12 [council] (Ken's proposal, 2026-12-20, verbatim in
-[notes/ken-on-sprint-007-008-council-text.md](notes/ken-on-sprint-007-008-council-text.md);
-the additions to it are Claude's and Astra's, and Ken has not ruled on
-them): A league season is preceded by a pre-season in which problems with
+**Pre-season.** v12 [agreed] (Ken's proposal of 2026-12-20, with Claude's
+and Astra's additions, which he accepted the same day; verbatim in
+[notes/ken-on-sprint-007-008-council-text.md](notes/ken-on-sprint-007-008-council-text.md)): A league season is preceded by a pre-season in which problems with
 spec units and team programs are found and corrected. Pre-season results do
 not count toward standings. A manager may correct its team's programs between
 pre-season matches. The ordinary requirement that a team's roster, deployment

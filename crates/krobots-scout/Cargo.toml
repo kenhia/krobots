@@ -1,13 +1,13 @@
 [package]
 name = "krobots-scout"
-description = "The XS spec scout's fixed controller (scout-1): league code, written against krobots-api alone."
+description = "The XS spec scout's fixed controller (scout-2): league code, written against krobots-api alone."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 # The api crate only, and nothing else in any dependency table, as for a
-# team (scout controller specification scout-1 §1: "written against
+# team (scout controller specification scout-2 §1: "written against
 # `krobots-api` alone [...] exactly the `View` a team-written controller
 # receives"). The simulator constructs it for every XS spec scout; a team's
 # factory is never asked. crates/krobots-run/tests/boundary.rs fails, from

@@ -145,10 +145,13 @@ fn push_circle(w: &mut Vec<u64>, tag: u64, c: &Circle) {
     w.push(c.radius.to_bits());
 }
 
-/// The threat positions (§4): "When keep-away is enabled, the threat set is
-/// every contact whose latest observation reports it active (protected or
-/// not) on a tick `s` with `0 ≤ t − s < AGE`. A threat's position is its
-/// last observed centre, never extrapolated."
+/// The threat positions (§4, `scout-2` [Ken]): "When keep-away is enabled,
+/// the threat set consists of every contact whose latest ordinary
+/// observation reports an active enemy, protected or not, of an observed
+/// size class other than XS, on a tick `s` with `0 ≤ t − s < AGE`. When
+/// keep-away is disabled the threat set is empty. A threat's position is
+/// its last observed centre, never extrapolated." The XS exclusion applies
+/// only here: a stunned XS contact is still a blocker ([`World::new`]).
 pub(crate) fn threats(view: &View, keep_away: bool) -> Vec<Vec2> {
     if !keep_away {
         return Vec::new();
@@ -157,7 +160,12 @@ pub(crate) fn threats(view: &View, keep_away: bool) -> Vec<Vec2> {
     view.picture
         .contacts
         .iter()
-        .filter(|c| matches!(c.state, UnitState::Active { .. }) && t >= c.tick && t - c.tick < AGE)
+        .filter(|c| {
+            matches!(c.state, UnitState::Active { .. })
+                && c.size != SizeClass::XS
+                && t >= c.tick
+                && t - c.tick < AGE
+        })
         .map(|c| c.pos)
         .collect()
 }

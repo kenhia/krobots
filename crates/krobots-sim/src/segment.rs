@@ -726,7 +726,7 @@ pub struct Failure {
     pub gate: u32,
     /// The failed program's name: the team program's, if its
     /// identification succeeded, or the fixed scout controller's released
-    /// version (`scout-1`) for a league failure.
+    /// version (`scout-2`) for a league failure.
     pub program: Option<String>,
     /// A league failure: the fixed scout controller failed, not team code
     /// (ruleset v12 §8 [council], sprint 007 checkpoint 1 ruling 3): "It is

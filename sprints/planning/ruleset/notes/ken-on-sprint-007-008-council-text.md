@@ -31,6 +31,10 @@ involvement). They stay [council].
 > encountered without discussing which team encountered it (we may choose
 > not to if such disclosure reveals a novel tactic/strategy)
 
+Ken on the additions (results do not count, a spec-unit fix gets a new
+version, teams may fix code between pre-season matches, failure-record
+access): "Accept additions"
+
 ## On clarification 4: keep-away and enemy scouts
 
 > Accept...but, I would code the scout so it only does "keep-away" from non
@@ -42,6 +46,10 @@ involvement). They stay [council].
 Claude did not push back: keep-away from an unarmed unit protects nothing,
 does not hide the scout (it senses to 200 m and keeps 160 m), and lets a
 team herd an opponent's scouts with a scout of its own.
+
+Ken, asked to confirm it as released scout-2 behaviour ("Do you confirm
+keep-away ignoring enemy scouts as the released scout-2 behaviour?"):
+"Confirm scout-2"
 
 ## On clarification 6: a scouts-only third team
 
