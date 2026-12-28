@@ -9,8 +9,8 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
 | claude | shared | development | 6 | 0 | 0 | 576 | 0 | 0 | 2607567 | 0.02 | 0.11 and 3 unknown | 24124 |
-| claude | shared | reproduction | 6 | 0 | 0 | 1826 | 0 | 0 | 8314563 | 0.07 and 1 unknown | 0.64 and 1 unknown | 27983 |
-| **All** |  |  | 13 | 0 | 0 | 3938 | 0 | 0 | 17939479 | 0.15 and 1 unknown | 1.32 and 4 unknown | 27072 |
+| claude | shared | reproduction | 7 | 0 | 0 | 1922 | 0 | 0 | 8745415 | 0.07 and 1 unknown | 0.67 and 1 unknown | 28171 |
+| **All** |  |  | 14 | 0 | 0 | 4034 | 0 | 0 | 18370331 | 0.15 and 1 unknown | 1.35 and 4 unknown | 27177 |
 
 ## By machine and load
 
@@ -20,7 +20,7 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | desktop-20-threads | 1 of 20 | hand | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | unknown | unknown | none |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 7 | 0 | 0 | 3648 | 0 | 0 | 16661805 | 0.13 | 1.29 | 27903 |
+| desktop-20-threads | 10 of 20 | harness | 8 | 0 | 0 | 3744 | 0 | 0 | 17092657 | 0.13 | 1.32 | 28001 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.
@@ -32,7 +32,7 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 
 ## Held-out exposure
 
-No run has seen held-out seeds.
+No run is known to have seen held-out seeds.
 
 ## Corrections: 1
 
@@ -40,7 +40,7 @@ No run has seen held-out seeds.
 | --- | --- |
 | claude | 1 |
 
-Every entry that was superseded, oldest first within its run. Only the last form of a run counts above.
+Every entry that was superseded, oldest first within its run. Only the last form of a run counts above. For a run that saw held-out seeds, that is its corrected costs with the work it last reported itself.
 
 | Superseded | What it said | Reason | Replaced by | What it says | By | When |
 | --- | --- | --- | --- | --- | --- | --- |
