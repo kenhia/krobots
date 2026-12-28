@@ -253,6 +253,11 @@ run into a held-out one (that work is imported as itself); an imported
 reproduction must name its parent, or its exposure could not be seen; and work
 reported by a run after it was corrected is flagged in the totals.
 
+The first real correction is already in the ledger. The builder mistyped the
+arguments of the matrix that checks this change, which played another schedule
+of 192 segments under the label of a reproduction. It is corrected to
+development work with no parent; its cost still counts.
+
 ## Follow-up
 
 - **korg:5670:** what the engine may record, without it entering the live

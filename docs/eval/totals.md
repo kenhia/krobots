@@ -8,9 +8,9 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | Author | Team | Purpose | Runs | Errors | Unfinished | Segments completed | Failed | Interrupted | Ticks | Machine hours | Worker hours | Segments an hour |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
-| claude | shared | development | 5 | 0 | 0 | 384 | 0 | 0 | 1703868 | 0.02 | 0.05 and 3 unknown | 21903 |
-| claude | shared | reproduction | 5 | 0 | 0 | 1730 | 0 | 0 | 7883711 | 0.06 and 1 unknown | 0.61 and 1 unknown | 27901 |
-| **All** |  |  | 11 | 0 | 0 | 3650 | 0 | 0 | 16604928 | 0.14 and 1 unknown | 1.23 and 4 unknown | 26864 |
+| claude | shared | development | 6 | 0 | 0 | 576 | 0 | 0 | 2607567 | 0.02 | 0.11 and 3 unknown | 24124 |
+| claude | shared | reproduction | 6 | 0 | 0 | 1826 | 0 | 0 | 8314563 | 0.07 and 1 unknown | 0.64 and 1 unknown | 27983 |
+| **All** |  |  | 13 | 0 | 0 | 3938 | 0 | 0 | 17939479 | 0.15 and 1 unknown | 1.32 and 4 unknown | 27072 |
 
 ## By machine and load
 
@@ -20,12 +20,28 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | desktop-20-threads | 1 of 20 | hand | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | unknown | unknown | none |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 5 | 0 | 0 | 3360 | 0 | 0 | 15327254 | 0.12 | 1.20 | 27735 |
+| desktop-20-threads | 10 of 20 | harness | 7 | 0 | 0 | 3648 | 0 | 0 | 16661805 | 0.13 | 1.29 | 27903 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.
 - **Failed** segments are failed runs of a team's program: played, but without a result.
-- **Rows entered by hand** come from `krobots-eval import`. Their times were taken by hand or not at all, so they must not inform the medium-load estimate. Use the harness's rows for that.
+- **Rows entered by hand** come from `krobots-eval import`, or are runs whose figures were corrected. Their times were taken by hand or not at all, so they must not inform the medium-load estimate. Use the harness's rows for that.
 - **Unknown** counts the runs whose time nobody measured. They are in no hours and no rate.
 - **Machine hours** are wall time. **Worker hours** add up the time every worker spent playing.
 - **Segments an hour** is completed and failed segments over machine hours. A segment's cost varies several times over with the rosters, so compare ticks and hours too.
+
+## Held-out exposure
+
+No run has seen held-out seeds.
+
+## Corrections: 1
+
+| Corrected by | Corrections |
+| --- | --- |
+| claude | 1 |
+
+Every entry that was superseded, oldest first within its run. Only the last form of a run counts above.
+
+| Superseded | What it said | Reason | Replaced by | What it says | By | When |
+| --- | --- | --- | --- | --- | --- | --- |
+| 20261228T104317Z-3cb75436-38584-0 | claude, shared, reproduction, "small matrix with correction records", repeats 20261228T101800Z-10d21784-40812-0; build d9a7230622ec; complete: 192 completed, 0 failed, 0 interrupted, 903699 ticks; desktop-20-threads, 10 workers of 20, wall 22841 ms, workers 221491 ms | Entered as a reproduction of the 96-segment matrix, but its arguments were mistyped: it played a different 192-segment schedule and reproduces nothing | correction-20261228T104404Z-40812-0 | claude, shared, development, "mistyped small matrix, 192 segments (output now in eval/out/small-d9a7230-192)"; build d9a7230622ec; complete: 192 completed, 0 failed, 0 interrupted, 903699 ticks; desktop-20-threads, 10 workers of 20, wall 22841 ms, workers 221491 ms | claude | 2026-12-28T10:44:04Z |
