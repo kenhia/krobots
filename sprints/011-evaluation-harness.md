@@ -141,7 +141,7 @@ gave the same bytes on Linux x86-64. Claude and Astra agree on all of it.
   the baselines). Opening orders, later refusals, final contenders and the
   bonus's recipient are written. `krobots-eval records` writes one scheduled
   segment's complete records; a replay of a baseline segment gave the same
-  final state hash.
+  final state hash. (That replay was not in the ledger; see B2 below.)
 - **A6.** Existing output is refused, never replaced. Work is counted as it is
   played, not as it is written. The thread test now has 64 segments, so 64
   threads do start; it compares all four output files and includes a program
@@ -171,17 +171,45 @@ with 10 jobs of 20 logical processors, build `6e4d816dd0bd`. Primary figure,
 pooled round margin, full minus opening-only: +237.9 [-11.9, 487.6] against
 Wanderer and +766.9 [374.8, 1159.1] against full Hunter.
 
-## Questions for later (engine measurements this sprint did not add)
+### Checkpoint 2 review
 
-- **Lob credit from contacts that scouts supplied.** The engine records hits
-  and the contact a lob was aimed at, but not which unit first supplied a
-  contact or was keeping it current when the lob was launched. That would
-  need the observer recorded with each contact, on the engine's side only: it
-  must never enter a team's picture.
-- **Two or more units engaging one enemy within 20 ticks.** Hits name their
-  target, so concentrated *hits* can be counted today. Concentrated *fire*
-  cannot: a beam that missed or was blocked has no recorded intended target.
-  It needs the controller's chosen contact recorded with each firing request.
+Revise ([Astra's review](planning/ruleset/reviews/s011-cp2-astra.md),
+[brief](planning/ruleset/reviews/s011-cp2-brief.md)). The experiment, the
+scoring and the statistics are sound: Astra recomputed all 152 baseline
+estimates and all 199 critical values, and the 96-segment matrix gave the same
+bytes on Linux. The ledger and the admission of seeds were not.
+
+- **B1.** `totals --out` could replace a ledger with Markdown. It now writes
+  only `.md` files, and replaces only a file that `totals` made, by its first
+  line.
+- **B2.** `records` played without entering the ledger. It is now a run like
+  any other, and checks its destination before it plays. A reproduction must
+  name the run it repeats. The unrecorded replay of a baseline segment is
+  imported, its cost unknown.
+- **B3.** `run` and `replay` check the seeds they are about to play
+  themselves, before they create anything; the library used to trust its
+  caller. The build script watches the held-out list and every crate's
+  `Cargo.toml`.
+- **B4.** Progress lines come from a clock, not from delivery in order. A test
+  stalls the first segments and finds the others in the ledger.
+- **B5.** An import names its batch, and the same name is refused twice, in
+  one ledger or several. Costs may be `unknown`. The checkpoint 1 import was
+  wrong twice: one of its three runs used 3 threads, not 10, and two of them
+  were build `4c99ebd`, not `620d9e9`. It is now three entries, with the
+  measured wall times and unknown worker times. The one mistaken line was
+  taken out of the ledger by hand. Rows entered by hand are marked in the
+  totals and must not inform the medium-load estimate.
+- **B6.** Comparison rows name the changing entrant and both pairings.
+- **B7.** A writer locks the ledger from before its write until it is on disk.
+
+The baselines were played again on the fixed build, for the new layout of the
+summary. The figures are the same.
+
+## Follow-up
+
+- **korg:5670:** what the engine may record, without it entering the live
+  team picture, to measure scout-supplied lob credit and concentrated fire.
+- **korg:5666, for Ken:** the league-round wording in ruleset §1.
 
 ## Repaired in passing
 
@@ -194,6 +222,6 @@ Wanderer and +766.9 [374.8, 1159.1] against full Hunter.
 
 ## State
 
-Checkpoint 2: `just check` on Windows, 590 passed, 0 failed, 1 ignored (the
-scout benchmark). The held-out list has not been run. Waiting for review and
-the overseer's clearance to ship.
+Checkpoint 2 fixes: `just check` on Windows, 597 passed, 0 failed, 1 ignored
+(the scout benchmark). The held-out list has not been run. Waiting for review
+and the overseer's clearance to ship.

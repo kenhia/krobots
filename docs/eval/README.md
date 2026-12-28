@@ -10,9 +10,9 @@ What `krobots-eval` has measured. How it works and how to run it is in
 
 ## Baselines, 2026-12-28
 
-Build `6e4d816dd0bd`; 32 development seeds, all three Crossroads gate pairs,
+Build `09b76a90ade4`; 32 development seeds, all three Crossroads gate pairs,
 both assignments: 1536 segments, 7,017,349 ticks, none failed. All teams have
-the Balanced roster. It took 202.8 s with 10 segments at once on a desktop
+the Balanced roster. It took 201.1 s with 10 segments at once on a desktop
 with 20 logical processors, about 27,000 segments an hour.
 
 What Hunter's coaching adds, pooled over the gate pairs (mean over seeds and
@@ -33,13 +33,57 @@ Reading it:
 - **Wanderer is too weak an opponent for placement points.** Every variant of
   Hunter wins nearly every round against it, so there is no room for points
   to improve. Measure new teams against stronger opponents too.
-- **Gate pairs differ.** Against full Hunter on gates 1-2, the longest
-  approach, the uncoached Hunter does better than either coached variant; on
-  1-3 and 2-3 full is ahead of it on margin. The pooled figure hides that.
+- **Much of the gain against full Hunter comes through the survivor bonus:**
+  of +766.9 in round margin, +256.5 is combat.
+- **Gate pairs differ, and so do assignments.** See the next section.
 - **Hunter's autonomous variant is a control for the harness, not a measure
   of competent autonomous play** (Astra). Without orders its armed units hold
-  near their deployment pads and its scouts get no destinations. Its good
-  showing on 1-2 may only mean that waiting is a sound answer to an attacker
-  who has far to come; nothing here tests that.
+  near their deployment pads and its scouts get no destinations.
 - These are development seeds, and the table holds many comparisons over the
   same ones. Treat them as a baseline, not as evidence for a claim.
+
+### Autonomous Hunter against full Hunter, by gate and assignment
+
+Mean segment margin, autonomous minus full, 32 segments in each cell:
+
+| Gates | Listed | Swapped |
+| --- | --- | --- |
+| 1-2 | +192.1 (autonomous at gate 1) | +191.4 (autonomous at gate 2) |
+| 1-3 | +116.8 (autonomous at gate 1) | -598.4 (autonomous at gate 3) |
+| 2-3 | +250.8 (autonomous at gate 2) | -1147.4 (autonomous at gate 3) |
+
+- **On gates 1-2 autonomous Hunter won all 64 segments.** Every one reached
+  the tick limit and none awarded a survivor bonus, so the whole margin is
+  combat. It launched 865 lobs against 87, and full Hunter earned no hostile
+  credit in 30 of the 64.
+- **On 1-3 and 2-3 the result reverses with the assignment.** Autonomous
+  Hunter is ahead on average except when it stands at gate 3.
+- So the cause is open. Look at firing opportunities and approach geometry
+  before putting it down to travel distance.
+
+## Plan for the council teams' experiment
+
+Agreed by Claude and Astra
+([review](../../sprints/planning/ruleset/reviews/s011-cp2-astra.md),
+section 6).
+
+| Opponent | Purpose |
+| --- | --- |
+| The other council team's full variant | primary competitive comparison |
+| Full Hunter, Balanced | primary common reference |
+| Autonomous Hunter, Balanced | defensive stress test |
+| Both council teams' autonomous and opening-only variants | cross-team controls and self-play |
+| Wanderer | sanity floor |
+
+- **Headline, for each council team:** full minus opening-only, once against
+  the other team's full variant and once against full Hunter. Report paired
+  margin, placement and combat margin, with the survivor bonus's share
+  visible. Show every gate pair and both assignments beside the equally
+  weighted pooled result.
+- **Both teams need competent autonomous controllers.** Otherwise the
+  experiment measures the cost of withholding essential instructions.
+- **Freeze programs, rosters, opponents and comparisons together** before any
+  of the 100 held-out seeds is played.
+- **A failed program disqualifies the affected headline** from a clean claim.
+  The harness still reports the complete cases, for diagnosis only;
+  otherwise failing selectively would improve the estimate.
