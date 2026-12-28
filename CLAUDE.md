@@ -79,8 +79,9 @@ whose keep-away ignores extra-small contacts (enemy scouts); and sprint 010
 made results the same on every machine (`krobots_api::maths`, version
 `krobots-maths-1`, recorded with every result); and sprint 011 built the
 evaluation harness, `krobots-eval`, which measures what a team's coach adds
-and counts every run. Next: the council's first two teams, iterating the viewer's look
-with Ken, per-team fog-of-war views, the inset map, and the box score
+and counts every run. Next: the council's first two teams, one by Claude and
+one by Astra, measured with the harness. After them: iterating the viewer's
+look with Ken, per-team fog-of-war views, the inset map, and the box score
 (work item 5574).
 The ruleset is draft v12 and the numbers are ref-12 (Ken's rulings of
 2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
@@ -203,7 +204,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
   and `crates/krobots-eval/README.md` say how. **Never run
   `eval/seeds/heldout-100.txt`** before the programs are frozen. Segments
   played with other tools while working up a team are entered with
-  `krobots-eval import`.
+  `krobots-eval import`. Never edit the ledger: `krobots-eval correct` puts an
+  entry right.
 - `just bench-scouts` runs the scout benchmark (scout-2 §12, ten scouts a
   team, release build) and prints the cost of the scouts' calls.
 - `crates/krobots-run/tests/machines.rs` pins four whole segments (ending,

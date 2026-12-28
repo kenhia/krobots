@@ -295,5 +295,8 @@ agreed.
 ## State
 
 With correction records: `just check` on Windows, 607 passed, 0 failed, 1 ignored
-(the scout benchmark). The held-out list has not been run. Waiting for review
-and the overseer's clearance to ship.
+(the scout benchmark). The held-out list has not been run. Astra's last pass was
+clear with no findings
+([review](planning/ruleset/reviews/s011-cp6-astra.md),
+[brief](planning/ruleset/reviews/s011-cp6-brief.md)), the overseer's checks
+passed on Windows and Linux, and the sprint was cleared to ship.

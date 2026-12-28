@@ -113,7 +113,7 @@ The fuller version of this plan, with what each step has to prove, is
   First figures: [docs/eval/](../../docs/eval/README.md).
 - **Next: the council's first two teams**, one by Claude and one by Astra,
   measured with the harness.
-- **Also next: iterate the look with Ken, the rest of the
+- **After them: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
@@ -142,9 +142,9 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    balanced, scout-and-artillery, fast evasive, ambush, hider.
 8. First council review of play.
 
-Steps 4 and 5 come next, ahead of step 3: since sprint 003 a scored
-segment with shooting plays, so there is something worth watching and
-counting.
+The first two teams of step 7 come next, one by Claude and one by Astra: the
+evaluation harness (sprint 011) can now measure what their coaches add. The rest
+of steps 4 and 5 follows.
 
 ## Later / Ideas
 
