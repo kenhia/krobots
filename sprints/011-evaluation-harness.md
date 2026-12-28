@@ -258,6 +258,25 @@ arguments of the matrix that checks this change, which played another schedule
 of 192 segments under the label of a reproduction. It is corrected to
 development work with no parent; its cost still counts.
 
+### Review of the correction records
+
+Two blocking faults and one lesser one, all fixed
+([Astra's review](planning/ruleset/reviews/s011-cp5-astra.md),
+[brief](planning/ruleset/reviews/s011-cp5-brief.md)). The choices above were
+agreed.
+
+- **D1.** Whether a correction stood could depend on the order the ledgers were
+  read in. `totals` now settles exposure across all of them before it judges
+  any correction. A run that repeats one nobody has is held to its cost, and
+  the totals name it as not known.
+- **D2.** A cost correction made while a held-out run was going froze its work.
+  Now only the costs it changed are applied, over the work the run last
+  reported. If it changed a time and the run went on, the totals say so.
+- **D3.** The reader, not only `import`, refuses a reproduction without a
+  parent.
+- A correction of attribution alone leaves the measured cost, and its place in
+  the load estimate, as they were. That held already; it now has a test.
+
 ## Follow-up
 
 - **korg:5670:** what the engine may record, without it entering the live
@@ -275,6 +294,6 @@ development work with no parent; its cost still counts.
 
 ## State
 
-With correction records: `just check` on Windows, 603 passed, 0 failed, 1 ignored
+With correction records: `just check` on Windows, 607 passed, 0 failed, 1 ignored
 (the scout benchmark). The held-out list has not been run. Waiting for review
 and the overseer's clearance to ship.

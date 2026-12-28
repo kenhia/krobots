@@ -146,15 +146,19 @@ Processes may share a ledger; each locks it while it writes.
   never happened, give `--never-happened` instead. `--supersedes` names the run,
   or the last correction made to it: correcting a correction is allowed, and the
   latest counts. A correction that names anything else is refused, and nothing
-  is written. Wait until a run has stopped before correcting it. `totals` counts
+  is written. Wait until a run has stopped before correcting it;
+  `totals` flags one that went on. `totals` counts
   only the last form of each run, and lists every form with its reason, plus
   the number of corrections by each author.
 - **Held-out exposure cannot be corrected.** A run saw held-out seeds if its
   first line says so. An import has no seeds: it counts as exposed if its
-  purpose is `held-out`, or if it repeats a run that was. Such a run cannot be
-  removed, and only its machine, processors, workers and times can be corrected.
-  `totals` lists all of them. Nor can a correction turn another run into a
-  held-out one; import that work as itself.
+  purpose is `held-out`, or if it repeats a run that was. If the run it repeats
+  is not in the ledger, nobody can tell, and it is treated as exposed. Such a
+  run cannot be removed, and only its machine, processors, workers and times
+  can be corrected; its work is always what it last reported itself. `totals`
+  lists them all, and judges corrections by all the ledgers it is given, in
+  any order. Nor can a correction turn another run into a held-out one; import
+  that work as itself.
 - A line that `totals` cannot use is skipped, and the totals count and list
   what was skipped and why. A run found in two of the ledgers being added
   together is still an error, because its cost would count twice.

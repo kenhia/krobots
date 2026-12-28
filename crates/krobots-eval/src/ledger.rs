@@ -211,14 +211,12 @@ fn gap(held: &str) -> &'static str {
 /// `line`, if a ledger holding `held` can take it: if [`Totals`] would use
 /// it and not skip it.
 pub fn accepted(held: &str, line: Json) -> Result<Json, String> {
-    let read = |text: &str| {
-        let mut t = Totals::default();
-        t.read("ledger", text).map(|()| t.skipped)
-    };
-    let before = read(held)?.len();
-    let after = read(&format!("{held}{}{line}\n", gap(held)))?;
-    match after.get(before) {
-        Some(why) => Err(format!("refused: {why}")),
+    let text = format!("{held}{}{line}\n", gap(held));
+    let mut t = Totals::default();
+    t.read("ledger", &text)?;
+    let last = text.lines().count();
+    match t.skips.iter().find(|s| s.line == last) {
+        Some(skip) => Err(format!("refused: {}", skip.why)),
         None => Ok(line),
     }
 }
@@ -430,7 +428,9 @@ impl Entry {
     /// From an `import` line or a replacement, which hold everything.
     fn whole(v: &Value) -> Result<Self, String> {
         let e = Self::started(v)?.worked(v, word(v, "status")?)?;
-        Purpose::named(&e.purpose)?;
+        if Purpose::named(&e.purpose)? == Purpose::Reproduction && e.parent.is_none() {
+            return Err("a reproduction names the run it repeats".into());
+        }
         Ok(e)
     }
 
@@ -461,6 +461,21 @@ impl Entry {
             workers: cost.workers,
             wall_ms: cost.wall_ms,
             worker_ms: cost.worker_ms,
+            ..self.clone()
+        }
+    }
+
+    /// This entry with the costs that `to` changed from `from`.
+    fn with_cost_changes(&self, from: &Entry, to: &Entry) -> Entry {
+        fn pick<T: PartialEq + Clone>(own: &T, from: &T, to: &T) -> T {
+            if from == to { own } else { to }.clone()
+        }
+        Entry {
+            machine: pick(&self.machine, &from.machine, &to.machine),
+            logical: pick(&self.logical, &from.logical, &to.logical),
+            workers: pick(&self.workers, &from.workers, &to.workers),
+            wall_ms: pick(&self.wall_ms, &from.wall_ms, &to.wall_ms),
+            worker_ms: pick(&self.worker_ms, &from.worker_ms, &to.worker_ms),
             ..self.clone()
         }
     }
@@ -501,8 +516,14 @@ impl Entry {
     }
 }
 
+#[derive(Clone)]
 struct Correction {
+    /// Its line in the run's ledger.
+    line: usize,
     id: String,
+    supersedes: String,
+    /// The original as the ledger had it at that line.
+    then: Entry,
     by: String,
     utc: String,
     reason: String,
@@ -520,26 +541,41 @@ struct Run {
     seeds: Option<Vec<String>>,
     /// Whether that line calls them held out, or any is reserved.
     held_out: bool,
-    /// Each supersedes the one before, and the first the original.
+    /// Which ledger it is in, and the last line there that reports its work.
+    ledger: usize,
+    worked: usize,
+    /// Every correction entered for it, in order.
+    entered: Vec<Correction>,
+    /// Those that keep the rules: each supersedes the one before, and the
+    /// first the original.
     corrections: Vec<Correction>,
+    /// What counts: `None` for a run that never happened.
+    effective: Option<Entry>,
+}
+
+/// What is known of a run and the held-out seeds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Exposure {
+    Seen,
+    NotSeen,
+    /// It repeats a run that is in none of the ledgers.
+    Unknown,
+}
+
+/// A line that was not used.
+#[derive(Clone)]
+struct Skip {
+    ledger: usize,
+    line: usize,
+    why: String,
 }
 
 impl Run {
-    /// What counts: `None` for a run that never happened.
-    fn effective(&self) -> Option<&Entry> {
-        match self.corrections.last() {
-            Some(c) => c.replacement.as_ref(),
-            None => Some(&self.original),
-        }
-    }
-
     /// The last entry anyone gave for it, even if it was then removed.
     fn last_entry(&self) -> &Entry {
         let given = self.corrections.iter().rev();
-        given
-            .filter_map(|c| c.replacement.as_ref())
-            .next()
-            .unwrap_or(&self.original)
+        let given = given.filter_map(|c| c.replacement.as_ref()).next();
+        self.effective.as_ref().or(given).unwrap_or(&self.original)
     }
 
     /// The identity a new correction has to supersede.
@@ -551,7 +587,8 @@ impl Run {
     fn by_hand(&self) -> bool {
         self.imported
             || self
-                .effective()
+                .effective
+                .as_ref()
                 .is_some_and(|e| !e.same_figures(&self.original))
     }
 }
@@ -563,8 +600,12 @@ pub struct Totals {
     runs: BTreeMap<String, Run>,
     /// The run every identity belongs to: a run's own, and its corrections'.
     owner: BTreeMap<String, String>,
-    /// Lines that could not be used: where, and why.
-    pub skipped: Vec<String>,
+    /// The ledgers' names.
+    ledgers: Vec<String>,
+    /// Lines that could not be read, or that make no sense where they are.
+    unusable: Vec<Skip>,
+    /// Those, and the corrections that break a rule.
+    skips: Vec<Skip>,
 }
 
 /// Why a line was not taken.
@@ -581,34 +622,119 @@ impl From<String> for Unusable {
     }
 }
 
-impl Totals {
-    /// Adds one ledger's text. `name` is for messages. A line that cannot be
-    /// used is skipped and noted in `skipped`. The same run in two ledgers is
-    /// an error, so that nothing is counted twice.
-    pub fn read(&mut self, name: &str, text: &str) -> Result<(), String> {
-        let mut here = BTreeSet::new();
-        let mut ended = BTreeSet::new();
-        for (n, line) in (1..).zip(text.lines()) {
-            match self.take(line, &mut here, &mut ended) {
-                Ok(()) => {}
-                Err(Unusable::Skip(why)) => {
-                    self.skipped.push(format!("{name} line {n}: {why}"));
-                }
-                Err(Unusable::Overlap(why)) => return Err(format!("{name} line {n}: {why}")),
+/// Whether a run saw held-out seeds, by its original line. An import names no
+/// seeds: it did if it was for that, or repeats a run that did.
+fn exposure(runs: &BTreeMap<String, Run>, owner: &BTreeMap<String, String>, id: &str) -> Exposure {
+    let mut seen = BTreeSet::new();
+    let mut id = id;
+    while seen.insert(id) {
+        let Some(run) = owner.get(id).and_then(|root| runs.get(root)) else {
+            return Exposure::Unknown;
+        };
+        if run.held_out {
+            return Exposure::Seen;
+        }
+        if run.seeds.is_some() {
+            return Exposure::NotSeen;
+        }
+        if run.original.purpose == Purpose::HeldOut.name() {
+            return Exposure::Seen;
+        }
+        match &run.original.parent {
+            Some(parent) => id = parent,
+            None => return Exposure::NotSeen,
+        }
+    }
+    // Imports that repeat each other.
+    Exposure::Unknown
+}
+
+/// Whether `c` may follow the corrections `run` already has.
+fn judge(
+    root: &str,
+    run: &Run,
+    c: &Correction,
+    exposure: &impl Fn(&str) -> Exposure,
+) -> Result<(), String> {
+    let end = run.end(root);
+    if end != c.supersedes {
+        return Err(format!(
+            "{} is not the end of its chain, which is {end}",
+            c.supersedes
+        ));
+    }
+    let saw = match exposure(root) {
+        Exposure::NotSeen => None,
+        Exposure::Seen => Some("saw held-out seeds"),
+        Exposure::Unknown => {
+            Some("repeats a run that is not here, so it may have seen held-out seeds")
+        }
+    };
+    match (&c.replacement, saw) {
+        (None, Some(saw)) => Err(format!("{root} {saw}, and no correction can remove that")),
+        (Some(e), Some(saw)) if *e != c.then.at_cost_of(e) => Err(format!(
+            "{root} {saw}: only its cost can be corrected (machine, processors, workers, wall \
+             and worker time)"
+        )),
+        // The other way round it would claim an exposure that its original
+        // line does not show, and that nothing would count.
+        (Some(e), None) if e.purpose == Purpose::HeldOut.name() => Err(format!(
+            "a correction cannot make {root} a held-out run; enter that work itself"
+        )),
+        (Some(e), None) if e.parent != run.original.parent => {
+            match e.parent.as_deref().map(exposure) {
+                None | Some(Exposure::NotSeen) => Ok(()),
+                Some(Exposure::Seen) => Err(format!(
+                    "a correction cannot make {root} repeat a held-out run; enter that work itself"
+                )),
+                Some(Exposure::Unknown) => Err(format!(
+                    "the parent it gives {root} is not here, and may have seen held-out seeds"
+                )),
             }
         }
+        _ => Ok(()),
+    }
+}
+
+impl Totals {
+    /// Adds one ledger's text. `name` is for messages. A line that cannot be
+    /// used is skipped and noted. The same run in two ledgers is an error, so
+    /// that nothing is counted twice.
+    ///
+    /// Corrections are judged on everything read so far, afresh each time, so
+    /// the order the ledgers come in decides nothing.
+    pub fn read(&mut self, name: &str, text: &str) -> Result<(), String> {
+        let ledger = self.ledgers.len();
+        self.ledgers.push(name.to_string());
+        let mut here = BTreeSet::new();
+        let mut ended = BTreeSet::new();
+        for (line, content) in (1..).zip(text.lines()) {
+            match self.take(content, (ledger, line), &mut here, &mut ended) {
+                Ok(()) => {}
+                Err(Unusable::Skip(why)) => self.unusable.push(Skip { ledger, line, why }),
+                Err(Unusable::Overlap(why)) => return Err(format!("{name} line {line}: {why}")),
+            }
+        }
+        self.settle();
         Ok(())
+    }
+
+    /// The lines that were not used: where, and why.
+    pub fn skipped(&self) -> Vec<String> {
+        let show = |s: &Skip| format!("{} line {}: {}", self.ledgers[s.ledger], s.line, s.why);
+        self.skips.iter().map(show).collect()
     }
 
     /// `here` holds the identities this ledger has entered, `ended` the runs
     /// whose end it has.
     fn take(
         &mut self,
-        line: &str,
+        content: &str,
+        (ledger, line): (usize, usize),
         here: &mut BTreeSet<String>,
         ended: &mut BTreeSet<String>,
     ) -> Result<(), Unusable> {
-        let v: Value = serde_json::from_str(line).map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(content).map_err(|e| e.to_string())?;
         let record = word(&v, "record")?;
         let id = word(&v, "run")?;
         let new = matches!(record.as_str(), "start" | "import" | "correction");
@@ -641,10 +767,14 @@ impl Totals {
                 self.runs.insert(
                     id.clone(),
                     Run {
+                        effective: Some(original.clone()),
                         original,
                         imported,
                         seeds,
                         held_out,
+                        ledger,
+                        worked: line,
+                        entered: Vec::new(),
                         corrections: Vec::new(),
                     },
                 );
@@ -663,20 +793,13 @@ impl Totals {
                     "unfinished".to_string()
                 };
                 run.original = run.original.clone().worked(&v, status)?;
-                let corrected = !run.corrections.is_empty();
+                run.worked = line;
                 if last {
-                    ended.insert(id.clone());
-                }
-                if corrected {
-                    // The correction still stands, so this must be said.
-                    return Err(format!(
-                        "run {id} went on after it was corrected: correct it again"
-                    )
-                    .into());
+                    ended.insert(id);
                 }
                 return Ok(());
             }
-            "correction" => self.correction(&id, &v, here)?,
+            "correction" => self.correction(&id, &v, line, here)?,
             other => return Err(format!("unknown record {other:?}").into()),
         };
         self.owner.insert(id.clone(), root);
@@ -684,16 +807,30 @@ impl Totals {
         Ok(())
     }
 
-    /// Takes a correction, if it keeps the rules. Returns the run it is of.
+    /// Enters a correction for [`Totals::settle`] to judge. Returns the run
+    /// it is of.
     fn correction(
         &mut self,
         id: &str,
         v: &Value,
+        line: usize,
         here: &BTreeSet<String>,
     ) -> Result<String, String> {
         let supersedes = word(v, "supersedes")?;
+        // It can only name what is already there, so no chain can close on
+        // itself.
+        let root = self
+            .owner
+            .get(&supersedes)
+            .filter(|_| here.contains(&supersedes))
+            .ok_or(format!("{supersedes} is not in this ledger before it"))?
+            .clone();
+        let run = self.runs.get_mut(&root).expect("every owner is a run");
         let correction = Correction {
+            line,
             id: id.to_string(),
+            supersedes,
+            then: run.original.clone(),
             by: word(v, "author")?,
             utc: word(v, "utc")?,
             reason: word(v, "reason")?,
@@ -704,80 +841,68 @@ impl Totals {
                 Some(e.map_err(|e| format!("its replacement: {e}"))?)
             },
         };
-        if correction
-            .replacement
-            .as_ref()
-            .is_some_and(|e| e.purpose == Purpose::Reproduction.name() && e.parent.is_none())
-        {
-            return Err("a reproduction names the run it repeats".into());
-        }
-        // It can only name what is already there, so no chain can close on
-        // itself.
-        let root = self
-            .owner
-            .get(&supersedes)
-            .filter(|_| here.contains(&supersedes))
-            .ok_or(format!("{supersedes} is not in this ledger before it"))?
-            .clone();
-        let run = &self.runs[&root];
-        let end = run.end(&root);
-        if end != supersedes {
-            return Err(format!(
-                "{supersedes} is already superseded; the end of its chain is {end}"
-            ));
-        }
-        let exposed = self.exposed(&root);
-        match &correction.replacement {
-            None if exposed => {
-                return Err(format!(
-                    "{root} saw held-out seeds, and no correction can remove that"
-                ));
-            }
-            Some(e) if exposed && *e != run.original.at_cost_of(e) => {
-                return Err(format!(
-                    "{root} saw held-out seeds: only its cost can be corrected (machine, \
-                     processors, workers, wall and worker time)"
-                ));
-            }
-            // The other way round it would claim an exposure that its
-            // original line does not show, and that nothing would count.
-            Some(e)
-                if !exposed
-                    && (e.purpose == Purpose::HeldOut.name()
-                        || e.parent.as_ref().is_some_and(|p| self.exposed(p))) =>
-            {
-                return Err(format!(
-                    "a correction cannot make {root} a held-out run; enter that work itself"
-                ));
-            }
-            _ => {}
-        }
-        let run = self.runs.get_mut(&root).expect("found above");
-        run.corrections.push(correction);
+        run.entered.push(correction);
         Ok(root)
     }
 
-    /// Whether the run saw held-out seeds, by its original line. An import
-    /// names no seeds: it did if it was for that, or repeats a run that did.
-    fn exposed(&self, id: &str) -> bool {
-        let mut seen = BTreeSet::new();
-        let mut next = Some(id);
-        while let Some(run) = next
-            .filter(|id| seen.insert(id.to_string()))
-            .and_then(|id| self.runs.get(self.owner.get(id)?))
-        {
-            if run.held_out {
-                return true;
+    /// Judges every correction by what all the ledgers say together.
+    fn settle(&mut self) {
+        let mut runs = std::mem::take(&mut self.runs);
+        let exposure: BTreeMap<String, Exposure> = {
+            // Only original lines matter to it.
+            let of = |id: &String| (id.clone(), exposure(&runs, &self.owner, id));
+            self.owner.keys().map(of).collect()
+        };
+        let exposure = |id: &str| exposure.get(id).copied().unwrap_or(Exposure::Unknown);
+        self.skips.clone_from(&self.unusable);
+        for (root, run) in &mut runs {
+            run.corrections.clear();
+            for c in &run.entered {
+                match judge(root, run, c, &exposure) {
+                    Ok(()) => run.corrections.push(c.clone()),
+                    Err(why) => self.skips.push(Skip {
+                        ledger: run.ledger,
+                        line: c.line,
+                        why,
+                    }),
+                }
             }
-            if run.seeds.is_some() {
-                return false;
-            }
-            if run.original.purpose == Purpose::HeldOut.name() {
-                return true;
-            }
-            next = run.original.parent.as_deref();
+            run.effective = match run.corrections.last() {
+                None => Some(run.original.clone()),
+                Some(c) => c.replacement.clone().map(|e| match exposure(root) {
+                    Exposure::NotSeen => e,
+                    // Only its cost was corrected. Its work is what it last
+                    // reported itself, even after the correction.
+                    _ => run.original.with_cost_changes(&c.then, &e),
+                }),
+            };
         }
-        false
+        self.skips.sort_by_key(|s| (s.ledger, s.line));
+        self.runs = runs;
+    }
+
+    fn exposure(&self, id: &str) -> Exposure {
+        exposure(&self.runs, &self.owner, id)
+    }
+
+    /// Runs that reported more work after their last correction, where that
+    /// leaves something wrong.
+    fn went_on(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (id, run) in &self.runs {
+            let Some(c) = run.corrections.last().filter(|c| c.line < run.worked) else {
+                continue;
+            };
+            let times = |e: &Entry| (e.wall_ms, e.worker_ms);
+            if self.exposure(id) == Exposure::NotSeen {
+                out.push(format!("{id}: its later work is not counted"));
+            } else if c.replacement.as_ref().map(times) != Some(times(&c.then)) {
+                out.push(format!(
+                    "{id}: its corrected times leave out its later work"
+                ));
+            }
+        }
+        out
     }
 
     /// Everything that counts, added up.
@@ -788,7 +913,9 @@ impl Totals {
     }
 
     fn effective(&self) -> impl Iterator<Item = (&Run, &Entry)> {
-        self.runs.values().filter_map(|r| Some((r, r.effective()?)))
+        self.runs
+            .values()
+            .filter_map(|r| Some((r, r.effective.as_ref()?)))
     }
 
     fn by<K: Ord>(&self, key: impl Fn(&Run, &Entry) -> K) -> BTreeMap<K, Sum> {
@@ -867,14 +994,23 @@ impl Totals {
         );
         self.show_exposure(&mut out);
         self.show_corrections(&mut out);
-        if !self.skipped.is_empty() {
-            out.push_str(&format!(
-                "\n## Records skipped: {}\n\nThese lines could not be used, and nothing in \
-                 them is counted.\n\n",
-                self.skipped.len()
-            ));
-            for why in &self.skipped {
-                out.push_str(&format!("- {}\n", cell(why)));
+        for (what, note, lines) in [
+            (
+                "Corrected too early",
+                "These runs went on after their last correction. Correct them again.",
+                self.went_on(),
+            ),
+            (
+                "Records skipped",
+                "These lines could not be used, and nothing in them is counted.",
+                self.skipped(),
+            ),
+        ] {
+            if !lines.is_empty() {
+                out.push_str(&format!("\n## {what}: {}\n\n{note}\n\n", lines.len()));
+                for line in lines {
+                    out.push_str(&format!("- {}\n", cell(&line)));
+                }
             }
         }
         out
@@ -886,10 +1022,22 @@ impl Totals {
         let runs: Vec<_> = self
             .runs
             .iter()
-            .filter(|(id, _)| self.exposed(id))
+            .filter(|(id, _)| self.exposure(id) == Exposure::Seen)
             .collect();
+        let unknown = self.runs.keys();
+        let unknown: Vec<String> = unknown
+            .filter(|id| self.exposure(id) == Exposure::Unknown)
+            .map(|id| cell(id))
+            .collect();
+        if !unknown.is_empty() {
+            out.push_str(&format!(
+                "**Not known for {}**, which repeat a run in none of these ledgers: {}.\n\n",
+                unknown.len(),
+                unknown.join(", ")
+            ));
+        }
         if runs.is_empty() {
-            out.push_str("No run has seen held-out seeds.\n");
+            out.push_str("No run is known to have seen held-out seeds.\n");
             return;
         }
         let seeds: BTreeSet<&String> = runs
@@ -930,7 +1078,8 @@ impl Totals {
         }
         out.push_str(
             "\nEvery entry that was superseded, oldest first within its run. Only the last \
-             form of a run counts above.\n\n\
+             form of a run counts above. For a run that saw held-out seeds, that is its \
+             corrected costs with the work it last reported itself.\n\n\
              | Superseded | What it said | Reason | Replaced by | What it says | By | When |\n\
              | --- | --- | --- | --- | --- | --- | --- |\n",
         );
@@ -991,7 +1140,7 @@ pub fn correct(
         let root = root.ok_or(format!("{supersedes} is not in this ledger"))?;
         let run = &entered.runs[root];
         let replacement = change(run.last_entry())?;
-        if replacement.as_ref() == run.effective() {
+        if replacement == run.effective {
             return Err("this changes nothing".into());
         }
         let time = utc(now());
@@ -1064,8 +1213,8 @@ const GENERATED: &str = "<!-- generated by krobots-eval totals -->";
 
 /// Adds up `ledgers` into the Markdown file `out`. Refuses anything that is
 /// not Markdown, any of the ledgers under whatever name, and any file that
-/// [`Totals`] did not generate; a refused file is left as it was. Returns the
-/// lines that were skipped.
+/// [`Totals`] did not generate; a refused file is left as it was. Returns
+/// what a reader should know: lines skipped, and runs to correct again.
 pub fn write_totals(ledgers: &[PathBuf], out: &Path) -> Result<Vec<String>, String> {
     let refuse = |why: &str| Err(format!("--out {}: {why}", out.display()));
     if out.extension().is_none_or(|e| e != "md") {
@@ -1086,7 +1235,10 @@ pub fn write_totals(ledgers: &[PathBuf], out: &Path) -> Result<Vec<String>, Stri
     }
     let totals = total(ledgers)?;
     std::fs::write(out, totals.markdown()).map_err(|e| format!("{}: {e}", out.display()))?;
-    Ok(totals.skipped)
+    let skipped = totals.skipped().into_iter().map(|s| format!("skipped {s}"));
+    let went_on = totals.went_on().into_iter();
+    let went_on = went_on.map(|s| format!("corrected too early: {s}"));
+    Ok(skipped.chain(went_on).collect())
 }
 
 /// Adds up `ledgers`.
@@ -1164,7 +1316,7 @@ mod tests {
     fn skipped(lines: &[String]) -> (Vec<String>, Sum) {
         let mut t = Totals::default();
         t.read("l", &lines.join("\n")).unwrap();
-        (t.skipped.clone(), t.all())
+        (t.skipped(), t.all())
     }
 
     #[test]
@@ -1231,7 +1383,7 @@ mod tests {
         // Left out is not the same as unknown.
         let short = import("c", "1", "1").replace("\"worker_ms\":null", "\"x\":1");
         t.read("four", &short).unwrap();
-        assert!(t.skipped[0].contains("no worker_ms"), "{:?}", t.skipped);
+        assert!(t.skipped()[0].contains("no worker_ms"), "{:?}", t.skipped());
     }
 
     fn entry(completed: u64) -> Entry {
@@ -1332,7 +1484,10 @@ mod tests {
         ];
         let with = |more: &[String]| skipped(&[&base[..], more].concat());
         for (bad, why) in [
-            (vec![correction("c2", "a", None)], "end of its chain is c1"),
+            (
+                vec![correction("c2", "a", None)],
+                "end of its chain, which is c1",
+            ),
             (
                 vec![correction("c2", "zz", None)],
                 "zz is not in this ledger",
@@ -1367,18 +1522,29 @@ mod tests {
             assert_eq!((sum.runs, sum.completed), (1, 5));
         }
         // Work reported after a correction is not silently lost.
-        let (skips, sum) = skipped(&[
+        let mut lines = vec![
             start("a", "x"),
             correction("c", "a", Some(entry(5))),
             work("end", "a", "complete", 9),
-        ]);
-        assert!(skips[0].contains("went on after it was corrected"));
-        assert_eq!(sum.completed, 5);
+        ];
+        let read = |lines: &[String]| {
+            let mut t = Totals::default();
+            t.read("l", &lines.join("\n")).unwrap();
+            assert_eq!(t.skipped(), Vec::<String>::new());
+            t
+        };
+        let t = read(&lines);
+        assert_eq!(t.all().completed, 5);
+        assert!(t.markdown().contains("## Corrected too early: 1"));
+        // Until it is corrected again.
+        lines.push(correction("d", "c", Some(entry(9))));
+        assert_eq!(read(&lines).all().completed, 9);
+        assert!(!read(&lines).markdown().contains("too early"));
         // A correction reaches only into its own ledger.
         let mut t = Totals::default();
         t.read("one", &base[..2].join("\n")).unwrap();
         t.read("two", &correction("c1", "a", None)).unwrap();
-        assert_eq!((t.skipped.len(), t.all().runs), (1, 1));
+        assert_eq!((t.skipped().len(), t.all().runs), (1, 1));
     }
 
     #[test]
@@ -1416,10 +1582,15 @@ mod tests {
             }
             let mut t = Totals::default();
             t.read("l", &lines.join("\n")).unwrap();
-            assert_eq!(t.skipped, Vec::<String>::new());
+            assert_eq!(t.skipped(), Vec::<String>::new());
             let was = t.runs[id].original.clone();
             let runs = t.all().runs;
-            let seen = |t: &Totals| t.runs.keys().filter(|r| t.exposed(r)).count() as u64;
+            let seen = |t: &Totals| {
+                t.runs
+                    .keys()
+                    .filter(|r| t.exposure(r) == Exposure::Seen)
+                    .count() as u64
+            };
             assert_eq!(seen(&t), runs);
             for (n, bad) in [
                 None,
@@ -1466,7 +1637,7 @@ mod tests {
             lines.push(correction("c", id, Some(cost)));
             let mut t = Totals::default();
             t.read("l", &lines.join("\n")).unwrap();
-            assert_eq!(t.skipped, Vec::<String>::new());
+            assert_eq!(t.skipped(), Vec::<String>::new());
             assert_eq!((t.all().runs, seen(&t)), (runs, runs));
             let shown = t.markdown();
             assert!(
@@ -1488,6 +1659,172 @@ mod tests {
             skips[0].contains("cannot make a a held-out run"),
             "{skips:?}"
         );
+    }
+
+    /// `line` as a start on seeds of this kind.
+    fn on_seeds(line: String, kind: &str) -> String {
+        let more = format!("{{\"seeds\":[\"5\"],\"seed_kind\":\"{kind}\",");
+        line.replacen('{', &more, 1)
+    }
+
+    fn import(id: &str, e: Entry) -> String {
+        let mut line = vec![("record", Json::text("import")), ("run", Json::text(id))];
+        line.extend(e.fields());
+        Json::object(line).to_string()
+    }
+
+    fn repeats(parent: &str) -> Entry {
+        Entry {
+            purpose: "reproduction".into(),
+            parent: Some(parent.into()),
+            ..entry(4)
+        }
+    }
+
+    #[test]
+    fn the_order_of_the_ledgers_decides_nothing() {
+        let cost = Entry {
+            wall_ms: Some(5),
+            ..repeats("p")
+        };
+        let read = |ledgers: &[&String]| {
+            let mut t = Totals::default();
+            // Named for what they hold, so that only the order differs.
+            for l in ledgers {
+                t.read(if l.contains("import") { "b" } else { "a" }, l)
+                    .unwrap();
+            }
+            t
+        };
+        for (kind, change, stands, alone) in [
+            ("held-out", None, false, false),
+            ("held-out", Some(entry(4)), false, false),
+            ("held-out", Some(cost.clone()), true, true),
+            // Its parent turns out to be ordinary. On its own that cannot be
+            // known, and it is kept to its cost.
+            ("development", None, true, false),
+            ("development", Some(cost), true, true),
+        ] {
+            let parent = on_seeds(start("p", "x"), kind);
+            let child = [import("i", repeats("p")), correction("c", "i", change)].join("\n");
+            let one = read(&[&parent, &child]);
+            let two = read(&[&child, &parent]);
+            assert_eq!(one.markdown(), two.markdown());
+            assert_eq!(one.skipped().is_empty(), stands, "{:?}", one.skipped());
+            let seen = |t: &Totals, id: &str| t.exposure(id) == Exposure::Seen;
+            for t in [&one, &two] {
+                assert_eq!(t.runs["i"].corrections.len(), usize::from(stands));
+                assert_eq!(seen(t, "i"), kind == "held-out");
+            }
+            let on_its_own = read(&[&child]);
+            assert_eq!(on_its_own.skipped().is_empty(), alone);
+            assert!(on_its_own.markdown().contains("**Not known for 1**"));
+            // And the same is refused before it is written.
+            let (held, line) = child.split_once('\n').unwrap();
+            assert_eq!(accepted(held, Json::Raw(line.into())).is_ok(), alone);
+        }
+        // Nor can a correction claim a parent that nobody can look up.
+        let e = accepted(
+            &import("i", entry(4)),
+            Json::Raw(correction("c", "i", Some(repeats("p")))),
+        );
+        assert!(e.unwrap_err().contains("may have seen held-out seeds"));
+    }
+
+    #[test]
+    fn a_held_out_runs_work_is_what_it_last_reported() {
+        let mut lines = vec![
+            on_seeds(start("a", "x"), "held-out"),
+            work("progress", "a", "", 4).replace("1800000", "1000"),
+        ];
+        let read = |lines: &[String]| {
+            let mut t = Totals::default();
+            t.read("l", &lines.join("\n")).unwrap();
+            assert_eq!(t.skipped(), Vec::<String>::new());
+            t
+        };
+        let then = read(&lines).runs["a"].original.clone();
+        let machine = Entry {
+            machine: "laptop".into(),
+            ..then.clone()
+        };
+        lines.push(correction("c", "a", Some(machine.clone())));
+        lines.push(work("end", "a", "complete", 9));
+        // The machine as corrected; the work, and the time nobody corrected,
+        // from the end line.
+        let t = read(&lines);
+        let e = t.runs["a"].effective.clone().unwrap();
+        assert_eq!((e.machine.as_str(), e.completed), ("laptop", 9));
+        assert_eq!(
+            (e.status.as_str(), e.wall_ms),
+            ("complete", Some(1_800_000))
+        );
+        assert_eq!(t.went_on(), Vec::<String>::new());
+        // A time that was corrected stands, and is flagged.
+        lines[2] = correction(
+            "c",
+            "a",
+            Some(Entry {
+                wall_ms: Some(7),
+                ..machine
+            }),
+        );
+        let t = read(&lines);
+        assert_eq!((t.all().completed, t.all().wall_ms), (9, 7));
+        assert!(t.went_on()[0].contains("its corrected times"));
+        // Correcting it again starts from the work it ended with.
+        let again = Entry {
+            wall_ms: Some(8),
+            ..t.runs["a"].last_entry().clone()
+        };
+        lines.push(correction("d", "c", Some(again)));
+        let t = read(&lines);
+        assert_eq!((t.all().completed, t.all().wall_ms), (9, 8));
+        assert_eq!(t.went_on(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn an_imported_reproduction_names_its_parent() {
+        let orphan = Entry {
+            parent: None,
+            ..repeats("p")
+        };
+        for lines in [
+            vec![import("i", orphan.clone())],
+            vec![import("i", entry(4)), correction("c", "i", Some(orphan))],
+        ] {
+            let (skips, sum) = skipped(&lines);
+            assert_eq!(skips.len(), 1);
+            assert!(skips[0].contains("a reproduction names"), "{skips:?}");
+            assert_eq!(sum.runs, lines.len() as u64 - 1);
+        }
+    }
+
+    #[test]
+    fn changing_only_whose_it_was_keeps_the_measured_cost() {
+        let lines = [start("a", "x"), work("end", "a", "complete", 4)];
+        let was = skipped(&lines).1;
+        let theirs = Entry {
+            author: "astra".into(),
+            team: "y".into(),
+            purpose: "development".into(),
+            label: "m".into(),
+            build: Some("b".into()),
+            ..entry(4)
+        };
+        let mut t = Totals::default();
+        let c = correction("c", "a", Some(theirs));
+        t.read("l", &[&lines[..], &[c]].concat().join("\n"))
+            .unwrap();
+        assert_eq!(t.all(), was);
+        let shown = t.markdown();
+        assert!(shown.contains("| astra | y | development | 1 |"), "{shown}");
+        // Still the harness's own measurement, so it informs the estimate.
+        assert!(
+            shown.contains("| desk | 10 of 20 | harness | 1 |"),
+            "{shown}"
+        );
+        assert!(!shown.contains("| hand |"));
     }
 
     /// On the committed held-out list. It is only named here, never played.

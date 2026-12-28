@@ -450,7 +450,7 @@ fn totals(args: Args) -> Result<(), String> {
     match args.maybe("out")? {
         Some(out) => {
             for why in write_totals(&ledgers, Path::new(out))? {
-                eprintln!("skipped {why}");
+                eprintln!("{why}");
             }
             Ok(())
         }
