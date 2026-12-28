@@ -5,4 +5,5 @@
 //! go there.
 
 pub mod hunter;
+pub mod switchback;
 pub mod wanderer;

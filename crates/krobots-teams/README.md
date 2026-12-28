@@ -24,6 +24,7 @@ and their transcripts may be checked for it.
 | --- | --- | --- |
 | Wanderer | test team: patrols a ring, shoots whatever is in range; no coach | [`src/internal/wanderer/`](src/internal/wanderer/README.md) |
 | Hunter | test team: a coached pack that hunts the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
+| Switchback | two mobile beam groups with armed Lookouts and a reserve | [`src/internal/switchback/`](src/internal/switchback/README.md) |
 
 A team's XS spec scouts are not driven by its own code: every one runs the
 league's fixed controller, `scout-2`, which the team steers only with its
@@ -49,11 +50,12 @@ crates/krobots-teams/
         README.md
       wanderer/        a test team without a coach
       hunter/          a test team with a coach and a group helper
+      switchback/      a council competition team
     <model_tag>_<team_name>/   one folder per manager's team (none yet)
 ```
 
 - **`internal/`** holds what the council (Claude and Astra) builds for
-  everyone: the test teams today, and canned unit controllers in
+  everyone: the test teams, council competition teams and canned unit controllers in
   `internal/units/` once there are any.
 - **One folder per team.** A team folder holds a `README.md`, a `mod.rs`
   with the team program (the type that implements `TeamProgram`), a file

@@ -200,8 +200,30 @@ pub fn is_diagnostic(name: &str) -> bool {
     name == "Unarmed wall"
 }
 
-/// Every roster in §9.3 to §9.5, in the document's order: the §9.5 table
-/// (Armed wall last), then the diagnostic Unarmed wall below it.
+/// Switchback's competition roster, in deployment order (sprint 013).
+fn switchback() -> Roster {
+    let lookout = design(
+        "Lookout",
+        Chassis::M,
+        vec![
+            Part::new(D2),
+            Part::new(P2),
+            Part::new(B2),
+            Part::sensor(S2, Mount::Front),
+        ],
+    );
+    Roster::from_groups(
+        "Switchback",
+        vec![
+            (2, lookout.clone()),
+            (2, twin_beam_runner()),
+            (2, lookout),
+            (3, twin_beam_runner()),
+        ],
+    )
+}
+
+/// The §9.3 to §9.5 rosters in document order, followed by named team rosters.
 pub fn rosters() -> Vec<Roster> {
     vec![
         balanced(),
@@ -213,6 +235,7 @@ pub fn rosters() -> Vec<Roster> {
         full_mixed(),
         armed_wall(),
         unarmed_wall(),
+        switchback(),
     ]
 }
 
@@ -255,7 +278,7 @@ mod tests {
     }
 
     /// ref-6 §9.3 to §9.5: name, units, total, standard-unit spend.
-    const ROSTER_TABLE: [(&str, usize, u32, u32); 9] = [
+    const ROSTER_TABLE: [(&str, usize, u32, u32); 10] = [
         ("Balanced", 11, 972, 257),
         ("Swarm", 19, 999, 180),
         ("Twin-beam swarm", 13, 990, 30),
@@ -265,6 +288,7 @@ mod tests {
         ("Full mixed", 24, 997, 300),
         ("Armed wall", 24, 927, 0),
         ("Unarmed wall", 24, 912, 0),
+        ("Switchback", 9, 988, 0),
     ];
 
     #[test]
@@ -286,7 +310,7 @@ mod tests {
     /// with equal totals or a reordering is caught.
     #[test]
     fn every_roster_has_the_documented_composition_in_order() {
-        let want: [&[(usize, &str)]; 9] = [
+        let want: [&[(usize, &str)]; 10] = [
             &[
                 (4, "XS scout"),
                 (1, "Trooper"),
@@ -302,6 +326,12 @@ mod tests {
             &[(10, "XS scout"), (11, "Minimum armed"), (3, "Minimum unit")],
             &[(23, "Minimum unit"), (1, "Minimum armed")],
             &[(24, "Minimum unit")],
+            &[
+                (2, "Lookout"),
+                (2, "Twin-beam runner"),
+                (2, "Lookout"),
+                (3, "Twin-beam runner"),
+            ],
         ];
         let rules = Rules::ref9();
         let all = rosters();
