@@ -12,7 +12,8 @@ use krobots_run::Status;
 use std::collections::BTreeMap;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// What was played, whether or not its results were kept.
@@ -70,15 +71,27 @@ pub fn play_job(schedule: &Schedule, job: &Job) -> SegmentRecord {
     SegmentRecord::of(schedule, job, &s)
 }
 
+/// What [`play`] tells its caller.
+pub enum Step<'a> {
+    /// The next segment in the schedule's order.
+    Segment(Box<SegmentRecord>),
+    /// Time has passed: this is what has been played, whether or not it has
+    /// been handed on.
+    Tick(&'a Work),
+}
+
 /// Plays every job on up to `threads` threads (never more than there are
-/// jobs), handing each result to `sink` in the schedule's order as soon as
-/// it and all before it are in, with the work done by then. Stops early if `sink` fails or the simulator
-/// itself panics; a team program's panic is a failed run, which is a result
-/// like any other. Always says what was played.
+/// jobs). Hands each result to `sink` in the schedule's order as soon as it
+/// and all before it are in, and the work so far every `every`, whether or
+/// not a result was due: one slow segment holds up the order but not the
+/// account. Stops early if `sink` fails or the simulator itself panics; a
+/// team program's panic is a failed run, which is a result like any other.
+/// Always says what was played.
 pub fn play(
     schedule: &Schedule,
     threads: usize,
-    mut sink: impl FnMut(SegmentRecord, &Work) -> Result<(), String>,
+    every: Duration,
+    mut sink: impl FnMut(Step) -> Result<(), String>,
 ) -> (Work, Result<(), String>) {
     let jobs = schedule.jobs();
     let workers = threads.clamp(1, jobs.len().max(1));
@@ -116,14 +129,28 @@ pub fn play(
             });
         }
         drop(send);
+        // Moved in here, so that returning early drops it and stops the
+        // workers.
+        let results = results;
         let mut waiting = BTreeMap::new();
         let mut due = 0;
-        for (n, r) in results {
-            waiting.insert(n, r?);
+        let mut tick = Instant::now() + every;
+        loop {
+            match results.recv_timeout(tick.saturating_duration_since(Instant::now())) {
+                Ok((n, r)) => {
+                    waiting.insert(n, r?);
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
             while let Some(r) = waiting.remove(&due) {
-                let so_far = *work.lock().expect("no thread panics holding it");
-                sink(r, &so_far)?;
+                sink(Step::Segment(Box::new(r)))?;
                 due += 1;
+            }
+            if Instant::now() >= tick {
+                let so_far = *work.lock().expect("no thread panics holding it");
+                sink(Step::Tick(&so_far))?;
+                tick = Instant::now() + every;
             }
         }
         Ok(())

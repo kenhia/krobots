@@ -71,15 +71,24 @@ beside them.
 If full and opening-only do not open with the same orders and draws, the run
 stops with an experiment error.
 
-To look into one segment, write its complete records (every draw and order,
-as `krobots-run --records` does). Compare the final state hash it prints with
-the segment's line:
+In the summary's comparison tables, *Entrant* says which side's coaching
+changes and *Pairings* which two pairings are compared. When both sides field
+the same variants, the team names alone do not tell the rows apart.
+
+To look into one segment, play it again and write its complete records (every
+draw and order, as `krobots-run --records` does). Compare the final state hash
+it prints with the segment's line:
 
 ```sh
 cargo run --release -p krobots-eval -- records \
   --first hunter:opening-only@Balanced --second wanderer@Balanced \
-  --seed 1101 --gates 1-3 --assignment swapped --out .scratch/one.jsonl
+  --seed 1101 --gates 1-3 --assignment swapped \
+  --author claude --team hunter --purpose reproduction --parent RUN \
+  --label "why did it lose" --machine desktop --out .scratch/one.jsonl
 ```
+
+It is a run like any other and is entered in the ledger. `RUN` is the run it
+repeats; a reproduction must name one.
 
 ## Seeds
 
@@ -102,6 +111,7 @@ Every run is entered in `eval/ledger.jsonl` (git-ignored: it changes with
 every run): who ran it, for which team and purpose, on what build and
 schedule, and what it cost. A line is written before the first segment, every
 half minute, and at the end, so a run that failed or was killed still counts.
+Processes may share a ledger; each locks it while it writes.
 
 - `--team` is the team under development. A run that serves several teams is
   entered once, as `shared`.
@@ -109,16 +119,22 @@ half minute, and at the end, so a run that failed or was killed still counts.
   no host names.
 - `--parent RUN` names the run a retry or a reproduction repeats.
 - **Runs made with other tools count too.** Enter them with `krobots-eval
-  import`, as one entry for a batch:
+  import`, one entry for each batch of the same build and load:
 
   ```sh
   cargo run --release -p krobots-eval -- import \
+    --batch "claude hunter debugging 2026-12-28 a" \
     --author claude --team hunter --purpose development \
     --label "krobots-run while debugging" --machine desktop \
-    --completed 12 --ticks 61000 --wall-seconds 40
+    --build unknown --processors 20 --workers 1 \
+    --completed 12 --ticks 61000 --wall-ms 40000 --worker-ms unknown
   ```
 
-  A `records` replay is one segment and is not entered by itself.
+  `--batch` is the batch's own name. Choose it once and keep it: the same
+  name is refused twice, in one ledger or across several added together.
+  Runs played again are a new batch. Say `unknown` for what was not measured;
+  do not guess.
+- The segments that `cargo test` plays are not counted.
 
 `krobots-eval totals` adds the ledger up by author, team and purpose, and by
 machine. Commit the result as `docs/eval/totals.md` now and then:
@@ -128,3 +144,4 @@ cargo run --release -p krobots-eval -- totals --out docs/eval/totals.md
 ```
 
 Give `--ledger` once for each machine's ledger to add several together.
+`--out` takes a `.md` file and replaces only a file that `totals` made.

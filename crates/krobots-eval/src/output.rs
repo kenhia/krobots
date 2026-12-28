@@ -9,6 +9,7 @@
 use crate::json::Json;
 use crate::record::gates;
 use crate::schedule::{Entry, Schedule, HOLD_FIRE, SIDES};
+use crate::seeds::Kind;
 use crate::variant::VARIANTS_VERSION;
 use krobots_run::BUILD;
 use krobots_sim::config::CONFIG_VERSION;
@@ -22,8 +23,8 @@ use sha2::{Digest, Sha256};
 pub struct SeedSource {
     /// The list's name.
     pub list: String,
-    /// `development` or `held-out`.
-    pub kind: &'static str,
+    /// Development or held out.
+    pub kind: Kind,
     /// How many seeds the whole list has; the run may use fewer.
     pub of: usize,
     /// The commit the programs were frozen at, for a held-out list.
@@ -101,7 +102,7 @@ pub fn header(schedule: &Schedule, seeds: &SeedSource) -> Json {
         ("compute", Json::text("unmetered")),
         ("schedule", Json::text(schedule_id(schedule))),
         ("seed_list", Json::text(&seeds.list)),
-        ("seed_kind", Json::text(seeds.kind)),
+        ("seed_kind", Json::text(seeds.kind.name())),
         ("seed_list_length", Json::Int(seeds.of as u64)),
         ("frozen", Json::option(seeds.frozen.clone(), Json::Text)),
         ("plan", plan(schedule)),

@@ -3,7 +3,7 @@
 
 use crate::output::{schedule_id, SeedSource};
 use crate::report::{Event, Report};
-use crate::schedule::{Against, Comparison};
+use crate::schedule::{entrant, Against, Comparison};
 use crate::stats::Estimate;
 use krobots_run::BUILD;
 use krobots_sim::config::CONFIG_VERSION;
@@ -77,7 +77,7 @@ pub fn summary(report: &Report, seeds: &SeedSource) -> String {
             "{} of the {} on the {} list `{}`{}",
             s.seeds.len(),
             seeds.of,
-            seeds.kind,
+            seeds.kind.name(),
             seeds.list,
             seeds
                 .frozen
@@ -120,7 +120,9 @@ pub fn summary(report: &Report, seeds: &SeedSource) -> String {
          the more coached result minus the less coached one: the mean over seeds \
          and its 95% interval. A round is both gate assignments of one gate pair. \
          *Pooled* averages the gate pairs within each seed, with equal weight. \
-         *Better / same / worse* counts seeds by round margin.\n",
+         *Better / same / worse* counts seeds by round margin. *Pairings* are \
+         numbered as under \"Every pairing\", and *Entrant* is the changing \
+         team's: entrant 1 is a pairing's first team.\n",
     );
     let comparisons = s.comparisons();
     for (against, title, note) in [
@@ -178,10 +180,23 @@ fn compared(out: &mut String, report: &Report, these: &[&Comparison]) {
         let v = |p: usize| report.schedule.pairings[p].teams[c.side].variant.name();
         format!("{} − {}", v(c.more), v(c.less))
     };
+    // Two comparisons can share every label and differ only in which entrant
+    // changes, so say that, and the pairings compared, on every row.
+    let which = |c: &Comparison| {
+        [
+            format!("{} − {}", c.more, c.less),
+            label(c.more, c.side),
+            entrant(c.side).to_string(),
+            label(c.more, 1 - c.side),
+            change(c),
+        ]
+    };
     table(
         out,
         &[
+            "Pairings",
             "Team, more coached",
+            "Entrant",
             "Opponent",
             "Change",
             "Gates",
@@ -195,20 +210,16 @@ fn compared(out: &mut String, report: &Report, these: &[&Comparison]) {
     for c in these {
         for scope in report.scopes() {
             let x = report.compare(c, &scope);
-            row(
-                out,
-                &[
-                    label(c.more, c.side),
-                    label(c.more, 1 - c.side),
-                    change(c),
-                    report.scope_name(&scope),
-                    x.margin.n.to_string(),
-                    interval(&x.margin, 1),
-                    interval(&x.points, 3),
-                    interval(&x.combat, 1),
-                    tally(&x.margin),
-                ],
-            );
+            let mut cells = which(c).to_vec();
+            cells.extend([
+                report.scope_name(&scope),
+                x.margin.n.to_string(),
+                interval(&x.margin, 1),
+                interval(&x.points, 3),
+                interval(&x.combat, 1),
+                tally(&x.margin),
+            ]);
+            row(out, &cells);
         }
     }
     out.push_str(
@@ -217,7 +228,9 @@ fn compared(out: &mut String, report: &Report, these: &[&Comparison]) {
     table(
         out,
         &[
+            "Pairings",
             "Team, more coached",
+            "Entrant",
             "Opponent",
             "Change",
             "Gates",
@@ -228,17 +241,13 @@ fn compared(out: &mut String, report: &Report, these: &[&Comparison]) {
     for c in these {
         for scope in report.scopes() {
             let x = report.compare(c, &scope);
-            row(
-                out,
-                &[
-                    label(c.more, c.side),
-                    label(c.more, 1 - c.side),
-                    change(c),
-                    report.scope_name(&scope),
-                    interval(&x.by_assignment[0], 1),
-                    interval(&x.by_assignment[1], 1),
-                ],
-            );
+            let mut cells = which(c).to_vec();
+            cells.extend([
+                report.scope_name(&scope),
+                interval(&x.by_assignment[0], 1),
+                interval(&x.by_assignment[1], 1),
+            ]);
+            row(out, &cells);
         }
     }
 }
@@ -252,6 +261,7 @@ fn described(out: &mut String, report: &Report) {
     table(
         out,
         &[
+            "#",
             "Pairing",
             "Gates",
             "Rounds",
@@ -270,6 +280,7 @@ fn described(out: &mut String, report: &Report) {
         row(
             out,
             &[
+                p.to_string(),
                 s.pairings[*p].label(),
                 report.scope_name(&x.scope),
                 (x.rounds[1] - x.rounds[3]).to_string(),
@@ -295,18 +306,19 @@ fn described(out: &mut String, report: &Report) {
                 [0, 1].map(|k| {
                     let teams = &s.pairings[*p].teams;
                     let (me, them) = (teams[k].label(), teams[1 - k].label());
-                    ([me, them], x, &x.sides[k])
+                    let which = format!("{p}, entrant {}", entrant(k));
+                    ([which, me, them], x, &x.sides[k])
                 })
             })
     };
     out.push_str(
-        "\n### Scores\n\nIn this table and those below, each pairing has two rows, entrant 1 first. Mean per round, over every gate pair. *Bonuses* counts the \
+        "\n### Scores\n\nMean per round, over every gate pair. *Bonuses* counts the \
          segments in which the team was the last standing.\n\n",
     );
     table(
         out,
         &[
-            "Team", "Against", "Raw", "H", "F", "Q", "L", "Combat", "Bonuses",
+            "Pairing", "Team", "Against", "Raw", "H", "F", "Q", "L", "Combat", "Bonuses",
         ],
     );
     for (names, _, side) in sides() {
@@ -326,6 +338,7 @@ fn described(out: &mut String, report: &Report) {
     table(
         out,
         &[
+            "Pairing",
             "Team",
             "Against",
             "First contact",
@@ -353,6 +366,7 @@ fn described(out: &mut String, report: &Report) {
     table(
         out,
         &[
+            "Pairing",
             "Team",
             "Against",
             "Enemy stuns finished",
@@ -387,6 +401,7 @@ fn described(out: &mut String, report: &Report) {
     table(
         out,
         &[
+            "Pairing",
             "Team",
             "Against",
             "Calls",
@@ -436,12 +451,13 @@ fn left_out(out: &mut String, report: &Report) {
         "A round with a failed segment has no result. Its seed is left out of that gate \
          pair's figures, and of the pooled ones.\n\n",
     );
-    table(out, &["Pairing", "Gates", "Seed", "What failed"]);
+    table(out, &["#", "Pairing", "Gates", "Seed", "What failed"]);
     for (p, x) in &cells {
         for m in &x.missing {
             row(
                 out,
                 &[
+                    p.to_string(),
                     s.pairings[*p].label(),
                     format!("{}-{}", m.gates.0, m.gates.1),
                     m.seed.to_string(),

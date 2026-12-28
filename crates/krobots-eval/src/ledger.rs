@@ -5,7 +5,8 @@
 //! became of it; all carry its run identity. A start without an end is a run
 //! that was killed (or is still going): its work is counted as far as its
 //! last progress line. Runs made with other tools are entered by hand with
-//! an `import` line.
+//! an `import` line, named for the batch it enters, so that the same batch
+//! cannot be entered twice. What nobody measured is `null`, never a guess.
 //!
 //! Clock times, thread counts and machines are recorded here and nowhere
 //! else, so a run's own output stays the same whoever plays it. The ledger
@@ -16,8 +17,9 @@ use crate::json::Json;
 use crate::play::Work;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
-use std::path::Path;
+use std::fs::OpenOptions;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The team name for a run that serves several teams at once. Its cost is
@@ -154,20 +156,50 @@ pub fn utc(seconds: u64) -> String {
     )
 }
 
-/// Appends one line.
+/// Appends one line. The file is locked from before the write until it is on
+/// disk, so processes that share a ledger take turns.
 pub fn append(path: &Path, line: &Json) -> Result<(), String> {
+    append_if(path, line, |_| Ok(()))
+}
+
+/// Appends one line if `check` accepts what the ledger already holds. Nobody
+/// can add to it in between.
+pub fn append_if(
+    path: &Path,
+    line: &Json,
+    check: impl FnOnce(&str) -> Result<(), String>,
+) -> Result<(), String> {
     let io = |e: std::io::Error| format!("ledger {}: {e}", path.display());
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(io)?;
     }
-    let mut file = std::fs::OpenOptions::new()
+    // Reading as well: Windows does not lock a file opened only to append.
+    let mut file = OpenOptions::new()
         .create(true)
+        .read(true)
         .append(true)
         .open(path)
         .map_err(io)?;
-    // One write, so that two runs sharing a ledger do not mix lines.
-    file.write_all(format!("{line}\n").as_bytes()).map_err(io)?;
+    file.lock().map_err(io)?;
+    let mut held = String::new();
+    file.read_to_string(&mut held).map_err(io)?;
+    check(&held)?;
+    // A writer that died part way must not spoil this line as well.
+    let torn = !held.is_empty() && !held.ends_with('\n');
+    let line = format!("{}{line}\n", if torn { "\n" } else { "" });
+    file.write_all(line.as_bytes()).map_err(io)?;
     file.sync_data().map_err(io)
+    // Closing the file unlocks it.
+}
+
+/// Reads a whole ledger, waiting for anyone who is writing to it.
+pub fn read(path: &Path) -> Result<String, String> {
+    let io = |e: std::io::Error| format!("ledger {}: {e}", path.display());
+    let mut file = std::fs::File::open(path).map_err(io)?;
+    file.lock_shared().map_err(io)?;
+    let mut text = String::new();
+    file.read_to_string(&mut text).map_err(io)?;
+    Ok(text)
 }
 
 /// Runs added up.
@@ -187,10 +219,16 @@ pub struct Sum {
     pub interrupted: u64,
     /// Ticks played.
     pub ticks: u64,
-    /// Wall time.
+    /// Wall time, of the runs where it is known.
     pub wall_ms: u64,
-    /// Time spent by every worker together.
+    /// Runs whose wall time is not known.
+    pub untimed: u64,
+    /// Completed and failed segments of the runs whose wall time is known.
+    pub timed_segments: u64,
+    /// Time spent by every worker together, where it is known.
     pub worker_ms: u64,
+    /// Runs whose worker time is not known.
+    pub unmeasured: u64,
 }
 
 impl Sum {
@@ -203,6 +241,9 @@ impl Sum {
         self.interrupted += o.interrupted;
         self.ticks += o.ticks;
         self.wall_ms += o.wall_ms;
+        self.untimed += o.untimed;
+        self.timed_segments += o.timed_segments;
+        self.unmeasured += o.unmeasured;
         self.worker_ms += o.worker_ms;
     }
 }
@@ -210,6 +251,8 @@ impl Sum {
 struct Run {
     /// Author, team, purpose.
     whose: [String; 3],
+    /// Entered by hand rather than by the harness.
+    imported: bool,
     /// Machine class, logical processors, workers.
     machine: String,
     logical: Option<u64>,
@@ -242,6 +285,7 @@ impl Totals {
             if matches!(record.as_str(), "start" | "import") {
                 let run = Run {
                     whose: [word("author")?, word("team")?, word("purpose")?],
+                    imported: record == "import",
                     machine: word("machine")?,
                     logical: v["logical_processors"].as_u64(),
                     workers: None,
@@ -267,7 +311,17 @@ impl Totals {
             if ended.contains(&id) {
                 return Err(err(&format!("run {id} had already ended")));
             }
-            run.workers = Some(number("workers")?);
+            // Null says it was not measured; leaving it out is a mistake.
+            let maybe = |k: &str| {
+                if v.get(k).is_some_and(Value::is_null) {
+                    Ok(None)
+                } else {
+                    number(k).map(Some)
+                }
+            };
+            let (wall, busy) = (maybe("wall_ms")?, maybe("worker_ms")?);
+            let segments = number("completed")? + number("failed")?;
+            run.workers = maybe("workers")?;
             run.sum = Sum {
                 runs: 1,
                 errors: u64::from(record != "progress" && word("status")? == "error"),
@@ -276,8 +330,11 @@ impl Totals {
                 failed: number("failed")?,
                 interrupted: number("interrupted")?,
                 ticks: number("ticks")?,
-                wall_ms: number("wall_ms")?,
-                worker_ms: number("worker_ms")?,
+                wall_ms: wall.unwrap_or(0),
+                untimed: u64::from(wall.is_none()),
+                timed_segments: if wall.is_some() { segments } else { 0 },
+                worker_ms: busy.unwrap_or(0),
+                unmeasured: u64::from(busy.is_none()),
             };
             if record != "progress" {
                 ended.insert(id);
@@ -303,7 +360,8 @@ impl Totals {
 
     /// The totals by author, team and purpose, and by machine.
     pub fn markdown(&self) -> String {
-        let mut out = String::from(
+        let mut out = format!("{GENERATED}\n");
+        out.push_str(
             "# Run totals\n\n\
              Everything in the run ledger, unsuccessful work included. Made by \
              `krobots-eval totals`; do not edit it by hand. A run that served \
@@ -336,12 +394,17 @@ impl Totals {
             &self.all(),
         ));
         out.push_str("\n## By machine and load\n\n");
-        out.push_str(&head(&["Machine", "Workers of logical processors"]));
+        out.push_str(&head(&[
+            "Machine",
+            "Workers of logical processors",
+            "Entered by",
+        ]));
         let load = |r: &Run| {
-            let n = |x: Option<u64>| x.map_or("?".to_string(), |n| n.to_string());
+            let n = |x: Option<u64>| x.map_or("unknown".to_string(), |n| n.to_string());
             [
                 r.machine.clone(),
                 format!("{} of {}", n(r.workers), n(r.logical)),
+                if r.imported { "hand" } else { "harness" }.to_string(),
             ]
         };
         for (machine, s) in self.by(load) {
@@ -353,6 +416,11 @@ impl Totals {
              their last progress line.\n\
              - **Failed** segments are failed runs of a team's program: played, but \
              without a result.\n\
+             - **Rows entered by hand** come from `krobots-eval import`. Their times \
+             were taken by hand or not at all, so they must not inform the \
+             medium-load estimate. Use the harness's rows for that.\n\
+             - **Unknown** counts the runs whose time nobody measured. They are in \
+             no hours and no rate.\n\
              - **Machine hours** are wall time. **Worker hours** add up the time \
              every worker spent playing.\n\
              - **Segments an hour** is completed and failed segments over machine \
@@ -383,7 +451,12 @@ impl Sum {
             let h = (ms + 18_000) / 36_000;
             format!("{}.{:02}", h / 100, h % 100)
         };
-        let rate = ((self.completed + self.failed) * 3_600_000).checked_div(self.wall_ms);
+        let known = |ms: u64, unknown: u64| match unknown {
+            0 => hours(ms),
+            n if n == self.runs => "unknown".to_string(),
+            n => format!("{} and {n} unknown", hours(ms)),
+        };
+        let rate = (self.timed_segments * 3_600_000).checked_div(self.wall_ms);
         [
             self.runs.to_string(),
             self.errors.to_string(),
@@ -392,11 +465,49 @@ impl Sum {
             self.failed.to_string(),
             self.interrupted.to_string(),
             self.ticks.to_string(),
-            hours(self.wall_ms),
-            hours(self.worker_ms),
+            known(self.wall_ms, self.untimed),
+            known(self.worker_ms, self.unmeasured),
             rate.map_or("none".to_string(), |r| r.to_string()),
         ]
     }
+}
+
+/// The first line of every file [`write_totals`] makes, and the only thing
+/// that lets it replace one.
+const GENERATED: &str = "<!-- generated by krobots-eval totals -->";
+
+/// Adds up `ledgers` into the Markdown file `out`. Refuses anything that is
+/// not Markdown, any of the ledgers under whatever name, and any file that
+/// [`Totals`] did not generate; a refused file is left as it was.
+pub fn write_totals(ledgers: &[PathBuf], out: &Path) -> Result<(), String> {
+    let refuse = |why: &str| Err(format!("--out {}: {why}", out.display()));
+    if out.extension().is_none_or(|e| e != "md") {
+        return refuse("totals are Markdown; name a .md file");
+    }
+    if let Ok(real) = out.canonicalize() {
+        if ledgers
+            .iter()
+            .any(|l| l.canonicalize().is_ok_and(|l| l == real))
+        {
+            return refuse("that is a ledger");
+        }
+        // Also catches what paths cannot show, such as a hard link.
+        let text = std::fs::read(&real).map_err(|e| format!("{}: {e}", out.display()))?;
+        if !text.starts_with(GENERATED.as_bytes()) {
+            return refuse("it is there already and is not a totals file");
+        }
+    }
+    let shown = total(ledgers)?.markdown();
+    std::fs::write(out, shown).map_err(|e| format!("{}: {e}", out.display()))
+}
+
+/// Adds up `ledgers`.
+pub fn total(ledgers: &[PathBuf]) -> Result<Totals, String> {
+    let mut totals = Totals::default();
+    for l in ledgers {
+        totals.read(&l.display().to_string(), &read(l)?)?;
+    }
+    Ok(totals)
 }
 
 #[cfg(test)]
@@ -450,8 +561,11 @@ mod tests {
         let shown = t.markdown();
         let row = "| claude | x | tuning | 2 | 0 | 1 | 15 | 2 | 0 | 1200 | 1.00 | 2.00 | 17 |";
         assert!(shown.contains(row), "{shown}");
-        assert!(shown.contains("| desk | 10 of 20 |"), "{shown}");
-        assert!(shown.contains("| desk | ? of 20 | 1 |"), "{shown}");
+        assert!(shown.contains("| desk | 10 of 20 | harness |"), "{shown}");
+        assert!(
+            shown.contains("| desk | unknown of 20 | harness | 1 |"),
+            "{shown}"
+        );
     }
 
     #[test]
@@ -471,5 +585,29 @@ mod tests {
         t.read("one", &start("a", "x")).unwrap();
         assert!(t.read("two", &start("a", "x")).is_err());
         assert!(t.read("three", &end).is_err());
+    }
+
+    #[test]
+    fn an_unknown_cost_is_not_a_zero() {
+        let import = |batch: &str, workers: &str, wall: &str| {
+            format!(
+                r#"{{"record":"import","run":"import-{batch}","author":"claude","team":"x","purpose":"tuning","machine":"desk","logical_processors":null,"status":"imported","workers":{workers},"completed":100,"failed":0,"interrupted":0,"ticks":600,"wall_ms":{wall},"worker_ms":null}}"#
+            )
+        };
+        let mut t = Totals::default();
+        t.read("one", &import("a", "null", "null")).unwrap();
+        t.read("two", &import("b", "3", "3600000")).unwrap();
+        let shown = t.markdown();
+        // 100 segments in the hour that is known, not 200.
+        let row = "| 200 | 0 | 0 | 1200 | 1.00 and 1 unknown | unknown | 100 |";
+        assert!(shown.contains(row), "{shown}");
+        assert!(shown.contains("| desk | 3 of unknown | hand | 1 |"));
+        assert!(shown.contains("| desk | unknown of unknown | hand | 1 |"));
+        // The same batch in another ledger.
+        let e = t.read("three", &import("a", "10", "5")).unwrap_err();
+        assert!(e.contains("import-a is already entered"), "{e}");
+        // Left out is not the same as unknown.
+        let short = import("c", "1", "1").replace("\"worker_ms\":null", "\"x\":1");
+        assert!(t.read("four", &short).unwrap_err().contains("no worker_ms"));
     }
 }

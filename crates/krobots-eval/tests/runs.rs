@@ -2,13 +2,16 @@
 //! them, a failed program leaves a gap and never a zero, and the ledger
 //! knows what was played even when a run breaks.
 
-use krobots_eval::ledger::{Attribution, Purpose, Totals};
+use krobots_eval::json::Json;
+use krobots_eval::ledger::{append, read, write_totals, Attribution, Purpose, Totals};
+use krobots_eval::markdown::summary;
 use krobots_eval::output::SeedSource;
 use krobots_eval::play::{play, play_job};
 use krobots_eval::record::{FailureRecord, SegmentRecord};
 use krobots_eval::report::Report;
-use krobots_eval::run::{run, Conduct, FILES, SUMS};
+use krobots_eval::run::{replay, run, Conduct, Import, FILES, PROGRESS, SUMS};
 use krobots_eval::schedule::{Entry, Fixture, Schedule, Team};
+use krobots_eval::seeds::{Kind, SeedList};
 use krobots_run::Status;
 use krobots_sim::movement::MoveCommand;
 use krobots_sim::orders::Order;
@@ -17,7 +20,8 @@ use krobots_sim::segment::{
     Coach, CoachSetup, CoachView, Controller, Draws, TeamProgram, UnitSetup, View,
 };
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::time::{Duration, Instant};
 
 struct Still;
 
@@ -80,7 +84,7 @@ fn fixture(program: &'static Fixture, like: &str) -> Entry {
 fn source(of: usize) -> SeedSource {
     SeedSource {
         list: "test".into(),
-        kind: "development",
+        kind: Kind::Development,
         of,
         frozen: None,
     }
@@ -107,6 +111,7 @@ fn conduct(dir: &std::path::Path, out: &str, threads: usize) -> Conduct {
         threads,
         out: Some(dir.join(out)),
         ledger: dir.join("ledger.jsonl"),
+        progress: PROGRESS,
     }
 }
 
@@ -203,7 +208,7 @@ fn a_failed_write_stops_the_run() {
     )
     .unwrap();
     let mut taken = 0;
-    let (work, end) = play(&schedule, 4, |_, _| {
+    let (work, end) = play(&schedule, 4, PROGRESS, |_| {
         taken += 1;
         if taken == 3 {
             Err("disk full".into())
@@ -384,4 +389,270 @@ fn an_opening_that_differs_is_an_experiment_error() {
         assert!(e.contains("experiment error"), "{e}");
     }
     assert!(Report::new(&s, &records[2..]).is_err());
+}
+
+fn wanderers(rosters: &[&str], seeds: Vec<u64>) -> Schedule {
+    let first: Vec<Entry> = rosters
+        .iter()
+        .map(|r| entry(&format!("wanderer@{r}")))
+        .collect();
+    let second = [entry("wanderer@Balanced")];
+    Schedule::new(&first, &second, vec![(1, 2)], seeds, Some(20)).unwrap()
+}
+
+/// While it is set, building this team waits.
+static HOLD: AtomicBool = AtomicBool::new(false);
+static SLOW: Fixture = Fixture {
+    name: "slow",
+    build: || {
+        while HOLD.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        Box::new(Faulty)
+    },
+};
+
+/// The first two segments stall while the others finish: nothing can be
+/// written, and the ledger still says what was played.
+#[test]
+fn a_stalled_first_segment_does_not_hold_up_the_account() {
+    let schedule = Schedule::new(
+        &[
+            fixture(&SLOW, "wanderer@Balanced"),
+            entry("wanderer@Balanced"),
+            entry("wanderer@Armed wall"),
+        ],
+        &[entry("wanderer@Balanced")],
+        vec![(1, 2)],
+        vec![1],
+        Some(20),
+    )
+    .unwrap();
+    let dir = fresh("stalled");
+    let how = Conduct {
+        progress: Duration::from_millis(20),
+        ..conduct(&dir, "out", 3)
+    };
+    HOLD.store(true, Ordering::Relaxed);
+    let stalled = std::thread::scope(|scope| {
+        let running = scope.spawn(|| run(&schedule, &source(1), &how));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut seen = false;
+        while !seen && Instant::now() < deadline && !running.is_finished() {
+            std::thread::sleep(Duration::from_millis(5));
+            let text = read(&how.ledger).unwrap_or_default();
+            seen = text
+                .lines()
+                .map(|l| serde_json::from_str::<serde_json::Value>(l).unwrap())
+                .any(|v| v["record"] == "progress" && v["completed"] == 4 && v["persisted"] == 0);
+        }
+        HOLD.store(false, Ordering::Relaxed);
+        running.join().unwrap().unwrap();
+        seen
+    });
+    assert!(stalled, "no progress line while the first segment stalled");
+    let mut totals = Totals::default();
+    totals.read("ledger", &read(&how.ledger).unwrap()).unwrap();
+    assert_eq!((totals.all().completed, totals.all().unfinished), (6, 0));
+}
+
+/// The library, not only the command line, refuses seeds it may not play,
+/// and leaves nothing behind.
+#[test]
+fn a_run_checks_its_seeds_itself() {
+    let list = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../eval/seeds/heldout-100.txt"
+    );
+    let reserved = SeedList::read(list).unwrap().seeds[0];
+    let mut schedule = wanderers(&["Balanced"], vec![1]);
+    let dir = fresh("seeds");
+    let refused = |schedule: &Schedule, kind, frozen: Option<&str>, purpose| {
+        let seeds = SeedSource {
+            kind,
+            frozen: frozen.map(str::to_string),
+            ..source(1)
+        };
+        let mut how = conduct(&dir, "out", 1);
+        how.whose.purpose = purpose;
+        let e = run(schedule, &seeds, &how).unwrap_err();
+        let job = schedule.jobs()[0];
+        assert_eq!(replay(schedule, &job, &seeds, &how).unwrap_err(), e);
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "{e}");
+        e
+    };
+    use Purpose::{Development, HeldOut, Reproduction};
+    // Seeds of the wrong kind for the purpose, and a repeat of nothing.
+    let e = refused(&schedule, Kind::Development, None, HeldOut);
+    assert!(e.contains("cannot use development"), "{e}");
+    let e = refused(&schedule, Kind::Development, None, Reproduction);
+    assert!(e.contains("--parent"), "{e}");
+    // Held-out seeds under a development name, then without a freeze, then
+    // with one that is not this build. None of these is ever played.
+    schedule.seeds = vec![1, reserved];
+    let e = refused(&schedule, Kind::Development, None, Development);
+    assert!(e.contains("reserved"), "{e}");
+    let e = refused(&schedule, Kind::HeldOut, None, HeldOut);
+    assert!(e.contains("--frozen"), "{e}");
+    refused(&schedule, Kind::HeldOut, Some("000000000000"), HeldOut);
+}
+
+#[test]
+fn a_replay_is_entered_and_never_replaces_a_file() {
+    let schedule = wanderers(&["Balanced"], vec![1]);
+    let job = schedule.jobs()[1];
+    let dir = fresh("replay");
+    let how = conduct(&dir, "one.jsonl", 1);
+    let (end, hash) = replay(&schedule, &job, &source(1), &how).unwrap();
+    assert_eq!(hash, play_job(&schedule, &job).hash);
+    assert_eq!((end.work.completed, end.work.ticks), (1, 20));
+    let kept = std::fs::read(dir.join("one.jsonl")).unwrap();
+    assert!(!kept.is_empty());
+    let ledger = read(&how.ledger).unwrap();
+    let mut totals = Totals::default();
+    totals.read("ledger", &ledger).unwrap();
+    assert_eq!((totals.all().runs, totals.all().completed), (1, 1));
+    // Again: refused before it plays, so there is nothing to enter.
+    assert!(replay(&schedule, &job, &source(1), &how).is_err());
+    assert_eq!(std::fs::read(dir.join("one.jsonl")).unwrap(), kept);
+    assert_eq!(read(&how.ledger).unwrap(), ledger);
+    // A new file that would be the new ledger.
+    let both = Conduct {
+        ledger: dir.join("new.jsonl"),
+        ..conduct(&dir, "new.jsonl", 1)
+    };
+    let e = replay(&schedule, &job, &source(1), &both).unwrap_err();
+    assert!(e.contains("that is the ledger"), "{e}");
+    assert!(!dir.join("new.jsonl").exists());
+}
+
+#[test]
+fn totals_replace_nothing_but_totals() {
+    let dir = fresh("totals");
+    let ledger = dir.join("ledger.jsonl");
+    let batch = |name: &str| Import {
+        batch: name.into(),
+        whose: conduct(&dir, "", 1).whose,
+        machine: "test".into(),
+        logical: None,
+        build: None,
+        completed: 3,
+        failed: 0,
+        ticks: 60,
+        workers: None,
+        wall: None,
+        busy: None,
+    };
+    batch("a").enter(&ledger).unwrap();
+    // The same batch again, whatever else has changed.
+    let again = Import {
+        ticks: 61,
+        ..batch("a")
+    };
+    let before = read(&ledger).unwrap();
+    assert!(again
+        .enter(&ledger)
+        .unwrap_err()
+        .contains("already entered"));
+    assert_eq!(read(&ledger).unwrap(), before);
+    batch("b").enter(&ledger).unwrap();
+
+    // A ledger that calls itself Markdown, by its name, by another way of
+    // writing its name, and by a second name for the same file.
+    let disguised = dir.join("ledger.md");
+    std::fs::copy(&ledger, &disguised).unwrap();
+    let linked = dir.join("linked.md");
+    std::fs::hard_link(&ledger, &linked).unwrap();
+    let notes = dir.join("notes.md");
+    std::fs::write(&notes, "# Run totals\n\nmine").unwrap();
+    let roundabout = dir.join("..").join("totals").join("ledger.md");
+    let ledgers = [ledger.clone(), disguised.clone()];
+    for path in [&ledger, &disguised, &roundabout, &linked, &notes] {
+        let before = std::fs::read(path).unwrap();
+        let e = write_totals(&ledgers, path).unwrap_err();
+        assert!(e.starts_with("--out"), "{e}");
+        assert_eq!(std::fs::read(path).unwrap(), before, "{e}");
+    }
+    let absent = dir.join("segments.jsonl");
+    assert!(write_totals(&ledgers[..1], &absent).is_err());
+    assert!(!absent.exists());
+
+    // A new file, and then the same one again.
+    let out = dir.join("totals.md");
+    write_totals(&ledgers[..1], &out).unwrap();
+    let first = std::fs::read_to_string(&out).unwrap();
+    assert!(
+        first.contains("| test | faulty | development | 2 |"),
+        "{first}"
+    );
+    batch("c").enter(&ledger).unwrap();
+    write_totals(&ledgers[..1], &out).unwrap();
+    let second = std::fs::read_to_string(&out).unwrap();
+    assert!(second.contains("| test | faulty | development | 3 |"));
+}
+
+#[test]
+fn writers_that_share_a_ledger_take_turns() {
+    let ledger = fresh("turns").join("ledger.jsonl");
+    // What a writer that died part way leaves.
+    std::fs::write(&ledger, "{\"torn").unwrap();
+    std::thread::scope(|scope| {
+        for writer in 0..8u64 {
+            let ledger = &ledger;
+            scope.spawn(move || {
+                for n in 0..25 {
+                    let long = "x".repeat(20_000);
+                    let line = [
+                        ("writer", Json::Int(writer)),
+                        ("n", Json::Int(n)),
+                        ("x", Json::Text(long)),
+                    ];
+                    append(ledger, &Json::object(line)).unwrap();
+                }
+            });
+        }
+    });
+    let text = read(&ledger).unwrap();
+    let mut lines = text.lines();
+    assert_eq!(lines.next(), Some("{\"torn"));
+    let mut next = [0; 8];
+    for l in lines {
+        let v: serde_json::Value = serde_json::from_str(l).expect("a whole line");
+        let writer = v["writer"].as_u64().unwrap() as usize;
+        assert_eq!(v["n"], next[writer]);
+        next[writer] += 1;
+    }
+    assert_eq!(next, [25; 8]);
+}
+
+/// Both sides field the same three variants, so labels alone cannot tell
+/// one entrant's change from the other's.
+#[test]
+fn every_row_of_a_self_play_matrix_can_be_told_apart() {
+    let hunters =
+        ["autonomous", "opening-only", "full"].map(|v| entry(&format!("hunter:{v}@Balanced")));
+    let s = Schedule::new(&hunters, &hunters, vec![(1, 2)], vec![7], Some(10)).unwrap();
+    let records: Vec<_> = s.jobs().iter().map(|j| play_job(&s, j)).collect();
+    let report = Report::new(&s, &records).unwrap();
+    let shown = summary(&report, &source(1));
+    let tables: Vec<&str> = shown.split("| Pairings |").skip(1).collect();
+    assert_eq!(tables.len(), 2);
+    for t in tables {
+        let rows: Vec<Vec<&str>> = t
+            .lines()
+            .skip(2)
+            .take_while(|l| l.starts_with('|'))
+            .map(|l| l.split(" | ").take(5).collect())
+            .collect();
+        assert_eq!(rows.len(), 18, "{t}");
+        let pairings: std::collections::BTreeSet<_> = rows.iter().map(|r| r[0]).collect();
+        assert_eq!(pairings.len(), 18);
+        // Without them, and without the entrant, rows do collide.
+        let labels: std::collections::BTreeSet<_> =
+            rows.iter().map(|r| (r[1], r[3], r[4])).collect();
+        assert_eq!(labels.len(), 9);
+        let changing: std::collections::BTreeSet<_> =
+            rows.iter().map(|r| (r[1], r[2], r[3], r[4])).collect();
+        assert_eq!(changing.len(), 18);
+    }
 }

@@ -5,15 +5,14 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![forbid(unsafe_code)]
 
-use krobots_eval::ledger::{Attribution, Purpose, Totals};
+use krobots_eval::ledger::{total, write_totals, Attribution, Purpose};
 use krobots_eval::output::SeedSource;
 use krobots_eval::play::default_threads;
-use krobots_eval::run::{run, Conduct, Import};
+use krobots_eval::run::{replay, run, Conduct, Import, PROGRESS};
 use krobots_eval::schedule::{Assignment, Entry, Schedule};
 use krobots_eval::seeds::{admit, is_reserved, Kind, SeedList};
 use krobots_run::BUILD;
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
@@ -27,21 +26,25 @@ const USAGE: &str = "krobots-eval run      play a matrix, report it and enter it
   [--out DIR]     default a new directory in eval/out
   [--ledger FILE] default eval/ledger.jsonl
 
-krobots-eval records  play one segment of a matrix and write all its records
+krobots-eval records  play one segment of a matrix again and write all its records
   --first ENTRY --second ENTRY --seed N --gates A-B --assignment listed|swapped
-  [--ticks N] [--frozen COMMIT] --out FILE
+  WHOSE --machine CLASS   normally --purpose reproduction --parent RUN
+  [--ticks N] [--frozen COMMIT] [--ledger FILE] --out FILE
 
-krobots-eval import   enter runs made with another tool in the ledger
-  WHOSE --machine CLASS --completed N --ticks N --wall-seconds N
-  [--failed N] [--build COMMIT] [--workers N --worker-seconds N] [--ledger FILE]
+krobots-eval import   enter a batch of runs made with another tool in the ledger
+  --batch NAME            the batch's own name; the same one is refused twice
+  WHOSE --machine CLASS --completed N --ticks N [--failed N]
+  --build COMMIT|unknown --processors N|unknown --workers N|unknown
+  --wall-ms N|unknown --worker-ms N|unknown [--ledger FILE]
 
 krobots-eval totals   add up the ledger, as markdown
-  [--ledger FILE [...]] [--out FILE]
+  [--ledger FILE [...]] [--out FILE.md]   replaces only an earlier totals file
 
 ENTRY is PROGRAM[:VARIANT]@ROSTER, e.g. hunter:opening-only@Balanced
 VARIANT is autonomous, opening-only or full (the default)
 WHOSE is --author NAME --team NAME --purpose PURPOSE --label TEXT [--parent RUN]
   --team is the team under development, or `shared` for a run that serves several
+  --parent is the run this one repeats; a reproduction needs it
   PURPOSE is development, tuning, baseline, held-out or reproduction";
 
 fn main() -> ExitCode {
@@ -79,22 +82,31 @@ const RECORDS: &[&str] = &[
     "assignment",
     "ticks",
     "frozen",
-    "out",
-];
-const IMPORT: &[&str] = &[
     "author",
     "team",
     "purpose",
     "label",
     "parent",
     "machine",
+    "out",
+    "ledger",
+];
+const IMPORT: &[&str] = &[
+    "batch",
+    "author",
+    "team",
+    "purpose",
+    "label",
+    "parent",
+    "machine",
+    "build",
+    "processors",
     "completed",
     "failed",
     "ticks",
-    "wall-seconds",
-    "build",
     "workers",
-    "worker-seconds",
+    "wall-ms",
+    "worker-ms",
     "ledger",
 ];
 
@@ -153,6 +165,25 @@ impl Args {
         self.number(name).map(|n| n.unwrap_or_default())
     }
 
+    /// A number that may be `unknown`, but not left out.
+    fn known(&self, name: &str) -> Result<Option<u64>, String> {
+        match self.one(name)? {
+            "unknown" => Ok(None),
+            _ => self.number(name),
+        }
+    }
+
+    fn conduct(&self, threads: usize) -> Result<Conduct, String> {
+        Ok(Conduct {
+            whose: self.whose()?,
+            machine: self.one("machine")?.to_string(),
+            threads,
+            out: self.maybe("out")?.map(PathBuf::from),
+            ledger: self.ledger()?,
+            progress: PROGRESS,
+        })
+    }
+
     fn ticks(&self) -> Result<Option<u32>, String> {
         let n = self.above_zero("ticks")?;
         n.map(|n| u32::try_from(n).map_err(|_| "--ticks: too many".to_string()))
@@ -201,19 +232,14 @@ fn gate_pairs(s: &str) -> Result<Vec<(u32, u32)>, String> {
 }
 
 fn run_matrix(args: Args) -> Result<(), String> {
-    let how = Conduct {
-        whose: args.whose()?,
-        machine: args.one("machine")?.to_string(),
-        threads: args.above_zero("jobs")?.unwrap_or_else(default_threads),
-        out: args.maybe("out")?.map(PathBuf::from),
-        ledger: args.ledger()?,
-    };
+    let how = args.conduct(args.above_zero("jobs")?.unwrap_or_else(default_threads))?;
     let list = SeedList::read(args.one("seeds")?)?;
     let frozen = args.maybe("frozen")?;
+    // The whole list, whatever --take leaves of it; `run` checks what it plays.
     admit(list.kind, &list.seeds, frozen, BUILD)?;
     let source = SeedSource {
         list: list.name.clone(),
-        kind: list.kind.name(),
+        kind: list.kind,
         of: list.seeds.len(),
         frozen: frozen.map(str::to_string),
     };
@@ -246,13 +272,20 @@ fn run_matrix(args: Args) -> Result<(), String> {
 }
 
 fn records(args: Args) -> Result<(), String> {
+    let how = args.conduct(1)?;
+    args.one("out")?;
     let seed = args.needed("seed")?;
-    let kind = if is_reserved(seed) {
-        Kind::HeldOut
-    } else {
-        Kind::Development
+    let source = SeedSource {
+        list: "one seed".into(),
+        kind: if is_reserved(seed) {
+            Kind::HeldOut
+        } else {
+            Kind::Development
+        },
+        of: 1,
+        frozen: args.maybe("frozen")?.map(str::to_string),
     };
-    admit(kind, &[seed], args.maybe("frozen")?, BUILD)?;
+    admit(source.kind, &[seed], source.frozen.as_deref(), BUILD)?;
     let name = args.one("assignment")?;
     let assignment = Assignment::BOTH
         .into_iter()
@@ -273,40 +306,29 @@ fn records(args: Args) -> Result<(), String> {
         .into_iter()
         .find(|j| j.assignment == assignment)
         .expect("a schedule plays both assignments");
-    let mut segment = schedule.set_up(&job)?;
-    segment.run_to_end();
-    let out = args.one("out")?;
-    let io = |e: std::io::Error| format!("{out}: {e}");
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(out)
-        .map_err(io)?
-        .write_all(krobots_run::records::records(&segment).as_bytes())
-        .map_err(io)?;
-    println!("final state hash: 0x{:016x}", segment.state_hash());
-    println!("records: {out}");
+    let (end, hash) = replay(&schedule, &job, &source, &how)?;
+    println!("run: {}", end.run);
+    println!("final state hash: 0x{hash:016x}");
+    println!("records: {}", end.out.display());
     Ok(())
 }
 
 fn import(args: Args) -> Result<(), String> {
-    let wall = Duration::from_secs(args.needed("wall-seconds")?);
-    let workers = args.above_zero("workers")?.unwrap_or(1) as u64;
-    let busy = match args.number("worker-seconds")? {
-        Some(s) => Duration::from_secs(s),
-        None if workers == 1 => wall,
-        None => return Err("--workers above 1 needs --worker-seconds".into()),
-    };
+    let ms = |name: &str| Ok::<_, String>(args.known(name)?.map(Duration::from_millis));
     let id = Import {
+        batch: args.one("batch")?.to_string(),
         whose: args.whose()?,
         machine: args.one("machine")?.to_string(),
-        build: args.maybe("build")?.map(str::to_string),
+        logical: args.known("processors")?,
+        build: Some(args.one("build")?)
+            .filter(|b| *b != "unknown")
+            .map(str::to_string),
         completed: args.needed("completed")?,
         failed: args.number("failed")?.unwrap_or(0),
         ticks: args.needed("ticks")?,
-        wall,
-        workers,
-        busy,
+        workers: args.known("workers")?,
+        wall: ms("wall-ms")?,
+        busy: ms("worker-ms")?,
     }
     .enter(&args.ledger()?)?;
     println!("run: {id}");
@@ -314,22 +336,14 @@ fn import(args: Args) -> Result<(), String> {
 }
 
 fn totals(args: Args) -> Result<(), String> {
-    let default = [LEDGER.to_string()];
-    let ledgers = match args.all("ledger") {
-        [] => &default[..],
-        given => given,
+    let ledgers: Vec<PathBuf> = match args.all("ledger") {
+        [] => vec![LEDGER.into()],
+        given => given.iter().map(PathBuf::from).collect(),
     };
-    let mut totals = Totals::default();
-    for l in ledgers {
-        let text = std::fs::read_to_string(l).map_err(|e| format!("{l}: {e}"))?;
-        totals.read(l, &text)?;
-    }
-    let shown = totals.markdown();
     match args.maybe("out")? {
-        // Made afresh from the ledger each time, so replacing it is the point.
-        Some(out) => std::fs::write(Path::new(out), shown).map_err(|e| format!("{out}: {e}")),
+        Some(out) => write_totals(&ledgers, Path::new(out)),
         None => {
-            print!("{shown}");
+            print!("{}", total(&ledgers)?.markdown());
             Ok(())
         }
     }

@@ -2,22 +2,25 @@
 //! what happens when something goes wrong in between.
 
 use crate::json::Json;
-use crate::ledger::{append, ms, now, utc, work_fields, Attribution, Purpose};
+use crate::ledger::{append, append_if, ms, now, utc, work_fields, Attribution, Purpose, Totals};
 use crate::markdown::summary;
 use crate::output::{entries, entry_line, header, schedule_id, sha256, SeedSource};
-use crate::play::{logical_processors, play, Work};
+use crate::play::{logical_processors, play, Step, Work};
 use crate::record::{gates, SegmentRecord};
 use crate::report::Report;
-use crate::schedule::{Schedule, HOLD_FIRE};
+use crate::schedule::{Job, Schedule, HOLD_FIRE};
+use crate::seeds::{admit, Kind};
 use crate::variant::VARIANTS_VERSION;
 use krobots_run::BUILD;
 use krobots_sim::config::CONFIG_VERSION;
 use krobots_sim::random::RANDOM_SERVICE_VERSION;
 use krobots_sim::unit::Rules;
 use krobots_sim::{MATHS_VERSION, RULES_VERSION, SCOUT_CONTROLLER_VERSION};
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::Write;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 /// The segments, the summary for machines, the summary for people.
@@ -28,7 +31,7 @@ pub const SUMS: &str = "SHA256SUMS";
 
 /// How often a run notes its progress in the ledger. What a killed run did
 /// after its last note is lost to the accounts.
-const PROGRESS: Duration = Duration::from_secs(30);
+pub const PROGRESS: Duration = Duration::from_secs(30);
 
 /// Everything about a run that its output does not depend on.
 #[derive(Clone, Debug)]
@@ -44,6 +47,8 @@ pub struct Conduct {
     pub out: Option<PathBuf>,
     /// The ledger.
     pub ledger: PathBuf,
+    /// How often to note progress in it; [`PROGRESS`] but for tests.
+    pub progress: Duration,
 }
 
 /// How a run ended.
@@ -61,34 +66,50 @@ pub struct Outcome {
     pub digest: String,
 }
 
-/// Held-out seeds are for the held-out evaluation, or for checking one.
-pub fn check_purpose(purpose: Purpose, seeds: &SeedSource) -> Result<(), String> {
-    let held = seeds.kind == crate::seeds::Kind::HeldOut.name();
-    match purpose {
+/// Whether this build may play these seeds for this purpose. Every way of
+/// playing a schedule asks this before it creates or plays anything.
+fn check(schedule: &Schedule, seeds: &SeedSource, whose: &Attribution) -> Result<(), String> {
+    admit(seeds.kind, &schedule.seeds, seeds.frozen.as_deref(), BUILD)?;
+    match whose.purpose {
+        Purpose::Reproduction if whose.parent.is_none() => {
+            Err("a reproduction names the run it repeats (--parent)".into())
+        }
         Purpose::Reproduction => Ok(()),
-        p if (p == Purpose::HeldOut) == held => Ok(()),
+        p if (p == Purpose::HeldOut) == (seeds.kind == Kind::HeldOut) => Ok(()),
         p => Err(format!(
             "a {} run cannot use {} seeds",
             p.name(),
-            seeds.kind
+            seeds.kind.name()
         )),
     }
 }
 
+/// A new run's identity.
+fn identity(schedule: &Schedule) -> String {
+    let time = utc(now()).replace(['-', ':'], "");
+    // Two runs begun in one second by two processes differ in the last
+    // part; by one process, in the count.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let which = &schedule_id(schedule)[..8];
+    format!("{time}-{which}-{}-{n}", std::process::id())
+}
+
+/// Opens a file that must not be there yet.
+fn create(path: &Path) -> Result<File, String> {
+    OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Plays `schedule` and writes its output, entering the run in the ledger
 /// before the first segment and after the last, whatever happens between.
-/// Refuses to touch output that is already there.
+/// Refuses seeds this build may not play, and output that is already there.
 pub fn run(schedule: &Schedule, seeds: &SeedSource, how: &Conduct) -> Result<Outcome, String> {
-    check_purpose(how.whose.purpose, seeds)?;
-    let id = {
-        let time = utc(now()).replace(['-', ':'], "");
-        // Two runs begun in one second by two processes differ in the last
-        // part; by one process, in the count.
-        static COUNT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        let n = COUNT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        let which = &schedule_id(schedule)[..8];
-        format!("{time}-{which}-{}-{n}", std::process::id())
-    };
+    check(schedule, seeds, &how.whose)?;
+    let id = identity(schedule);
     let out = how
         .out
         .clone()
@@ -102,16 +123,73 @@ pub fn run(schedule: &Schedule, seeds: &SeedSource, how: &Conduct) -> Result<Out
         }
     }
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    append(&how.ledger, &start_line(&id, schedule, seeds, how, &out))?;
+    let scheduled = schedule.jobs().len();
+    let start = start_line(&id, "run", scheduled, schedule, seeds, how, &out);
+    append(&how.ledger, &start)?;
+    let mut progress = Progress::new();
+    let end = carry_out(schedule, seeds, how, &id, &out, &mut progress);
+    finish(id, out, how, progress, end)
+}
 
-    let mut so_far = Progress {
-        clock: Instant::now(),
-        work: Work::default(),
-        persisted: 0,
-    };
-    let end = carry_out(schedule, seeds, how, &id, &out, &mut so_far);
-    let wall = so_far.clock.elapsed();
-    let work = so_far.work;
+/// Plays one of `schedule`'s segments and writes its complete records to the
+/// new file `out`, entered in the ledger like any other run. Returns the
+/// final state hash too, to compare with the segment's line.
+pub fn replay(
+    schedule: &Schedule,
+    job: &Job,
+    seeds: &SeedSource,
+    how: &Conduct,
+) -> Result<(Outcome, u64), String> {
+    check(schedule, seeds, &how.whose)?;
+    let out = how.out.clone().ok_or("--out FILE is needed")?;
+    let mut file = create(&out)?;
+    // The new file can only be the ledger if there was no ledger yet.
+    let real = |p: &Path| p.canonicalize().ok();
+    if real(&out) == real(&how.ledger) {
+        drop(file);
+        let _ = std::fs::remove_file(&out);
+        return Err(format!("--out {}: that is the ledger", out.display()));
+    }
+    let id = identity(schedule);
+    let start = start_line(&id, "records", 1, schedule, seeds, how, &out);
+    append(&how.ledger, &start)?;
+    let mut progress = Progress::new();
+    progress.work.workers = 1;
+    progress.work.started = 1;
+    let mut hash = 0;
+    let end = (|| {
+        let played = catch_unwind(AssertUnwindSafe(|| {
+            let mut segment = schedule.set_up(job)?;
+            segment.run_to_end();
+            Ok::<_, String>(segment)
+        }));
+        let took = progress.clock.elapsed();
+        progress.work.busy = took;
+        let segment = played.map_err(|_| format!("the simulator panicked playing {job:?}"))??;
+        progress.work.busy = Duration::ZERO;
+        progress
+            .work
+            .add(&SegmentRecord::of(schedule, job, &segment), took);
+        hash = segment.state_hash();
+        let text = krobots_run::records::records(&segment);
+        file.write_all(text.as_bytes())
+            .map_err(|e| format!("{}: {e}", out.display()))?;
+        progress.persisted = 1;
+        Ok(sha256(text.as_bytes()))
+    })();
+    finish(id, out, how, progress, end).map(|o| (o, hash))
+}
+
+/// Enters the end of a run, however it ended.
+fn finish(
+    id: String,
+    out: PathBuf,
+    how: &Conduct,
+    progress: Progress,
+    end: Result<String, String>,
+) -> Result<Outcome, String> {
+    let wall = progress.clock.elapsed();
+    let work = progress.work;
     let (status, error) = match &end {
         Err(e) => ("error", Some(e.clone())),
         Ok(_) if work.failed > 0 => ("complete-with-failed-segments", None),
@@ -125,7 +203,7 @@ pub fn run(schedule: &Schedule, seeds: &SeedSource, how: &Conduct) -> Result<Out
         ("error", Json::option(error, Json::Text)),
         ("output_digest", Json::option(end.as_ref().ok(), Json::text)),
     ];
-    line.extend(work_fields(&work, so_far.persisted, wall));
+    line.extend(work_fields(&work, progress.persisted, wall));
     let entered = append(&how.ledger, &Json::object(line));
     let digest = end.map_err(|e| format!("run {id}: {e}"))?;
     entered?;
@@ -138,8 +216,11 @@ pub fn run(schedule: &Schedule, seeds: &SeedSource, how: &Conduct) -> Result<Out
     })
 }
 
+/// `command` is what made the run; `scheduled` how many segments it is of.
 fn start_line(
     id: &str,
+    command: &str,
+    scheduled: usize,
     schedule: &Schedule,
     seeds: &SeedSource,
     how: &Conduct,
@@ -162,6 +243,7 @@ fn start_line(
         ("record", Json::text("start")),
         ("run", Json::text(id)),
         ("utc", Json::text(utc(now()))),
+        ("command", Json::text(command)),
     ];
     line.extend(how.whose.fields());
     line.extend([
@@ -179,7 +261,7 @@ fn start_line(
         ("maths", Json::text(MATHS_VERSION)),
         ("random_service", Json::text(RANDOM_SERVICE_VERSION)),
         ("seed_list", Json::text(&seeds.list)),
-        ("seed_kind", Json::text(seeds.kind)),
+        ("seed_kind", Json::text(seeds.kind.name())),
         ("frozen", Json::option(seeds.frozen.clone(), Json::Text)),
         (
             "seeds",
@@ -200,7 +282,7 @@ fn start_line(
             "tick_limit",
             Json::Int(schedule.ticks.unwrap_or(named).into()),
         ),
-        ("scheduled", Json::Int(schedule.jobs().len() as u64)),
+        ("scheduled", Json::Int(scheduled as u64)),
         (
             "profile",
             Json::text(if cfg!(debug_assertions) {
@@ -224,6 +306,16 @@ struct Progress {
     persisted: u64,
 }
 
+impl Progress {
+    fn new() -> Self {
+        Self {
+            clock: Instant::now(),
+            work: Work::default(),
+            persisted: 0,
+        }
+    }
+}
+
 /// Plays, writes and reports. `progress` says how far it got even if it
 /// fails.
 fn carry_out(
@@ -234,15 +326,7 @@ fn carry_out(
     out: &Path,
     progress: &mut Progress,
 ) -> Result<String, String> {
-    let create = |name: &str| {
-        let path = out.join(name);
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|e| format!("{}: {e}", path.display()))
-    };
-    let mut file = create(FILES[0])?;
+    let mut file = create(&out.join(FILES[0]))?;
     let mut text = String::new();
     // One write a line, unbuffered: what is counted as persisted is.
     let mut write = |line: Json| {
@@ -258,22 +342,25 @@ fn carry_out(
     }
     let total = schedule.jobs().len();
     let mut records: Vec<SegmentRecord> = Vec::with_capacity(total);
-    let mut noted = Duration::ZERO;
-    let (played, end) = play(schedule, how.threads, |r, so_far| {
-        write(r.json(schedule))?;
-        records.push(r);
-        progress.persisted += 1;
-        let wall = progress.clock.elapsed();
-        if wall - noted >= PROGRESS {
-            noted = wall;
-            eprintln!("{} of {total} segments, {wall:.0?}", records.len());
-            let mut line = vec![
-                ("record", Json::text("progress")),
-                ("run", Json::text(id)),
-                ("utc", Json::text(utc(now()))),
-            ];
-            line.extend(work_fields(so_far, progress.persisted, wall));
-            append(&how.ledger, &Json::object(line))?;
+    let (played, end) = play(schedule, how.threads, how.progress, |step| {
+        match step {
+            Step::Segment(r) => {
+                write(r.json(schedule))?;
+                records.push(*r);
+                progress.persisted += 1;
+            }
+            Step::Tick(work) => {
+                let wall = progress.clock.elapsed();
+                let done = work.completed + work.failed;
+                eprintln!("{done} of {total} segments, {wall:.0?}");
+                let mut line = vec![
+                    ("record", Json::text("progress")),
+                    ("run", Json::text(id)),
+                    ("utc", Json::text(utc(now()))),
+                ];
+                line.extend(work_fields(work, progress.persisted, wall));
+                append(&how.ledger, &Json::object(line))?;
+            }
         }
         Ok(())
     });
@@ -284,24 +371,31 @@ fn carry_out(
     let mut sums = String::new();
     for (name, text) in FILES.iter().zip(&texts) {
         if *name != FILES[0] {
-            let done = create(name)?.write_all(text.as_bytes());
+            let done = create(&out.join(name))?.write_all(text.as_bytes());
             done.map_err(|e| format!("{name}: {e}"))?;
         }
         sums.push_str(&format!("{}  {name}\n", sha256(text.as_bytes())));
     }
-    let done = create(SUMS)?.write_all(sums.as_bytes());
+    let done = create(&out.join(SUMS))?.write_all(sums.as_bytes());
     done.map_err(|e| format!("{SUMS}: {e}"))?;
     Ok(sha256(sums.as_bytes()))
 }
 
-/// Runs made without the harness, entered by hand.
+/// A batch of runs made without the harness, entered by hand. `None` is
+/// what nobody knows.
 #[derive(Clone, Debug)]
 pub struct Import {
+    /// The batch's own name, chosen once: where its results are, or the
+    /// commit and time it was run. Entering it again is refused. Runs played
+    /// again are another batch.
+    pub batch: String,
     /// Whose they are and what for.
     pub whose: Attribution,
     /// The machine's class.
     pub machine: String,
-    /// The build that played them, if known.
+    /// Its logical processors.
+    pub logical: Option<u64>,
+    /// The build that played them.
     pub build: Option<String>,
     /// Segments played to an official end.
     pub completed: u64,
@@ -309,22 +403,21 @@ pub struct Import {
     pub failed: u64,
     /// Ticks played.
     pub ticks: u64,
+    /// Segments played at once, if it was the same number throughout.
+    pub workers: Option<u64>,
     /// Wall time.
-    pub wall: Duration,
-    /// Workers, and the time they spent together.
-    pub workers: u64,
-    /// See `workers`.
-    pub busy: Duration,
+    pub wall: Option<Duration>,
+    /// The time the workers spent together.
+    pub busy: Option<Duration>,
 }
 
 impl Import {
-    /// Enters it. Returns its identity.
+    /// Enters it, unless `ledger` has the batch already ([`Totals::read`]
+    /// refuses it in two ledgers). Returns its identity.
+    ///
+    /// [`Totals::read`]: crate::ledger::Totals::read
     pub fn enter(&self, ledger: &Path) -> Result<String, String> {
-        let id = format!(
-            "{}-import-{}",
-            utc(now()).replace(['-', ':'], ""),
-            std::process::id()
-        );
+        let id = format!("import-{}", self.batch.trim());
         let n = Json::Int;
         let mut line = vec![
             ("record", Json::text("import")),
@@ -335,16 +428,22 @@ impl Import {
         line.extend([
             ("build", Json::option(self.build.clone(), Json::Text)),
             ("machine", Json::text(&self.machine)),
+            ("logical_processors", Json::option(self.logical, n)),
             ("status", Json::text("imported")),
-            ("workers", n(self.workers)),
+            ("workers", Json::option(self.workers, n)),
             ("completed", n(self.completed)),
             ("failed", n(self.failed)),
             ("interrupted", n(0)),
             ("ticks", n(self.ticks)),
-            ("wall_ms", ms(self.wall)),
-            ("worker_ms", ms(self.busy)),
+            ("wall_ms", Json::option(self.wall, ms)),
+            ("worker_ms", Json::option(self.busy, ms)),
         ]);
-        append(ledger, &Json::object(line))?;
+        let line = Json::object(line);
+        append_if(ledger, &line, |held| {
+            let mut entered = Totals::default();
+            entered.read(&ledger.display().to_string(), held)?;
+            entered.read("this import", &line.to_string())
+        })?;
         Ok(id)
     }
 }
