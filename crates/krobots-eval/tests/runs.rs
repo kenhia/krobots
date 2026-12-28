@@ -3,7 +3,9 @@
 //! knows what was played even when a run breaks.
 
 use krobots_eval::json::Json;
-use krobots_eval::ledger::{append, read, write_totals, Attribution, Purpose, Totals};
+use krobots_eval::ledger::{
+    self, append, correct, read, write_totals, Attribution, Purpose, Totals,
+};
 use krobots_eval::markdown::summary;
 use krobots_eval::output::SeedSource;
 use krobots_eval::play::{play, play_job};
@@ -629,6 +631,53 @@ fn totals_replace_nothing_but_totals() {
     write_totals(&ledgers[..1], &out).unwrap();
     let second = std::fs::read_to_string(&out).unwrap();
     assert!(second.contains("| test | faulty | development | 3 |"));
+}
+
+/// Settled under the lock: what would be skipped is never written.
+#[test]
+fn a_correction_that_breaks_a_rule_is_never_written() {
+    let schedule = wanderers(&["Balanced"], vec![1]);
+    let dir = fresh("corrections");
+    let how = conduct(&dir, "out", 1);
+    let id = run(&schedule, &source(1), &how).unwrap().run;
+    let ledger = &how.ledger;
+    let more = |e: &ledger::Entry| {
+        Ok(Some(ledger::Entry {
+            ticks: e.ticks + 1,
+            ..e.clone()
+        }))
+    };
+    let first = correct(ledger, &id, "test", "one more", more).unwrap();
+    let before = read(ledger).unwrap();
+    for (supersedes, by, reason) in [
+        (id.as_str(), "test", "a branch"),
+        ("nothing", "test", "unknown"),
+        (&first, "", "nobody"),
+        (&first, "test", " "),
+    ] {
+        assert!(correct(ledger, supersedes, by, reason, more).is_err());
+    }
+    let e = correct(ledger, &first, "test", "same", |e| Ok(Some(e.clone()))).unwrap_err();
+    assert!(e.contains("changes nothing"), "{e}");
+    assert_eq!(read(ledger).unwrap(), before);
+    // The original lines are still there, and the last form is what counts.
+    let second = correct(ledger, &first, "test", "and another", more).unwrap();
+    assert_ne!(first, second);
+    assert!(read(ledger).unwrap().starts_with(&before));
+    let mut totals = Totals::default();
+    totals.read("ledger", &read(ledger).unwrap()).unwrap();
+    assert_eq!((totals.all().runs, totals.all().ticks), (1, 42));
+    // Two at once: one of them finds the end of the chain has moved.
+    let both = std::thread::scope(|scope| {
+        let one = || correct(ledger, &second, "test", "a race", more).is_ok();
+        let (a, b) = (scope.spawn(one), scope.spawn(one));
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    assert_eq!(both.iter().filter(|ok| **ok).count(), 1);
+    // A wrong path makes no ledger.
+    let absent = dir.join("absent.jsonl");
+    assert!(correct(&absent, &id, "test", "where", more).is_err());
+    assert!(!absent.exists());
 }
 
 #[test]

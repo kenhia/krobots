@@ -2,7 +2,9 @@
 //! what happens when something goes wrong in between.
 
 use crate::json::Json;
-use crate::ledger::{append, append_if, ms, now, utc, work_fields, Attribution, Purpose, Totals};
+use crate::ledger::{
+    accepted, append, append_with, now, utc, work_fields, Attribution, Entry, Purpose,
+};
 use crate::markdown::summary;
 use crate::output::{entries, entry_line, header, schedule_id, sha256, SeedSource};
 use crate::play::{logical_processors, play, Step, Work};
@@ -436,33 +438,36 @@ impl Import {
     ///
     /// [`Totals::read`]: crate::ledger::Totals::read
     pub fn enter(&self, ledger: &Path) -> Result<String, String> {
+        if self.whose.purpose == Purpose::Reproduction && self.whose.parent.is_none() {
+            return Err("a reproduction names the run it repeats (--parent)".into());
+        }
         let id = format!("import-{}", self.batch.trim());
-        let n = Json::Int;
+        let ms = |d: Option<Duration>| d.map(|d| d.as_millis() as u64);
+        let entry = Entry {
+            author: self.whose.author.clone(),
+            team: self.whose.team.clone(),
+            purpose: self.whose.purpose.name().into(),
+            label: self.whose.label.clone(),
+            parent: self.whose.parent.clone(),
+            build: self.build.clone(),
+            machine: self.machine.clone(),
+            logical: self.logical,
+            status: "imported".into(),
+            workers: self.workers,
+            completed: self.completed,
+            failed: self.failed,
+            interrupted: 0,
+            ticks: self.ticks,
+            wall_ms: ms(self.wall),
+            worker_ms: ms(self.busy),
+        };
         let mut line = vec![
             ("record", Json::text("import")),
             ("run", Json::text(&id)),
             ("utc", Json::text(utc(now()))),
         ];
-        line.extend(self.whose.fields());
-        line.extend([
-            ("build", Json::option(self.build.clone(), Json::Text)),
-            ("machine", Json::text(&self.machine)),
-            ("logical_processors", Json::option(self.logical, n)),
-            ("status", Json::text("imported")),
-            ("workers", Json::option(self.workers, n)),
-            ("completed", n(self.completed)),
-            ("failed", n(self.failed)),
-            ("interrupted", n(0)),
-            ("ticks", n(self.ticks)),
-            ("wall_ms", Json::option(self.wall, ms)),
-            ("worker_ms", Json::option(self.busy, ms)),
-        ]);
-        let line = Json::object(line);
-        append_if(ledger, &line, |held| {
-            let mut entered = Totals::default();
-            entered.read(&ledger.display().to_string(), held)?;
-            entered.read("this import", &line.to_string())
-        })?;
+        line.extend(entry.fields());
+        append_with(ledger, |held| accepted(held, Json::object(line)))?;
         Ok(id)
     }
 }

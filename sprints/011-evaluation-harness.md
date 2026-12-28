@@ -225,8 +225,33 @@ the admission of seeds.
   further machinery.
 - The ledger line removed by hand is accepted this once. From the start of team
   development, a correction is a record that names the superseded entry and
-  the reason; the ledger is never edited. `totals` cannot read such a record
-  yet.
+  the reason; the ledger is never edited.
+
+### Correction records
+
+C1 and C2 are confirmed fixed, and the council had correction records built in
+this sprint, before team development
+([Astra's review](planning/ruleset/reviews/s011-cp4-astra.md),
+[brief](planning/ruleset/reviews/s011-cp4-brief.md)).
+
+- `krobots-eval correct` appends a record with its own id, naming what it
+  supersedes, the reason, the author and the time. It carries a whole
+  replacement entry, or none for a run that never happened.
+- It must supersede the end of its chain. A branch, a cycle or an unknown id is
+  refused under the ledger's lock, before anything is written.
+- `totals` counts the last form of each run, lists every superseded form, and
+  counts corrections by author. Runs whose figures were corrected move to the
+  "hand" rows, so they do not inform the load estimate.
+- Held-out exposure is read from a run's original line and listed. Such a run
+  can be corrected in machine, processors, workers and times only. An import
+  names no seeds, so it counts by its purpose or by the run it repeats.
+- A line that cannot be used is skipped and listed with a count. The same run
+  in two ledgers is still an error: that is a double count, not a bad line.
+
+Three rules the ruling did not spell out: a correction cannot turn an ordinary
+run into a held-out one (that work is imported as itself); an imported
+reproduction must name its parent, or its exposure could not be seen; and work
+reported by a run after it was corrected is flagged in the totals.
 
 ## Follow-up
 
@@ -245,6 +270,6 @@ the admission of seeds.
 
 ## State
 
-After the re-review: `just check` on Windows, 598 passed, 0 failed, 1 ignored
+With correction records: `just check` on Windows, 603 passed, 0 failed, 1 ignored
 (the scout benchmark). The held-out list has not been run. Waiting for review
 and the overseer's clearance to ship.

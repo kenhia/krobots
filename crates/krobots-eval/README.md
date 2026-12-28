@@ -134,10 +134,30 @@ Processes may share a ledger; each locks it while it writes.
   name is refused twice, in one ledger or across several added together.
   Runs played again are a new batch. Say `unknown` for what was not measured;
   do not guess.
-- **Never edit the ledger.** From the start of team development, a mistake is
-  corrected by adding a correction record that names the superseded entry and
-  the reason. `totals` does not read such records yet and refuses a ledger
-  that holds one; that has to be built before the first correction.
+- **Never edit the ledger.** Put a mistake right by adding a correction to it:
+
+  ```sh
+  cargo run --release -p krobots-eval -- correct \
+    --supersedes "import-claude hunter debugging 2026-12-28 a" \
+    --by claude --reason "one batch was left out" --completed 13 --ticks 66000
+  ```
+
+  Give what changes; the rest stays as it was last entered. For a run that
+  never happened, give `--never-happened` instead. `--supersedes` names the run,
+  or the last correction made to it: correcting a correction is allowed, and the
+  latest counts. A correction that names anything else is refused, and nothing
+  is written. Wait until a run has stopped before correcting it. `totals` counts
+  only the last form of each run, and lists every form with its reason, plus
+  the number of corrections by each author.
+- **Held-out exposure cannot be corrected.** A run saw held-out seeds if its
+  first line says so. An import has no seeds: it counts as exposed if its
+  purpose is `held-out`, or if it repeats a run that was. Such a run cannot be
+  removed, and only its machine, processors, workers and times can be corrected.
+  `totals` lists all of them. Nor can a correction turn another run into a
+  held-out one; import that work as itself.
+- A line that `totals` cannot use is skipped, and the totals count and list
+  what was skipped and why. A run found in two of the ledgers being added
+  together is still an error, because its cost would count twice.
 - Entering a batch again under another name is not detected. Not doing so is a
   matter of conduct.
 - The segments that `cargo test` plays are not counted.

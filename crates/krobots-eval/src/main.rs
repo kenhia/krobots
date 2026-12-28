@@ -5,7 +5,7 @@
 #![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![forbid(unsafe_code)]
 
-use krobots_eval::ledger::{total, write_totals, Attribution, Purpose};
+use krobots_eval::ledger::{self, total, write_totals, Attribution, Purpose};
 use krobots_eval::output::SeedSource;
 use krobots_eval::play::default_threads;
 use krobots_eval::run::{replay, run, Conduct, Import, PROGRESS};
@@ -37,6 +37,18 @@ krobots-eval import   enter a batch of runs made with another tool in the ledger
   --build COMMIT|unknown --processors N|unknown --workers N|unknown
   --wall-ms N|unknown --worker-ms N|unknown [--ledger FILE]
 
+krobots-eval correct  put a ledger entry right, by adding to the ledger
+  --supersedes ID   the run, or the last correction made to it
+  --by NAME --reason TEXT
+  --never-happened  take the run out; or give what changes, the rest stays:
+  [--author NAME] [--team NAME] [--purpose PURPOSE] [--label TEXT]
+  [--parent RUN|none] [--build COMMIT|unknown] [--machine CLASS]
+  [--processors N|unknown] [--workers N|unknown] [--status STATUS]
+  [--completed N] [--failed N] [--interrupted N] [--ticks N]
+  [--wall-ms N|unknown] [--worker-ms N|unknown] [--ledger FILE]
+  STATUS is complete, complete-with-failed-segments, error, unfinished or imported
+  a run that saw held-out seeds: machine, processors, workers and times only
+
 krobots-eval totals   add up the ledger, as markdown
   [--ledger FILE [...]] [--out FILE.md]   replaces only an earlier totals file
 
@@ -54,6 +66,7 @@ fn main() -> ExitCode {
         "run" => Args::read(args, RUN).and_then(run_matrix),
         "records" => Args::read(args, RECORDS).and_then(records),
         "import" => Args::read(args, IMPORT).and_then(import),
+        "correct" => Args::read(args, CORRECT).and_then(correction),
         "totals" => Args::read(args, &["ledger", "out"]).and_then(totals),
         "--help" | "-h" | "help" => {
             println!("{USAGE}");
@@ -110,6 +123,32 @@ const IMPORT: &[&str] = &[
     "ledger",
 ];
 
+const CORRECT: &[&str] = &[
+    "supersedes",
+    "by",
+    "reason",
+    NEVER_HAPPENED,
+    "author",
+    "team",
+    "purpose",
+    "label",
+    "parent",
+    "build",
+    "machine",
+    "processors",
+    "workers",
+    "status",
+    "completed",
+    "failed",
+    "interrupted",
+    "ticks",
+    "wall-ms",
+    "worker-ms",
+    "ledger",
+];
+/// The one argument that takes no value.
+const NEVER_HAPPENED: &str = "never-happened";
+
 /// `--name value` arguments, each of a known name.
 struct Args(BTreeMap<String, Vec<String>>);
 
@@ -122,7 +161,11 @@ impl Args {
             }
             let name = a.strip_prefix("--").filter(|n| known.contains(n));
             let name = name.ok_or(format!("unknown argument {a}\n{USAGE}"))?;
-            let value = args.next().ok_or(format!("{a} needs a value"))?;
+            let value = if name == NEVER_HAPPENED {
+                String::new()
+            } else {
+                args.next().ok_or(format!("{a} needs a value"))?
+            };
             out.entry(name.to_string()).or_default().push(value);
         }
         Ok(Self(out))
@@ -335,13 +378,82 @@ fn import(args: Args) -> Result<(), String> {
     Ok(())
 }
 
+fn correction(args: Args) -> Result<(), String> {
+    let given = |name: &str| !args.all(name).is_empty();
+    let change = |last: &ledger::Entry| {
+        let changes = CORRECT[4..].iter().any(|n| *n != "ledger" && given(n));
+        if given(NEVER_HAPPENED) {
+            return if changes {
+                Err("a run that never happened has nothing else to change".into())
+            } else {
+                Ok(None)
+            };
+        }
+        let text = |name: &str, last: &String| {
+            if given(name) {
+                args.one(name).map(str::to_string)
+            } else {
+                Ok(last.clone())
+            }
+        };
+        let absent = |name: &str, none: &str, last: &Option<String>| {
+            if given(name) {
+                let v = args.one(name)?;
+                Ok::<_, String>((v != none).then(|| v.to_string()))
+            } else {
+                Ok(last.clone())
+            }
+        };
+        let count = |name: &str, last: u64| Ok::<_, String>(args.number(name)?.unwrap_or(last));
+        let known = |name: &str, last: Option<u64>| {
+            if given(name) {
+                args.known(name)
+            } else {
+                Ok(last)
+            }
+        };
+        Ok(Some(ledger::Entry {
+            author: text("author", &last.author)?,
+            team: text("team", &last.team)?,
+            purpose: text("purpose", &last.purpose)?,
+            label: text("label", &last.label)?,
+            parent: absent("parent", "none", &last.parent)?,
+            build: absent("build", "unknown", &last.build)?,
+            machine: text("machine", &last.machine)?,
+            logical: known("processors", last.logical)?,
+            status: text("status", &last.status)?,
+            workers: known("workers", last.workers)?,
+            completed: count("completed", last.completed)?,
+            failed: count("failed", last.failed)?,
+            interrupted: count("interrupted", last.interrupted)?,
+            ticks: count("ticks", last.ticks)?,
+            wall_ms: known("wall-ms", last.wall_ms)?,
+            worker_ms: known("worker-ms", last.worker_ms)?,
+        }))
+    };
+    let id = ledger::correct(
+        &args.ledger()?,
+        args.one("supersedes")?,
+        args.one("by")?,
+        args.one("reason")?,
+        change,
+    )?;
+    println!("correction: {id}");
+    Ok(())
+}
+
 fn totals(args: Args) -> Result<(), String> {
     let ledgers: Vec<PathBuf> = match args.all("ledger") {
         [] => vec![LEDGER.into()],
         given => given.iter().map(PathBuf::from).collect(),
     };
     match args.maybe("out")? {
-        Some(out) => write_totals(&ledgers, Path::new(out)),
+        Some(out) => {
+            for why in write_totals(&ledgers, Path::new(out))? {
+                eprintln!("skipped {why}");
+            }
+            Ok(())
+        }
         None => {
             print!("{}", total(&ledgers)?.markdown());
             Ok(())
