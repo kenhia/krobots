@@ -77,7 +77,7 @@ defaults to half the logical processors.
 pairings), one line per entry with its complete roster, one line per segment.
 It holds no clock, thread count or machine name, so it can be compared byte
 for byte between machines. Amounts are exact fractions with a rounded reading
-beside them; no floating-point number is written.
+beside them.
 
 **What is committed:** seed lists (`eval/seeds/`) and summaries
 (`docs/eval/`, checkpoint 2). Raw output (`eval/out/`) and the ledger
@@ -94,23 +94,106 @@ Hunter, all with Balanced, two seeds, three gate pairs: 72 segments, 9.4 s on
 10 threads and 23.6 s on 3, identical output. Two seeds say nothing about
 coaching; the figures come at checkpoint 2.
 
-**For the council** (each is one named constant, so either answer is a small
-change):
+**For the council** (two questions, both answered in the checkpoint 1 review
+below): what a two-team round is on a three-gate field, and whether an
+opening-only team's own coach still runs after tick 0.
 
-1. *What is a two-team round on a three-gate field?* §1 says a league round
-   plays every assignment, "2 [...] segments for 2 [...] teams", which counts
-   as many gates as teams. Crossroads gives two teams six ordered
-   assignments. Built: each gate pair is a round of its own, two segments
-   (`round::ROUND`).
-2. *Does an opening-only team's own coach still run after tick 0?* It cannot
-   change play, which a test shows. Built: it is not called again, so its
-   draws and declared state stop at the opening (`variant::AFTER_OPENING`).
+### Checkpoint 1 review
+
+Proceed with changes
+([Astra's review](planning/ruleset/reviews/s011-cp1-astra.md),
+[brief](planning/ruleset/reviews/s011-cp1-brief.md)). The 72-segment matrix
+gave the same bytes on Linux x86-64. Claude and Astra agree on all of it.
+
+**Rulings**
+
+- *A round:* each gate pair is its own two-segment experimental round,
+  reported apart and pooled with equal weight, with placement worked out
+  before pooling. What an official league round is on a field with more
+  gates than teams was a gap in ruleset §1; Astra's two paragraphs are in,
+  marked [council] and **not yet ruled on by Ken**.
+- *Opening only:* the team's coach is not called again after the opening.
+- *Statistics:* the independent observation is a competition seed. The plan
+  for a whole-number square root was dropped.
+
+### Checkpoint 2: findings fixed, report, ledger, baselines
+
+**Findings**
+
+- **A1.** `--frozen` must name the running build itself: its 12 characters or
+  the full hash. Short names, other commits, dirty and unknown builds are
+  refused. The committed held-out list is compiled in, and its seeds are
+  refused in a development list. `krobots-run`'s build script now records
+  `unknown` when `git status` cannot answer; it used to pass that off as
+  clean.
+- **A2.** Opening only keeps the declaration taken after the opening call and
+  gives that one for the rest of the segment. A probe counts declarations;
+  a panic in the opening one still fails the run in `DeclareCoach`. All 72
+  final state hashes of the checkpoint 1 matrix are unchanged.
+- **A3.** `Round::of` takes only the two official assignments of one round,
+  and tells a failed round from a malformed one. Nine cells give the 18
+  comparisons expected.
+- **A4.** Entries are written unit by unit: chassis, ordered components,
+  sensor mounts, price; and `hold_fire`. One label for two different entries
+  is refused.
+- **A5.** Every matched full and opening-only segment must agree on the tick-0
+  orders and draws, or the run stops with an experiment error (384 of 384 in
+  the baselines). Opening orders, later refusals, final contenders and the
+  bonus's recipient are written. `krobots-eval records` writes one scheduled
+  segment's complete records; a replay of a baseline segment gave the same
+  final state hash.
+- **A6.** Existing output is refused, never replaced. Work is counted as it is
+  played, not as it is written. The thread test now has 64 segments, so 64
+  threads do start; it compares all four output files and includes a program
+  that fails some of its runs.
+
+**Statistics** (`stats.rs`, `student.rs`). Means and variances are exact
+fractions. The variance becomes the nearest `f64`, then one `sqrt` and one
+pinned critical value of Student's t. The table covers 2 to 200 seeds; a
+larger sample uses the last value, which errs wide by at most 0.7%. An
+interval's ends are recorded as bits.
+
+**Report** (`report.rs`, `markdown.rs`). `summary.jsonl` and `summary.md`.
+Common-opponent, cross-team and self-play comparisons are kept apart. An
+incomplete round has no result, and a pooled figure needs every gate pair for
+its seed; what is left out is listed with the reason.
+
+**Ledger** (`ledger.rs`, `run.rs`). A `start` line before the first segment
+and an `end` line whatever happens. Added to the review's design: a
+`progress` line every half minute, so that a killed run still counts up to
+its last one. `import` enters runs made with other tools; `totals` adds
+everything up. All attribution is required on the command line.
+
+**Baselines** ([docs/eval/](../docs/eval/README.md)). Hunter's three variants
+and Wanderer against Wanderer and full Hunter, all Balanced, 32 development
+seeds, three gate pairs: 1536 segments, 7,017,349 ticks, no failures, 202.8 s
+with 10 jobs of 20 logical processors, build `6e4d816dd0bd`. Primary figure,
+pooled round margin, full minus opening-only: +237.9 [-11.9, 487.6] against
+Wanderer and +766.9 [374.8, 1159.1] against full Hunter.
+
+## Questions for later (engine measurements this sprint did not add)
+
+- **Lob credit from contacts that scouts supplied.** The engine records hits
+  and the contact a lob was aimed at, but not which unit first supplied a
+  contact or was keeping it current when the lob was launched. That would
+  need the observer recorded with each contact, on the engine's side only: it
+  must never enter a team's picture.
+- **Two or more units engaging one enemy within 20 ticks.** Hits name their
+  target, so concentrated *hits* can be counted today. Concentrated *fire*
+  cannot: a beam that missed or was blocked has no recorded intended target.
+  It needs the controller's chosen contact recorded with each firing request.
 
 ## Repaired in passing
 
-Nothing yet.
+- `krobots-run`'s build script treated a failed `git status` as a clean tree
+  (with A1).
+- The build script also watches the workspace `Cargo.toml` and
+  `rust-toolchain.toml`, so a change to either cannot leave a stale build
+  name.
+- The root README said the coach was still to come. It shipped in sprint 006.
 
 ## State
 
-Checkpoint 1: `just check` on Windows, 571 passed, 0 failed, 1 ignored (the
-scout benchmark).
+Checkpoint 2: `just check` on Windows, 590 passed, 0 failed, 1 ignored (the
+scout benchmark). The held-out list has not been run. Waiting for review and
+the overseer's clearance to ship.
