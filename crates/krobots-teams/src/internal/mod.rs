@@ -5,4 +5,5 @@
 //! go there.
 
 pub mod hunter;
+pub mod longwatch;
 pub mod wanderer;

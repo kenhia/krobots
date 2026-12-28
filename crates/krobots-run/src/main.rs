@@ -35,7 +35,7 @@
 #![forbid(clippy::disallowed_methods)]
 
 use krobots_run::{play, report_with, Match, Shuffle};
-use krobots_sim::reference;
+use krobots_sim::{council, reference};
 use krobots_teams::Program;
 use std::process::ExitCode;
 
@@ -93,7 +93,7 @@ fn run() -> Result<(), String> {
             "--records" => records = Some(value()?),
             "--help" | "-h" => {
                 println!("{USAGE}");
-                let names: Vec<String> = reference::rosters()
+                let names: Vec<String> = council::fieldable()
                     .into_iter()
                     .map(|r| {
                         if reference::is_diagnostic(&r.name) {
@@ -111,10 +111,10 @@ fn run() -> Result<(), String> {
         }
     }
     let roster = |name: &str| {
-        let r = reference::rosters()
+        let r = council::fieldable()
             .into_iter()
             .find(|r| r.name == name)
-            .ok_or(format!("no reference roster named {name:?}"))?;
+            .ok_or(format!("no roster named {name:?}"))?;
         if reference::is_diagnostic(name) && !diagnostic {
             return Err(format!(
                 "{name} is a diagnostic roster with no armed unit, not a competitive entry \

@@ -27,6 +27,7 @@
 pub mod beam;
 pub use krobots_api::{catalogue, config, geom};
 pub mod contention;
+pub mod council;
 pub mod deployment;
 pub mod field;
 mod hash;

@@ -26,6 +26,7 @@ mod boundary;
 pub mod internal;
 
 pub use internal::hunter::Hunter;
+pub use internal::longwatch::Longwatch;
 pub use internal::wanderer::Wanderer;
 
 use krobots_api::program::TeamProgram;
@@ -37,17 +38,20 @@ pub enum Program {
     Wanderer,
     /// [`Hunter`].
     Hunter,
+    /// [`Longwatch`].
+    Longwatch,
 }
 
 impl Program {
     /// Every registered program, in the order help text lists them.
-    pub const ALL: [Program; 2] = [Program::Wanderer, Program::Hunter];
+    pub const ALL: [Program; 3] = [Program::Wanderer, Program::Hunter, Program::Longwatch];
 
     /// The name a command line uses for it.
     pub fn name(self) -> &'static str {
         match self {
             Program::Wanderer => "wanderer",
             Program::Hunter => "hunter",
+            Program::Longwatch => "longwatch",
         }
     }
 
@@ -68,6 +72,7 @@ impl Program {
         match self {
             Program::Wanderer => Box::new(Wanderer { holds_fire }),
             Program::Hunter => Box::new(Hunter),
+            Program::Longwatch => Box::new(Longwatch),
         }
     }
 }
@@ -85,6 +90,6 @@ mod tests {
             assert_eq!(Program::named(p.name()), Some(p));
         }
         assert_eq!(Program::named("nobody"), None);
-        assert_eq!(Program::names(), "wanderer, hunter");
+        assert_eq!(Program::names(), "wanderer, hunter, longwatch");
     }
 }

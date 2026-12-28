@@ -8,6 +8,7 @@ every manager as reference. Read them, copy them, borrow from them.
 | [`units/`](units/README.md) | canned controllers for one kind of unit, reusable by any team (none yet) |
 | [`wanderer/`](wanderer/README.md) | test team: patrols a ring, shoots whatever is in range |
 | [`hunter/`](hunter/README.md) | test team: moves as a pack toward the best evidence of an enemy, with a coach |
+| [`longwatch/`](longwatch/README.md) | Claude's council team: scouts watch, mortars shoot at what they see |
 
 ## The test teams are not good teams
 
