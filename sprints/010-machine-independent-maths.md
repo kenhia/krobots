@@ -251,6 +251,10 @@ state hashes and its counts of moving enemies.
 
 No pinned hash, ending or score changed.
 
+The overseer then ran `just check` on this code (`62fa9eb`) on Windows and on
+Linux: both passed, and seeds 3, 12, 19, 33, 47 and 109 gave identical final
+state hashes on both.
+
 ## Repaired in passing
 
 - `krobots-run/build.rs` did not watch `krobots-scout/src` or `Cargo.lock`,
