@@ -9,8 +9,8 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
 | claude | shared | development | 5 | 0 | 0 | 384 | 0 | 0 | 1703868 | 0.02 | 0.05 and 3 unknown | 21903 |
-| claude | shared | reproduction | 4 | 0 | 0 | 1634 | 0 | 0 | 7452859 | 0.06 and 1 unknown | 0.58 and 1 unknown | 27684 |
-| **All** |  |  | 10 | 0 | 0 | 3554 | 0 | 0 | 16174076 | 0.13 and 1 unknown | 1.20 and 4 unknown | 26744 |
+| claude | shared | reproduction | 5 | 0 | 0 | 1730 | 0 | 0 | 7883711 | 0.06 and 1 unknown | 0.61 and 1 unknown | 27901 |
+| **All** |  |  | 11 | 0 | 0 | 3650 | 0 | 0 | 16604928 | 0.14 and 1 unknown | 1.23 and 4 unknown | 26864 |
 
 ## By machine and load
 
@@ -20,7 +20,7 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | desktop-20-threads | 1 of 20 | hand | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | unknown | unknown | none |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 4 | 0 | 0 | 3264 | 0 | 0 | 14896402 | 0.12 | 1.17 | 27623 |
+| desktop-20-threads | 10 of 20 | harness | 5 | 0 | 0 | 3360 | 0 | 0 | 15327254 | 0.12 | 1.20 | 27735 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.
