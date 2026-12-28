@@ -7,6 +7,11 @@
 //! only reads the segment, so a watched segment plays out exactly as
 //! `krobots-run` plays it headless.
 
+// The standard library's maths is fine for drawing: the window reads a
+// segment through its read-only accessors and gives nothing back but the
+// match options, so no value computed here can reach a result (clippy.toml).
+#![expect(clippy::disallowed_methods, reason = "drawing only")]
+
 mod options;
 mod palette;
 mod playback;
@@ -42,7 +47,6 @@ const KEYS: &str =
     "Space pause · → step · [ ] speed · F fit · R restart · Tab settings · drag pan · wheel zoom";
 
 /// The zoom factor for one mouse-wheel event.
-#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn wheel_zoom(unit: egui::MouseWheelUnit, dy: f32) -> f64 {
     let notches = match unit {
         egui::MouseWheelUnit::Point => f64::from(dy) / 50.0,
@@ -531,7 +535,6 @@ fn stroke(view: &Viewport, pen: Pen) -> Stroke {
 }
 
 /// Draws one mark.
-#[expect(clippy::disallowed_methods, reason = "drawing only")]
 fn paint(painter: &egui::Painter, view: &Viewport, mark: &Mark) {
     match mark {
         Mark::Disc {

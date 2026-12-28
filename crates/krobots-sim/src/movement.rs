@@ -25,6 +25,7 @@
 
 use crate::geom::{Circle, ConvexPolygon, Shape, Vec2};
 use crate::unit::UnitSpec;
+use krobots_api::maths;
 pub use krobots_api::movement::{wrap_heading, MoveCommand};
 
 /// How close counts as touching, metres. A numerical convention of this
@@ -163,7 +164,7 @@ impl MoveOutcome {
 
 /// Recharges energy for one tick, never above capacity (ref-6 §4.3).
 pub fn recharge(energy: f64, capacity: f64, rate: f64) -> f64 {
-    (energy + rate).min(capacity)
+    maths::min(energy + rate, capacity)
 }
 
 /// Steps 1 to 3 for one body: the heading and speed it will sweep with.
@@ -171,11 +172,11 @@ pub fn recharge(energy: f64, capacity: f64, rate: f64) -> f64 {
 pub fn plan(body: &Body, cmd: MoveCommand) -> (f64, f64) {
     let m = &body.mobility;
     // Step 1: clamp.
-    let target = cmd.target_speed.clamp(-m.reverse_speed, m.top_speed);
-    let turn = cmd.turn.clamp(-m.turn_rate, m.turn_rate);
+    let target = maths::clamp(cmd.target_speed, -m.reverse_speed, m.top_speed);
+    let turn = maths::clamp(cmd.turn, -m.turn_rate, m.turn_rate);
     // Step 2: turn, then accelerate or brake by at most the acceleration.
     let heading = wrap_heading(body.heading + turn);
-    let delta = (target - body.speed).clamp(-m.acceleration, m.acceleration);
+    let delta = maths::clamp(target - body.speed, -m.acceleration, m.acceleration);
     let mut speed = body.speed + delta;
     // Step 3: what the unit can pay for this tick overrides braking.
     if m.energy_per_metre > 0.0 {
@@ -336,7 +337,7 @@ pub fn resolve_movement(
         // time, or by distance for a slow unit whose time rounds past the
         // end (N2).
         contacts.retain(|c| c.at <= 1.0 + TIME_EPSILON || (c.at - 1.0) * c.rate <= CONTACT_EPSILON);
-        let Some(first) = contacts.iter().map(|c| c.at).reduce(f64::min) else {
+        let Some(first) = contacts.iter().map(|c| c.at).reduce(maths::min) else {
             break;
         };
         // Required stops, from the velocities before any is resolved. A body
@@ -357,7 +358,7 @@ pub fn resolve_movement(
                 other => stops.push((c.i, other)),
             }
         }
-        let at = first.min(1.0);
+        let at = maths::min(first, 1.0);
         for (i, s) in stops {
             if moving[i] {
                 moving[i] = false;
@@ -382,7 +383,7 @@ pub fn resolve_movement(
         let distance = disp[i].len() * moved_for[i];
         let b = &mut bodies[i];
         let spent = b.mobility.energy_per_metre * distance;
-        b.energy = (b.energy - spent).max(0.0);
+        b.energy = maths::max(b.energy - spent, 0.0);
         // A unit standing still has positive-zero speed and velocity: a
         // product of the heading and a zero speed keeps the signs of the
         // heading's components, which would tell an observer where a
@@ -482,7 +483,7 @@ fn pair_contact(pi: Vec2, di: Vec2, pj: Vec2, dj: Vec2, r: f64) -> Option<PairHi
     } else {
         let c = dp.dot(dp) - r * r;
         // Non-negative in exact arithmetic once closest < r.
-        let disc = (b * b - a * c).max(0.0);
+        let disc = maths::max(b * b - a * c, 0.0);
         let t = (-b - disc.sqrt()) / a;
         (t, dp + dv * t)
     };
@@ -1052,7 +1053,7 @@ mod tests {
             b[0].energy = recharge(b[0].energy, runner.energy_capacity, runner.recharge);
             resolve_movement(&env, &mut b, &[go(runner.top_speed)]);
             if tick > 1500 {
-                slowest_late = slowest_late.min(b[0].speed);
+                slowest_late = maths::min(slowest_late, b[0].speed);
             }
         }
         // Sustainable speed: recharge ÷ energy per metre.

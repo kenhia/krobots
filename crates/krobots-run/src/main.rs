@@ -29,6 +29,11 @@
 //! team random draw and every coach order replacement, one JSON object per
 //! line.
 
+// Results are the same on every machine: the standard library's sines and
+// their relatives are not, so `krobots_api::maths` replaces them (clippy.toml
+// has the list). `forbid`, so that no `#[allow]` further in can lift it.
+#![forbid(clippy::disallowed_methods)]
+
 use krobots_run::{play, report_with, Match, Shuffle};
 use krobots_sim::reference;
 use krobots_teams::Program;

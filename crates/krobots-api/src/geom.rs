@@ -8,6 +8,7 @@
 //! Shapes are closed sets: a boundary point belongs to the shape. Every
 //! range, arc and radius boundary in the rules is inclusive (ref-6 §1).
 
+use crate::maths;
 use std::ops::{Add, Mul, Neg, Sub};
 
 /// A point or a vector in metres.
@@ -27,7 +28,7 @@ impl Vec2 {
 
     /// The forward vector for a heading (ref-6 §1): `(cos θ, −sin θ)`.
     pub fn from_heading(theta: f64) -> Self {
-        Self::new(theta.cos(), -theta.sin())
+        Self::new(maths::cos(theta), -maths::sin(theta))
     }
 
     /// Dot product.
@@ -42,7 +43,7 @@ impl Vec2 {
 
     /// Length.
     pub fn len(self) -> f64 {
-        self.x.hypot(self.y)
+        maths::hypot(self.x, self.y)
     }
 
     /// Distance to another point.
@@ -92,8 +93,8 @@ impl Rect {
     /// A rectangle from two opposite corners, in either order.
     pub fn from_corners(a: Vec2, b: Vec2) -> Self {
         Self {
-            min: Vec2::new(a.x.min(b.x), a.y.min(b.y)),
-            max: Vec2::new(a.x.max(b.x), a.y.max(b.y)),
+            min: Vec2::new(maths::min(a.x, b.x), maths::min(a.y, b.y)),
+            max: Vec2::new(maths::max(a.x, b.x), maths::max(a.y, b.y)),
         }
     }
 
@@ -125,9 +126,9 @@ impl Rect {
 
     /// Distance from a point to the rectangle (zero inside).
     pub fn dist_to_point(&self, p: Vec2) -> f64 {
-        let dx = (self.min.x - p.x).max(0.0).max(p.x - self.max.x);
-        let dy = (self.min.y - p.y).max(0.0).max(p.y - self.max.y);
-        dx.hypot(dy)
+        let dx = maths::max(maths::max(self.min.x - p.x, 0.0), p.x - self.max.x);
+        let dy = maths::max(maths::max(self.min.y - p.y, 0.0), p.y - self.max.y);
+        maths::hypot(dx, dy)
     }
 
     /// The four corners in order.
@@ -173,12 +174,12 @@ pub struct Circle {
 impl Circle {
     /// Distance from a point to the disc (zero inside).
     pub fn dist_to_point(&self, p: Vec2) -> f64 {
-        (self.centre.dist(p) - self.radius).max(0.0)
+        maths::max(self.centre.dist(p) - self.radius, 0.0)
     }
 
     /// Distance from a segment to the disc (zero if they meet).
     pub fn dist_to_segment(&self, a: Vec2, b: Vec2) -> f64 {
-        (point_segment_dist(self.centre, a, b) - self.radius).max(0.0)
+        maths::max(point_segment_dist(self.centre, a, b) - self.radius, 0.0)
     }
 }
 
@@ -279,7 +280,7 @@ impl ConvexPolygon {
         }
         self.edges()
             .map(|(a, b)| point_segment_dist(p, a, b))
-            .fold(f64::INFINITY, f64::min)
+            .fold(f64::INFINITY, maths::min)
     }
 
     /// The nearest point of the polygon's boundary to `p`.
@@ -288,7 +289,7 @@ impl ConvexPolygon {
         let mut best_d = f64::INFINITY;
         for (a, b) in self.edges() {
             let ab = b - a;
-            let t = ((p - a).dot(ab) / ab.dot(ab)).clamp(0.0, 1.0);
+            let t = maths::clamp((p - a).dot(ab) / ab.dot(ab), 0.0, 1.0);
             let q = a + ab * t;
             let d = p.dist(q);
             if d < best_d {
@@ -306,7 +307,7 @@ impl ConvexPolygon {
         }
         let mut best = f64::INFINITY;
         for (p, q) in self.edges() {
-            best = best.min(segment_segment_dist(a, b, p, q));
+            best = maths::min(best, segment_segment_dist(a, b, p, q));
         }
         best
     }
@@ -316,8 +317,8 @@ impl ConvexPolygon {
         let mut min = self.vertices[0];
         let mut max = self.vertices[0];
         for v in &self.vertices[1..] {
-            min = Vec2::new(min.x.min(v.x), min.y.min(v.y));
-            max = Vec2::new(max.x.max(v.x), max.y.max(v.y));
+            min = Vec2::new(maths::min(min.x, v.x), maths::min(min.y, v.y));
+            max = Vec2::new(maths::max(max.x, v.x), maths::max(max.y, v.y));
         }
         Rect { min, max }
     }
@@ -330,7 +331,7 @@ pub fn point_segment_dist(p: Vec2, a: Vec2, b: Vec2) -> f64 {
     if len2 == 0.0 {
         return p.dist(a);
     }
-    let t = ((p - a).dot(ab) / len2).clamp(0.0, 1.0);
+    let t = maths::clamp((p - a).dot(ab) / len2, 0.0, 1.0);
     p.dist(a + ab * t)
 }
 
@@ -371,7 +372,10 @@ pub fn segments_intersect(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> bool {
 
 /// Whether `p` lies in the closed bounding box of segment `ab`.
 fn within_bounds(p: Vec2, a: Vec2, b: Vec2) -> bool {
-    p.x >= a.x.min(b.x) && p.x <= a.x.max(b.x) && p.y >= a.y.min(b.y) && p.y <= a.y.max(b.y)
+    p.x >= maths::min(a.x, b.x)
+        && p.x <= maths::max(a.x, b.x)
+        && p.y >= maths::min(a.y, b.y)
+        && p.y <= maths::max(a.y, b.y)
 }
 
 /// Distance between closed segments `ab` and `cd`.
@@ -379,10 +383,13 @@ pub fn segment_segment_dist(a: Vec2, b: Vec2, c: Vec2, d: Vec2) -> f64 {
     if segments_intersect(a, b, c, d) {
         return 0.0;
     }
-    point_segment_dist(a, c, d)
-        .min(point_segment_dist(b, c, d))
-        .min(point_segment_dist(c, a, b))
-        .min(point_segment_dist(d, a, b))
+    maths::min(
+        maths::min(
+            maths::min(point_segment_dist(a, c, d), point_segment_dist(b, c, d)),
+            point_segment_dist(c, a, b),
+        ),
+        point_segment_dist(d, a, b),
+    )
 }
 
 /// A static obstacle's shape (ruleset §2: circles and convex polygons in v0).
@@ -485,7 +492,7 @@ fn project(vertices: &[Vec2], axis: Vec2) -> (f64, f64) {
         .iter()
         .map(|v| v.dot(axis))
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), d| {
-            (lo.min(d), hi.max(d))
+            (maths::min(lo, d), maths::max(hi, d))
         })
 }
 
@@ -677,7 +684,7 @@ mod tests {
     /// the intersection vanished. Every endpoint and argument order agrees.
     #[test]
     fn m5_orientation_does_not_depend_on_endpoint_order() {
-        let e = 2f64.powi(-46);
+        let e = 1.0 / (1u64 << 46) as f64;
         let a = Vec2::new(0.0, 0.0);
         let b = Vec2::new(100.0, 300.0);
         let c = Vec2::new(1.0 + e, 3.0 + 3.0 * e);

@@ -5,6 +5,7 @@
 
 use crate::field::Field;
 use crate::geom::{Circle, ConvexPolygon, Shape, Vec2};
+use krobots_api::maths;
 
 /// The purpose word for a beam's accuracy draw (ref-8 §4.9 [council]: "Beam
 /// accuracy, lob scatter radius and lob scatter direction have distinct draw
@@ -19,7 +20,7 @@ pub const BEAM_EPSILON: f64 = 1e-9;
 /// A uniform draw in `[0, 1)` from a derived seed: its top 53 bits as a
 /// binary fraction, so every value is exact and 1 is never reached.
 pub fn unit_draw(seed: u64) -> f64 {
-    (seed >> 11) as f64 * (1.0 / (1u64 << 53) as f64)
+    (seed >> 11) as f64 * 1.0 / (1u64 << 53) as f64
 }
 
 /// The target's speed across the beam: `|v × u|` for the beam's unit
@@ -91,7 +92,7 @@ pub fn ray_circle(from: Vec2, dir: Vec2, c: &Circle) -> Option<f64> {
     if exit < -BEAM_EPSILON {
         return None;
     }
-    Some((along - half).max(0.0))
+    Some(maths::max(along - half, 0.0))
 }
 
 /// The least `t ≥ 0` at which the ray meets the closed convex polygon, a
@@ -119,14 +120,14 @@ pub fn ray_polygon(from: Vec2, dir: Vec2, p: &ConvexPolygon) -> Option<f64> {
             if k == 0.0 {
                 parallel_outside |= f0 < 0.0;
             } else if k > 0.0 {
-                enter = enter.max(-f0 / k);
+                enter = maths::max(enter, -f0 / k);
             } else {
-                exit = exit.min(-f0 / k);
+                exit = maths::min(exit, -f0 / k);
             }
         }
-        (!parallel_outside && enter <= exit && exit >= 0.0).then(|| enter.max(0.0))
+        (!parallel_outside && enter <= exit && exit >= 0.0).then(|| maths::max(enter, 0.0))
     };
-    let mut take = |t: f64| exact = Some(exact.map_or(t, |e| e.min(t)));
+    let mut take = |t: f64| exact = Some(exact.map_or(t, |e| maths::min(e, t)));
     for &v in p.vertices() {
         let ov = v - from;
         let along = ov.dot(dir);
@@ -147,7 +148,7 @@ pub fn ray_polygon(from: Vec2, dir: Vec2, p: &ConvexPolygon) -> Option<f64> {
 /// The distance from `x` to the segment `a`–`b`.
 fn segment_distance(x: Vec2, a: Vec2, b: Vec2) -> f64 {
     let e = b - a;
-    let s = ((x - a).dot(e) / e.dot(e)).clamp(0.0, 1.0);
+    let s = maths::clamp((x - a).dot(e) / e.dot(e), 0.0, 1.0);
     x.dist(a + e * s)
 }
 
@@ -162,7 +163,7 @@ pub fn ray_edge(from: Vec2, dir: Vec2, width: f64, height: f64) -> f64 {
             f64::INFINITY
         }
     };
-    axis(from.x, dir.x, width).min(axis(from.y, dir.y, height))
+    maths::min(axis(from.x, dir.x, width), axis(from.y, dir.y, height))
 }
 
 /// Where a ray meets a static obstacle.
@@ -205,7 +206,7 @@ pub fn first_contact(
         .filter_map(|o| ray_shape(from, dir, &o.shape))
         .chain(closed_pads.iter().filter_map(|c| ray_circle(from, dir, c)))
         .filter_map(reach)
-        .fold(f64::INFINITY, f64::min);
+        .fold(f64::INFINITY, maths::min);
     let edge = reach(ray_edge(from, dir, field.width, field.height)).unwrap_or(f64::INFINITY);
     let met: Vec<(f64, &Footprint)> = units
         .iter()
@@ -223,7 +224,7 @@ pub fn first_contact(
     let least = met
         .iter()
         .map(|(d, _)| *d)
-        .fold(obstacle.min(edge), f64::min);
+        .fold(maths::min(obstacle, edge), maths::min);
     if least == f64::INFINITY {
         return Contact::Nothing;
     }
@@ -240,7 +241,7 @@ pub fn first_contact(
         .filter(|(d, _)| near(*d))
         .map(|(d, u)| (*d, from.dist(u.centre), u.key))
         .collect();
-    let centre = group.iter().map(|g| g.1).fold(f64::INFINITY, f64::min);
+    let centre = group.iter().map(|g| g.1).fold(f64::INFINITY, maths::min);
     let nearest: Vec<&(f64, f64, usize)> = group
         .iter()
         .filter(|g| g.1 - centre <= BEAM_EPSILON)
@@ -580,7 +581,7 @@ mod tests {
     #[test]
     fn a_contact_at_exactly_maximum_range_off_axis_counts() {
         let f = open(vec![]);
-        let dir = Vec2::from_heading(3f64.atan2(4.0));
+        let dir = Vec2::from_heading(maths::atan2(3.0, 4.0));
         let u = [at(4, 220.0, 202.0, 8.0)];
         assert_eq!(
             first_contact(Vec2::new(100.0, 300.0), dir, 150.0, &f, &[], &u),

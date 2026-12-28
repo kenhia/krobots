@@ -2,6 +2,7 @@
 
 use krobots_api::geom::Vec2;
 use krobots_api::helpers::{heading_to, signed_turn};
+use krobots_api::maths;
 use krobots_api::movement::MoveCommand;
 
 /// Zero speed and zero turn.
@@ -26,7 +27,7 @@ pub(crate) fn stop(x: f64, a: f64) -> f64 {
     let mut total = x;
     let mut speed = x;
     while speed > 0.0 {
-        speed = (speed - a).max(0.0);
+        speed = maths::max(speed - a, 0.0);
         total += speed;
     }
     total
@@ -36,7 +37,7 @@ pub(crate) fn stop(x: f64, a: f64) -> f64 {
 /// by the specified bisection.
 pub(crate) fn target_speed(d: f64, v: f64, m: &Mover) -> f64 {
     let a = m.acceleration;
-    let upper = m.top_speed.min(v + a);
+    let upper = maths::min(m.top_speed, v + a);
     if stop(upper, a) <= d {
         return upper;
     }
@@ -63,7 +64,7 @@ pub(crate) fn toward(centre: Vec2, heading: f64, speed: f64, aim: Vec2, m: &Move
     };
     let d = centre.dist(aim);
     let delta = signed_turn(heading, h);
-    let turn = delta.clamp(-m.turn_rate, m.turn_rate);
+    let turn = maths::clamp(delta, -m.turn_rate, m.turn_rate);
     if delta.abs() > m.turn_rate {
         return MoveCommand {
             target_speed: 0.0,
@@ -100,7 +101,7 @@ mod tests {
         for d in [0.0, 0.1, 0.9, 1.0, 3.3, 5.0, 4.999, 100.0] {
             for v in [0.0, 0.3, 1.0, 2.0] {
                 let x = target_speed(d, v, &M);
-                let upper = M.top_speed.min(v + M.acceleration);
+                let upper = maths::min(M.top_speed, v + M.acceleration);
                 assert!(x >= 0.0 && x <= upper && stop(x, 0.5) <= d, "{d} {v} {x}");
                 if x < upper {
                     let up = f64::from_bits(x.to_bits() + 1);

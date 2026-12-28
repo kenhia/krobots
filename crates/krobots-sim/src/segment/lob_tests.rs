@@ -10,6 +10,7 @@ use crate::field::{Gate, Inward};
 use crate::lob::{impact, scatter_draws};
 use crate::reference::{heavy, light_mortar};
 use crate::unit::UnitChoice;
+use krobots_api::maths;
 
 /// A 1000 × 600 field with gate 1 around x = 115 and gate 2 around
 /// x = 415, 300 m apart: inside a mortar's reach. Pads at (115, 95),
@@ -815,7 +816,7 @@ fn a_howitzer_shell_flies_sixty_ticks_and_hits_for_three() {
     let before = unit(&s, 1, 0).energy;
     run_to(&mut s, 10);
     let spec = spec_of_unit(&s.teams, &s.units[index(&s, 1, 0)]);
-    let charged = (before + spec.recharge).min(spec.energy_capacity);
+    let charged = maths::min(before + spec.recharge, spec.energy_capacity);
     assert!((unit(&s, 1, 0).energy - (charged - 70.0)).abs() < 1e-9);
     let l = s.lobs()[0];
     assert_eq!(

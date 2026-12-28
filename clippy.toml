@@ -1,13 +1,26 @@
-# Results must be the same on every machine (CLAUDE.md; korg work item 5617).
-# These are exactly the methods whose precision the standard library
-# documents as unspecified: "can vary by platform". Anything that decides a
+# Results must be the same on every machine (ruleset §10.3; CLAUDE.md; korg
+# work item 5617). Banned here, for `f64` and `f32`:
+#
+# - every method whose precision the standard library documents as
+#   unspecified ("can vary by platform");
+# - the `algebraic_*` operators, which let the compiler reorder and fuse;
+# - `min`, `max` and `clamp`, which may return either zero of a tie between
+#   `0.0` and `-0.0`;
+#
+# and the hash collections, whose order changes on every run. What decides a
 # result uses `krobots_api::maths` instead. The crates that decide results
-# (api, sim, scout, teams, run) forbid this lint, so no `#[allow]` inside
-# them can lift it; the window's drawing code marks each exception with
-# `#[expect(clippy::disallowed_methods, reason = "drawing only")]`.
+# (api, sim, scout, teams, run) forbid the method lint, so no `#[allow]`
+# inside them can lift it; teams and scout forbid the type lint too. The
+# window, which only draws, is exempt as a crate (krobots-shell/src/main.rs).
 #
 # A function with no replacement named here is not in `krobots_api::maths`
-# yet: add it there (with its pinned line in the module's test).
+# yet: add it there, with its pinned bits in the module's tests.
+# `crates/krobots-run/tests/lint.rs` checks that the bans work.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "its order changes on every run; use BTreeMap" },
+    { path = "std::collections::HashSet", reason = "its order changes on every run; use BTreeSet" },
+    { path = "std::hash::RandomState", reason = "random on every run; use krobots_api::random::Draws" },
+]
 disallowed-methods = [
     { path = "f64::powi", reason = "multiply instead (x * x), or use krobots_api::maths::pow" },
     { path = "f64::powf", reason = "use krobots_api::maths::pow" },
@@ -75,4 +88,20 @@ disallowed-methods = [
     { path = "f32::erfc", reason = "not the same on every machine; use f64 and krobots_api::maths" },
     { path = "f32::to_degrees", reason = "not the same on every machine; use f64 and krobots_api::maths" },
     { path = "f32::to_radians", reason = "not the same on every machine; use f64 and krobots_api::maths" },
+    { path = "f64::algebraic_add", reason = "lets the compiler change the answer; use +" },
+    { path = "f64::algebraic_sub", reason = "lets the compiler change the answer; use -" },
+    { path = "f64::algebraic_mul", reason = "lets the compiler change the answer; use *" },
+    { path = "f64::algebraic_div", reason = "lets the compiler change the answer; use /" },
+    { path = "f64::algebraic_rem", reason = "lets the compiler change the answer; use %" },
+    { path = "f64::min", reason = "either zero of a tie may come back; use krobots_api::maths::min" },
+    { path = "f64::max", reason = "either zero of a tie may come back; use krobots_api::maths::max" },
+    { path = "f64::clamp", reason = "either zero of a tie may come back; use krobots_api::maths::clamp" },
+    { path = "f32::algebraic_add", reason = "lets the compiler change the answer; use +" },
+    { path = "f32::algebraic_sub", reason = "lets the compiler change the answer; use -" },
+    { path = "f32::algebraic_mul", reason = "lets the compiler change the answer; use *" },
+    { path = "f32::algebraic_div", reason = "lets the compiler change the answer; use /" },
+    { path = "f32::algebraic_rem", reason = "lets the compiler change the answer; use %" },
+    { path = "f32::min", reason = "either zero of a tie may come back; use f64 and krobots_api::maths" },
+    { path = "f32::max", reason = "either zero of a tie may come back; use f64 and krobots_api::maths" },
+    { path = "f32::clamp", reason = "either zero of a tie may come back; use f64 and krobots_api::maths" },
 ]

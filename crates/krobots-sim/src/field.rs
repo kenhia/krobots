@@ -5,6 +5,7 @@
 //! validity checks every field must pass are in [`crate::validity`].
 
 use crate::geom::{ConvexPolygon, PolygonError, Rect, Shape, Vec2};
+use krobots_api::maths;
 use std::f64::consts::{FRAC_PI_2, PI};
 
 /// A gate's inward direction. ref-6 §9.1 [council]: "In V0, gate areas are
@@ -161,7 +162,7 @@ impl Field {
 
     /// The diagonal length.
     pub fn diagonal(&self) -> f64 {
-        self.width.hypot(self.height)
+        maths::hypot(self.width, self.height)
     }
 
     /// The gate with this number. Gate numbers are unique in a valid field

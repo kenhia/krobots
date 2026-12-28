@@ -9,6 +9,7 @@
 
 use krobots_api::geom::Vec2;
 use krobots_api::helpers::{heading_to, signed_turn};
+use krobots_api::maths;
 use krobots_api::movement::MoveCommand;
 use krobots_api::orders::{mode, Order, Target};
 use krobots_api::program::{Aim, Controller, FireRequest, FriendStatus, View};
@@ -218,7 +219,7 @@ impl Controller for HunterUnit {
                 Emitter::Beam(_, b) => b.range,
                 Emitter::Lob(_, l) => l.max_range,
             })
-            .fold(0.0, f64::max);
+            .fold(0.0, maths::max);
         // Fighting means an enemy is in sight and the quarry is well inside
         // reach. An unarmed unit has no reach (hence `max(1.0)`), so it
         // never stops to fight; it keeps closing in, which is how it scouts.
@@ -226,7 +227,7 @@ impl Controller for HunterUnit {
         let fighting = may_stop
             && seen
                 .first()
-                .is_some_and(|o| me.pos.dist(o.pos) <= FIGHT_FRACTION * reach.max(1.0));
+                .is_some_and(|o| me.pos.dist(o.pos) <= FIGHT_FRACTION * maths::max(reach, 1.0));
         // A holding unit at its waypoint has arrived; staying put is not
         // being stuck.
         let holding = matches!(plan, Plan::Hold { .. }) && me.pos.dist(target) <= HOLD_RADIUS;
@@ -282,10 +283,10 @@ impl Controller for HunterUnit {
             let line = to - me;
             let len = line.len();
             mates.iter().any(|&m| {
-                let along = (m - me).dot(line) / len.max(1e-9);
+                let (off, along) = ((m - me).len(), (m - me).dot(line) / maths::max(len, 1e-9));
                 along > 0.0
                     && along < len
-                    && ((m - me).len().powi(2) - along * along).max(0.0).sqrt() < LINE_CLEARANCE
+                    && maths::max(off * off - along * along, 0.0).sqrt() < LINE_CLEARANCE
             })
         };
         let seen = targets(view, me);

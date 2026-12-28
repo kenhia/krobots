@@ -26,7 +26,7 @@
 // Results are the same on every machine: the standard library's sines and
 // their relatives are not, so `krobots_api::maths` replaces them (clippy.toml
 // has the list). `forbid`, so that no `#[allow]` further in can lift it.
-#![forbid(clippy::disallowed_methods)]
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 #![forbid(unsafe_code)]
 
 use krobots_api::geom::Vec2;

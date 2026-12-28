@@ -30,8 +30,10 @@
 //! The rules are `sprints/planning/ruleset/ruleset.md` (draft v12) and the
 //! numbers `sprints/planning/reference-config/reference-config.md` (ref-12).
 
-// Until sprint 010's second checkpoint replaces the calls.
-#![allow(clippy::disallowed_methods)]
+// Results are the same on every machine: the standard library's sines and
+// their relatives are not, so `krobots_api::maths` replaces them (clippy.toml
+// has the list). `forbid`, so that no `#[allow]` further in can lift it.
+#![forbid(clippy::disallowed_methods)]
 
 pub mod catalogue;
 pub mod clearance;

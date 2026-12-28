@@ -71,7 +71,7 @@ mod tests {
     /// Astra's cases (H4), with `e = 2⁻⁵¹`, one ulp of π.
     #[test]
     fn the_half_turn_seam_wraps_exactly() {
-        let e = 2f64.powi(-51);
+        let e = 1.0 / (1u64 << 51) as f64;
         assert_eq!(down(PI), PI - e);
         // signed_turn(0, π − e) is wrap_heading(π − e).
         assert_eq!(wrap_heading(PI - e), PI - e);

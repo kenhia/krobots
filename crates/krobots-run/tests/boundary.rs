@@ -73,6 +73,44 @@ fn the_api_crate_depends_on_the_pinned_libm_alone() {
     );
 }
 
+/// The pin and the declared features are not the whole story: Cargo adds up
+/// the features every crate in a build asks for, so another dependency could
+/// change how the same `libm` is compiled (sprint 010 checkpoint 1 review,
+/// A6). In both builds that play segments, the headless runner's and the
+/// whole workspace's, it must have `arch`, may have `default`, and may have
+/// nothing else: not `force-soft-floats`, not the unstable features.
+#[test]
+fn libm_is_built_with_the_reviewed_features_in_every_build() {
+    for build in [&["--package", "krobots-run"][..], &["--workspace"][..]] {
+        let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
+        let out = Command::new(cargo)
+            .args(["tree", "--offline", "--locked", "--invert", "libm"])
+            .args(["--prefix", "none", "--depth", "0", "--format", "{p}|{f}"])
+            .args(build)
+            .current_dir(workspace_root(&metadata()))
+            .output()
+            .expect("cargo tree runs");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success(),
+            "cargo tree failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
+        assert!(!lines.is_empty(), "{build:?}: libm is in the build");
+        for line in lines {
+            let (package, features) = line.split_once('|').expect("package|features");
+            assert_eq!(package, "libm v0.2.16", "{build:?}");
+            let features: Vec<&str> = features.split(',').collect();
+            assert!(features.contains(&"arch"), "{build:?}: {line}");
+            assert!(
+                features.iter().all(|f| ["arch", "default"].contains(f)),
+                "{build:?}: {line}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_teams_crate_depends_on_the_workspace_api_alone() {
     depends_on_the_workspace_api_alone("krobots-teams");

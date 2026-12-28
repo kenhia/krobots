@@ -14,10 +14,13 @@
 //! the rules give a team program (README.md, "What a team may use"); the
 //! compiler holds that boundary ([`boundary`]).
 
+// Results are the same on every machine, and on every run: `krobots_api::maths`
+// replaces the standard library's sines and their relatives, and ordered
+// collections replace the hashed ones (clippy.toml has the lists). `forbid`,
+// so that no `#[allow]` in a team's code can lift it.
+#![forbid(clippy::disallowed_methods, clippy::disallowed_types)]
 // No `extern "C"` door back to the platform's maths either (or anywhere else).
 #![forbid(unsafe_code)]
-// Until sprint 010's second checkpoint replaces the calls.
-#![allow(clippy::disallowed_methods)]
 
 mod boundary;
 pub mod internal;

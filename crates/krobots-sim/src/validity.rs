@@ -23,6 +23,7 @@ use crate::field::{order_pads, Field, Gate};
 use crate::geom::{polygons_overlap_interior, Shape, Vec2};
 use crate::lob::LOB_EPSILON;
 use crate::unit::{Rules, RulesProblem};
+use krobots_api::maths;
 
 /// Why a field is not valid.
 #[derive(Clone, Debug, PartialEq)]
@@ -468,10 +469,10 @@ impl<'a> ClearanceGrid<'a> {
         let mut clearance = vec![cap; nx * ny];
         for o in &field.obstacles {
             let b = o.shape.bounds();
-            let x0 = ((b.min.x - cap) / step).floor().max(0.0) as usize;
-            let y0 = ((b.min.y - cap) / step).floor().max(0.0) as usize;
-            let x1 = (((b.max.x + cap) / step).ceil().max(0.0) as usize).min(nx - 1);
-            let y1 = (((b.max.y + cap) / step).ceil().max(0.0) as usize).min(ny - 1);
+            let x0 = maths::max(((b.min.x - cap) / step).floor(), 0.0) as usize;
+            let y0 = maths::max(((b.min.y - cap) / step).floor(), 0.0) as usize;
+            let x1 = (maths::max(((b.max.x + cap) / step).ceil(), 0.0) as usize).min(nx - 1);
+            let y1 = (maths::max(((b.max.y + cap) / step).ceil(), 0.0) as usize).min(ny - 1);
             for j in y0..=y1 {
                 for i in x0..=x1 {
                     let p = Vec2::new(i as f64 * step, j as f64 * step);
@@ -659,7 +660,7 @@ impl ImpactBound {
 /// rest, gains `accel` a step and is capped at `cap` (4 m/tick and 4/15 in
 /// ref-6, giving `4n(n+1)/30` up to 15 steps and `4n − 28` after).
 pub fn attacker_travel(n: u32, cap: f64, accel: f64) -> f64 {
-    (1..=n).map(|k| cap.min(accel * f64::from(k))).sum()
+    (1..=n).map(|k| maths::min(cap, accel * f64::from(k))).sum()
 }
 
 /// Distance short of the target that still counts as covered when finding
@@ -686,7 +687,7 @@ fn steps_to_cover(distance: f64, cap: f64, accel: f64) -> u32 {
     // kc: the first step at which speed reaches the cap.
     // Rounding can put the estimate one off either way; beyond 2^53 the
     // adjustment cannot move it and is not needed, so it is bounded.
-    let mut kc = (cap / accel).ceil().max(1.0);
+    let mut kc = maths::max((cap / accel).ceil(), 1.0);
     for _ in 0..2 {
         if kc > 1.0 && accel * (kc - 1.0) >= cap {
             kc -= 1.0;
@@ -719,7 +720,7 @@ fn steps_to_cover(distance: f64, cap: f64, accel: f64) -> u32 {
     while n > 0.0 && covered(n - 1.0) >= d {
         n -= 1.0;
     }
-    n.min(f64::from(u32::MAX)) as u32
+    maths::min(n, f64::from(u32::MAX)) as u32
 }
 
 /// Check 3's bound for every ordered pair of distinct gates and every
@@ -775,9 +776,9 @@ fn impact_bounds(field: &Field, rules: &Rules) -> Vec<ImpactBound> {
                 .pads
                 .iter()
                 .map(|p| dst.area.dist_to_point(*p))
-                .fold(f64::INFINITY, f64::min);
+                .fold(f64::INFINITY, maths::min);
             for &(weapon, reach, flight) in &weapons {
-                let travel = (pad_distance - reach).max(0.0);
+                let travel = maths::max(pad_distance - reach, 0.0);
                 let steps = steps_to_cover(travel, cap, accel);
                 let launch_tick = steps.max(1) - 1;
                 out.push(ImpactBound {

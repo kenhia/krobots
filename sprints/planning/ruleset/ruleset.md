@@ -20,6 +20,14 @@ ref-12** (`RULES_VERSION` `draft-12`, `CONFIG_VERSION` `ref-12`), armed
 contention included (sprint 008), with the scout controller `scout-2`,
 whose keep-away ignores extra-small contacts (sprint 009).
 
+Added 2026-12-28 with sprint 010, still draft v12: results must be the same
+on every supported machine (§10.3, two bullets marked "v12 [council]
+(machine-independent replay ...)", replacing one council bullet that said
+they need not be; the old bullet is kept below them). This follows Ken's
+decision of 2026-12-20 on korg work item 5617. The text is Astra's
+([reviews/s010-cp1-astra.md](reviews/s010-cp1-astra.md), section 7); Ken has
+not yet ruled on the wording. No rule of play changes.
+
 Draft v11, as it stood:
 
 Status: draft v11, 2026-12-19. This is v10 plus the text Astra and Claude
@@ -1291,10 +1299,24 @@ They do not cause an additional observation step or controller call.
 - Each random outcome is derived from the segment seed and a stable event
   identity (tick, firing unit, emitter), not drawn from one shared stream, so
   one team's extra shot cannot shift another's rolls. [council]
-- Outcomes do not depend on collection iteration order, wall-clock time,
-  thread scheduling or rendering. Replay tests compare final state and score.
+- v12 [council] (machine-independent replay; follows Ken's decision of
+  2026-12-20 on korg work item 5617; wording not yet ruled on by Ken): For
+  identical recorded match inputs and the same build, the simulation produces
+  identical commands, observations, events, scores, termination and replay
+  state on every supported machine. Collection iteration order, wall-clock
+  time, thread scheduling, rendering, operating system and processor
+  architecture must not affect these results. Replay tests compare the final
+  state hash, scores and ending across supported platforms. Presentation and
+  elapsed execution time are excluded.
+- v12 [council] (as above): Each result records the version of the shared
+  numerical implementation. The build identifies the complete implementation
+  used for replay. A change of numerical implementation does not change the
+  competition seed or its derivation.
+- *Superseded by the two bullets above, kept for the record:* "Outcomes do
+  not depend on collection iteration order, wall-clock time, thread
+  scheduling or rendering. Replay tests compare final state and score.
   Identical floating-point results across machine architectures are not a v0
-  requirement. [council]
+  requirement. [council]"
 - Runs headless, far faster than real time. The krobots window is a viewer on
   the same simulation. [council]
 - The rules define what a controller and a coach can observe and command, and

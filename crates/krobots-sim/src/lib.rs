@@ -19,8 +19,10 @@
 //! named constant or function and the sprint record carries the question to
 //! the council.
 
-// Until sprint 010's second checkpoint replaces the calls.
-#![allow(clippy::disallowed_methods)]
+// Results are the same on every machine: the standard library's sines and
+// their relatives are not, so `krobots_api::maths` replaces them (clippy.toml
+// has the list). `forbid`, so that no `#[allow]` further in can lift it.
+#![forbid(clippy::disallowed_methods)]
 
 pub mod beam;
 pub use krobots_api::{catalogue, config, geom};
@@ -42,6 +44,7 @@ pub mod sensing;
 pub mod unit;
 pub mod validity;
 
+pub use krobots_api::maths::MATHS_VERSION;
 pub use krobots_api::{CONFIG_VERSION, RULES_VERSION};
 
 /// The XS spec scout's fixed controller version, recorded with every
