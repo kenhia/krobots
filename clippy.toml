@@ -9,8 +9,9 @@
 #
 # and the hash collections, whose order changes on every run. What decides a
 # result uses `krobots_api::maths` instead. The crates that decide results
-# (api, sim, scout, teams, run) forbid the method lint, so no `#[allow]`
-# inside them can lift it; teams and scout forbid the type lint too. The
+# (api, sim, scout, teams, run, eval) forbid the method lint, so no
+# `#[allow]` inside them can lift it; teams, scout and eval forbid the type
+# lint too. The
 # window's drawing-only modules and functions are exempt, each marked; its
 # options, match and playback are not.
 #

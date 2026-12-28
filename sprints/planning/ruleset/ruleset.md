@@ -28,6 +28,13 @@ decision of 2026-12-20 on korg work item 5617. The text is Astra's
 ([reviews/s010-cp1-astra.md](reviews/s010-cp1-astra.md), section 7); Ken has
 not yet ruled on the wording. No rule of play changes.
 
+Added 2026-12-28 with sprint 011, still draft v12: what a league round is on
+a field with more gates than teams, and how two teams are evaluated on one
+(§1, two passages marked "v12 [council] (Astra, sprint 011 checkpoint 1; not
+yet ruled on by Ken)"; the superseded sub-bullet is kept below its
+replacement). The text is Astra's
+([reviews/s011-cp1-astra.md](reviews/s011-cp1-astra.md), section 1).
+
 Draft v11, as it stood:
 
 Status: draft v11, 2026-12-19. This is v10 plus the text Astra and Claude
@@ -165,13 +172,26 @@ the manager; they are kept verbatim.
 - **League round**: the same field is played once for every assignment of
   teams to gates, one segment each. With teams A, B, C and gates 1, 2, 3 the
   segments are A1 B2 C3, A1 B3 C2, A2 B1 C3, and so on. [Ken]
-  - Official league rounds play all N! assignments: 2, 6, 24, 120 segments
-    for 2, 3, 4, 5 teams. [council]
+  - v12 [council] (Astra, sprint 011 checkpoint 1; not yet ruled on by Ken):
+    An official league round with N teams and G eligible gates plays every
+    assignment of the N teams to distinct eligible gates once. It therefore
+    has G!/(G−N)! segments. When G = N this is N! segments. The eligible
+    gates are fixed before the round. All segments of the round contribute to
+    one round result, so a field with additional eligible gates does not
+    receive additional match weight.
+  - *Superseded by the bullet above, kept for the record:* "Official league
+    rounds play all N! assignments: 2, 6, 24, 120 segments for 2, 3, 4, 5
+    teams. [council]"
   - Training and preliminary evaluation may sample assignments, and such
     results are labelled as reduced. For five teams the recommended reduced
     schedule is the 20 assignments `gate(team) = (a × team + b) mod 5` for
     `a = 1..4`, `b = 0..4`, which gives every pair of teams every ordered
     pair of gates exactly once. [council]
+  - v12 [council] (Astra, sprint 011 checkpoint 1; not yet ruled on by Ken):
+    For two-team evaluation, each selected pair of gates may be treated as a
+    separate experimental round of two segments. Report the gate pairs
+    separately. A pooled experimental figure gives each selected pair equal
+    weight and is labelled as such.
 - **Segment reset**: each segment starts with fresh unit and coach state, full
   starting resources and nothing learned from earlier segments. Rosters,
   coach and controller parameters, and deployment order are fixed for the

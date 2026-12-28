@@ -66,7 +66,7 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 010), every team's code
+`krobots` watches one live** (sprints 001 to 011), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
@@ -77,8 +77,11 @@ contention, a competitive entry needs one, and a diagnostic run
 (`--diagnostic`) is never official; and sprint 009 released `scout-2`,
 whose keep-away ignores extra-small contacts (enemy scouts); and sprint 010
 made results the same on every machine (`krobots_api::maths`, version
-`krobots-maths-1`, recorded with every result). Next: iterating the viewer's look
-with Ken, per-team fog-of-war views, the inset map, and the box score
+`krobots-maths-1`, recorded with every result); and sprint 011 built the
+evaluation harness, `krobots-eval`, which measures what a team's coach adds
+and counts every run. Next: the council's first two teams, one by Claude and
+one by Astra, measured with the harness. After them: iterating the viewer's
+look with Ken, per-team fog-of-war views, the inset map, and the box score
 (work item 5574).
 The ruleset is draft v12 and the numbers are ref-12 (Ken's rulings of
 2026-12-20: keep-away as a setting on the scout's `GoTo`, and only armed
@@ -126,6 +129,12 @@ unmetered`): the score, the ending, the tallies and metrics, and the
 final-state hash; `--records FILE` writes every team draw and order
 replacement as JSON Lines; `--scripted-hits` plays the life-cycle
 demonstration instead, with every team holding fire.
+`krobots-eval` plays a matrix of teams (each as itself, with its coach's
+opening only, or with no coach) over a seed list, all selected gate pairs
+and both assignments, on several threads; it writes segments and a summary
+that are the same bytes on any machine, and enters every run in a ledger
+(`eval/ledger.jsonl`, git-ignored). Its README is the guide; committed
+results are in `docs/eval/`.
 `krobots-shell` (binary `krobots`) plays the same segment live in a window
 and draws ground truth: the field, plain unit shapes with their state,
 beams, lobs, pan and zoom, playback and a score overlay. It reads the
@@ -164,7 +173,8 @@ every note of Ken's (verbatim) and every review is kept beside it.
   `krobots-api` alone so the boundary a team may touch is a crate
   boundary), `krobots-scout` (the XS spec scout's fixed controller,
   `krobots-api` alone, built by `krobots-sim`), `krobots-run`
-  (headless rounds), `krobots-shell` (the window; binary `krobots`).
+  (headless segments), `krobots-eval` (the evaluation harness, outside the
+  api boundary; nothing depends on it), `krobots-shell` (the window; binary `krobots`).
 - **Randomness is part of the game**, and the same seed, rosters, controllers
   and build play out identically. Tests pin the build, not just the seed.
 - **V0 is pre-league.** No outside team managers; Claude and Astra write the
@@ -190,6 +200,12 @@ every note of Ken's (verbatim) and every review is kept beside it.
   it plays to each tick, saves a PNG and exits. That is how to check the
   window with nobody watching; read the PNGs. `just watch` and `just shots`
   wrap both.
+- `cargo run --release -p krobots-eval -- run ...` plays a matrix; `--help`
+  and `crates/krobots-eval/README.md` say how. **Never run
+  `eval/seeds/heldout-100.txt`** before the programs are frozen. Segments
+  played with other tools while working up a team are entered with
+  `krobots-eval import`. Never edit the ledger: `krobots-eval correct` puts an
+  entry right.
 - `just bench-scouts` runs the scout benchmark (scout-2 §12, ten scouts a
   team, release build) and prints the cost of the scouts' calls.
 - `crates/krobots-run/tests/machines.rs` pins four whole segments (ending,
@@ -208,6 +224,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
 - `crates/krobots-scout/SPECIFICATION.md` — what the XS spec scout does;
   its council drafts and reviews are in `sprints/planning/scout-controller/`.
 - `sprints/planning/roadmap.md` — Now / Next / Later.
+- `docs/eval/` — what the harness has measured, and the run totals.
 - `docs/look.md` — how the viewer should look, and what it takes from ksim;
   `docs/viewer/` holds its latest screenshots.
 

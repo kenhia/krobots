@@ -39,7 +39,7 @@ use krobots_sim::metrics::Unarmed;
 use krobots_sim::scoring::Credit;
 
 /// A JSON string literal.
-fn text(s: &str) -> String {
+pub fn text(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {

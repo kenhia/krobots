@@ -222,6 +222,22 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     if shuffle.reverse_teams {
         entries.reverse();
     }
+    let mut s = setup_entries(entries, m.seed, m.ticks, m.diagnostic, shuffle)?;
+    s.script_hits(m.hits.iter().copied());
+    Ok(s)
+}
+
+/// Sets a Crossroads segment up for entries already built: the path a
+/// [`Match`] and the evaluation harness (`krobots-eval`, which fields
+/// programs that are not in the registry) share. The entries are taken as
+/// listed; of `shuffle` only the field's part applies here.
+pub fn setup_entries(
+    entries: Vec<TeamEntry>,
+    seed: u64,
+    ticks: Option<u32>,
+    diagnostic: bool,
+    shuffle: Shuffle,
+) -> Result<Segment, SetupError> {
     let mut field = Field::crossroads();
     if shuffle.reverse_gates {
         field.gates.reverse();
@@ -230,16 +246,14 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
         field.obstacles.reverse();
     }
     let mut rules = Rules::ref9();
-    if let Some(n) = m.ticks {
+    if let Some(n) = ticks {
         rules.params.segment_ticks = n;
     }
-    let mut s = if m.diagnostic {
-        Segment::diagnostic(rules, field, entries, m.seed)?
+    if diagnostic {
+        Segment::diagnostic(rules, field, entries, seed)
     } else {
-        Segment::new(rules, field, entries, m.seed)?
-    };
-    s.script_hits(m.hits.iter().copied());
-    Ok(s)
+        Segment::new(rules, field, entries, seed)
+    }
 }
 
 /// Plays a segment to the end.
