@@ -203,9 +203,9 @@ every note of Ken's (verbatim) and every review is kept beside it.
   document. That matters once there is a league.
 - **Fairness is a tested property.** No result may depend on team order,
   array order, thread count or which machine ran it.
-- **The main clone is on cleo,** where sprints are built. A second,
-  temporary clone exists on Ken's Linux laptop for his December 2026 trip;
-  it only has what is pushed.
+- **The main clone is on cleo,** where sprints are built. A second
+  clone exists on Ken's Linux laptop (made 2026-12-20); it only has what is
+  pushed, and it is the Linux machine used to verify sprint 010.
 - **Results currently differ between Windows and Linux** for the same build
   and seed (korg work item 5617; sprint 010 fixes it). Until then a hash or
   an ending is comparable only on one platform, and on Linux one replay
