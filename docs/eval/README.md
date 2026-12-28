@@ -6,6 +6,7 @@ What `krobots-eval` has measured. How it works and how to run it is in
 | File | What it is |
 | --- | --- |
 | [2026-12-28-baselines.md](2026-12-28-baselines.md) | Hunter's three variants and Wanderer against Wanderer and full Hunter |
+| [2026-12-28-longwatch.md](2026-12-28-longwatch.md) | Longwatch's three variants against Hunter, Wanderer and each other; development, not evidence for a claim |
 | [totals.md](totals.md) | every run so far, by author, team and purpose |
 
 ## Baselines, 2026-12-28

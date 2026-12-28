@@ -10,8 +10,8 @@
 //!             [--scripted-hits] [--diagnostic] [--records FILE]
 //! ```
 //!
-//! Rosters are the reference rosters, by name; the team at gate 1 is
-//! entrant 1 and the team at gate 2 entrant 2. Programs come from the
+//! Rosters are the reference rosters and the council teams', by name; the
+//! team at gate 1 is entrant 1 and the team at gate 2 entrant 2. Programs come from the
 //! `krobots-teams` registry: the test teams `wanderer` (gate 1's default)
 //! and `hunter` (gate 2's). `--ticks` plays a
 //! shorter segment than the configuration's 6000, for fixtures: it must be
