@@ -10,7 +10,7 @@ default:
 check:
     cargo fmt --check
     cargo clippy --all-targets -- -D warnings
-    cargo clippy --release -p krobots-api -p krobots-sim -p krobots-scout -p krobots-teams -p krobots-run -- -D warnings
+    cargo clippy --release -p krobots-api -p krobots-sim -p krobots-scout -p krobots-teams -p krobots-run -p krobots-eval -- -D warnings
     cargo test
 
 # Apply formatting

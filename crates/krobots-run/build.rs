@@ -32,6 +32,7 @@ fn main() {
         "../krobots-api/src",
         "../krobots-api/Cargo.toml",
         "../krobots-scout/src",
+        "../krobots-eval/src",
         "../krobots-sim/src",
         "../krobots-teams/src",
         "src",

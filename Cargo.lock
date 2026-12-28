@@ -1726,6 +1726,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "krobots-eval"
+version = "0.1.0"
+dependencies = [
+ "krobots-run",
+ "krobots-sim",
+ "krobots-teams",
+ "serde_json",
+]
+
+[[package]]
 name = "krobots-run"
 version = "0.1.0"
 dependencies = [

@@ -106,8 +106,9 @@ fn the_window_exempts_only_what_draws() {
     }
 }
 
-/// The crates that decide a result all forbid the ban's lint, and the two
-/// that hold controllers forbid the hash collections and `unsafe` too.
+/// The crates that decide or record a result all forbid the ban's lint. The
+/// two that hold controllers and the evaluation harness forbid the hash
+/// collections and `unsafe` too.
 #[test]
 fn every_crate_that_decides_a_result_forbids_the_lint() {
     for file in [
@@ -117,6 +118,8 @@ fn every_crate_that_decides_a_result_forbids_the_lint() {
         "krobots-teams/src/lib.rs",
         "krobots-run/src/lib.rs",
         "krobots-run/src/main.rs",
+        "krobots-eval/src/lib.rs",
+        "krobots-eval/src/main.rs",
     ] {
         let source = std::fs::read_to_string(root().join("crates").join(file)).expect(file);
         let forbids = |what: &str| {
@@ -125,7 +128,7 @@ fn every_crate_that_decides_a_result_forbids_the_lint() {
                 .any(|l| l.starts_with("#![forbid(") && l.contains(what))
         };
         assert!(forbids("clippy::disallowed_methods"), "{file}");
-        if file.contains("teams") || file.contains("scout") {
+        if ["teams", "scout", "eval"].iter().any(|c| file.contains(c)) {
             assert!(forbids("clippy::disallowed_types"), "{file}");
             assert!(forbids("unsafe_code"), "{file}");
         }

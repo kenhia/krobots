@@ -3,3 +3,8 @@
 .sprint-defaults
 .korg-sprint-proposal
 target/
+
+# krobots-eval: raw output and the run ledger. Committed summaries go in
+# docs/eval/. A tracked ledger would make every build after a run `-dirty`.
+eval/out/
+eval/ledger.jsonl

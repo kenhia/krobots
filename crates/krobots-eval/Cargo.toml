@@ -1,0 +1,15 @@
+[package]
+name = "krobots-eval"
+description = "The krobots evaluation harness: plays a matrix of teams and coach variants over paired seeds and gates."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+krobots-run = { path = "../krobots-run" }
+krobots-sim = { path = "../krobots-sim" }
+krobots-teams = { path = "../krobots-teams" }
+
+[dev-dependencies]
+serde_json = "1"
