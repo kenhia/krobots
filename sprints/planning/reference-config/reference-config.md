@@ -17,10 +17,12 @@ simulator implements draft v12 and ref-12** (`RULES_VERSION` `draft-12`,
 `CONFIG_VERSION` `ref-12`, scout controller `scout-2`; sprint 009).
 
 Added 2026-12-28 with sprint 010, still ref-12: a manager's duty of portable
-arithmetic (§6, after *Isolation*, marked "ref-12 [council]"), which goes with
+arithmetic (§6, after *Isolation*, marked "ref-12 [agreed]"), which goes with
 machine-independent replay in ruleset §10.3. The text is Astra's
 ([../ruleset/reviews/s010-cp1-astra.md](../ruleset/reviews/s010-cp1-astra.md),
-section 7); Ken has not yet ruled on the wording. No number changes.
+section 7); Ken accepted the wording on 2026-12-28
+([../ruleset/notes/ken-on-sprint-009-011-council-text.md](../ruleset/notes/ken-on-sprint-009-011-council-text.md)).
+No number changes.
 
 ref-11, as it stood:
 
@@ -691,7 +693,7 @@ down. A design that buys enough power can run indefinitely (§10, intent 6).
   randomness or time, or retain information across segments. The simulator
   supplies a restricted observation interface. Enforcement of arbitrary team
   code is deferred to the sandboxed league build.
-- ref-12 [council] (portable arithmetic): Team programs use the public API's
+- ref-12 [agreed] (portable arithmetic; accepted by Ken 2026-12-28): Team programs use the public API's
   shared mathematical functions where supplied in place of platform-dependent
   operations. A program must not make a decision or replay declaration depend
   on unspecified floating-point results, arithmetic NaN representations,
@@ -935,7 +937,7 @@ Its default order is `GoTo` its own pad centre with keep-away enabled.
   specification.
 - ref-12 [Ken] (his proposal of 2026-12-20, concurred by Claude and Astra; confirmed as released behaviour the same day): Under `GoTo` with `keep_away = true`, the scout attempts to maintain at least 160 m centre-to-centre separation from active enemy contacts of observed size S, M or L seen within the last 20 ticks, using their last observed positions. Avoidance takes priority over reaching the destination and remains subject to the ordinary movement and collision rules. Active XS contacts do not cause avoidance. The versioned scout controller defines how competing threats and obstructed escape routes are handled.
 
-  Note, ref-12 [council]: At 160 m centre-to-centre separation, a B1 aimed directly at the scout would reach its footprint at 157 m, beyond the beam's 150 m range. The enemy's centre is within the scout's 200 m sensor range, subject to ordinary visibility rules.
+  Note, ref-12 [agreed] (accepted by Ken 2026-12-28): At 160 m centre-to-centre separation, a B1 aimed directly at the scout would reach its footprint at 157 m, beyond the beam's 150 m range. The enemy's centre is within the scout's 200 m sensor range, subject to ordinary visibility rules.
 - Under `GoTo` with `keep_away = false`, and under `Recall`, the scout
   undertakes no enemy keep-away manoeuvre. It travels toward its
   destination subject to the ordinary navigation, movement and collision

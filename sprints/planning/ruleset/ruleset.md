@@ -21,17 +21,19 @@ contention included (sprint 008), with the scout controller `scout-2`,
 whose keep-away ignores extra-small contacts (sprint 009).
 
 Added 2026-12-28 with sprint 010, still draft v12: results must be the same
-on every supported machine (§10.3, two bullets marked "v12 [council]
+on every supported machine (§10.3, two bullets marked "v12 [agreed]
 (machine-independent replay ...)", replacing one council bullet that said
 they need not be; the old bullet is kept below them). This follows Ken's
 decision of 2026-12-20 on korg work item 5617. The text is Astra's
-([reviews/s010-cp1-astra.md](reviews/s010-cp1-astra.md), section 7); Ken has
-not yet ruled on the wording. No rule of play changes.
+([reviews/s010-cp1-astra.md](reviews/s010-cp1-astra.md), section 7); Ken
+accepted the wording on 2026-12-28
+([notes/ken-on-sprint-009-011-council-text.md](notes/ken-on-sprint-009-011-council-text.md)).
+No rule of play changes.
 
 Added 2026-12-28 with sprint 011, still draft v12: what a league round is on
 a field with more gates than teams, and how two teams are evaluated on one
-(§1, two passages marked "v12 [council] (Astra, sprint 011 checkpoint 1; not
-yet ruled on by Ken)"; the superseded sub-bullet is kept below its
+(§1, two passages marked "v12 [agreed] (Astra, sprint 011 checkpoint 1; accepted
+by Ken 2026-12-28)"; the superseded sub-bullet is kept below its
 replacement). The text is Astra's
 ([reviews/s011-cp1-astra.md](reviews/s011-cp1-astra.md), section 1).
 
@@ -172,7 +174,7 @@ the manager; they are kept verbatim.
 - **League round**: the same field is played once for every assignment of
   teams to gates, one segment each. With teams A, B, C and gates 1, 2, 3 the
   segments are A1 B2 C3, A1 B3 C2, A2 B1 C3, and so on. [Ken]
-  - v12 [council] (Astra, sprint 011 checkpoint 1; not yet ruled on by Ken):
+  - v12 [agreed] (Astra, sprint 011 checkpoint 1; accepted by Ken 2026-12-28):
     An official league round with N teams and G eligible gates plays every
     assignment of the N teams to distinct eligible gates once. It therefore
     has G!/(G−N)! segments. When G = N this is N! segments. The eligible
@@ -187,7 +189,7 @@ the manager; they are kept verbatim.
     schedule is the 20 assignments `gate(team) = (a × team + b) mod 5` for
     `a = 1..4`, `b = 0..4`, which gives every pair of teams every ordered
     pair of gates exactly once. [council]
-  - v12 [council] (Astra, sprint 011 checkpoint 1; not yet ruled on by Ken):
+  - v12 [agreed] (Astra, sprint 011 checkpoint 1; accepted by Ken 2026-12-28):
     For two-team evaluation, each selected pair of gates may be treated as a
     separate experimental round of two segments. Report the gate pairs
     separately. A pooled experimental figure gives each selected pair equal
@@ -1319,8 +1321,8 @@ They do not cause an additional observation step or controller call.
 - Each random outcome is derived from the segment seed and a stable event
   identity (tick, firing unit, emitter), not drawn from one shared stream, so
   one team's extra shot cannot shift another's rolls. [council]
-- v12 [council] (machine-independent replay; follows Ken's decision of
-  2026-12-20 on korg work item 5617; wording not yet ruled on by Ken): For
+- v12 [agreed] (machine-independent replay; follows Ken's decision of
+  2026-12-20 on korg work item 5617; wording accepted by Ken 2026-12-28): For
   identical recorded match inputs and the same build, the simulation produces
   identical commands, observations, events, scores, termination and replay
   state on every supported machine. Collection iteration order, wall-clock
@@ -1328,7 +1330,7 @@ They do not cause an additional observation step or controller call.
   architecture must not affect these results. Replay tests compare the final
   state hash, scores and ending across supported platforms. Presentation and
   elapsed execution time are excluded.
-- v12 [council] (as above): Each result records the version of the shared
+- v12 [agreed] (as above): Each result records the version of the shared
   numerical implementation. The build identifies the complete implementation
   used for replay. A change of numerical implementation does not change the
   competition seed or its derivation.
