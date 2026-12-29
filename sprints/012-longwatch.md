@@ -131,9 +131,7 @@ Reading it:
 
 - Find out why gates 1-2 differ: watch full against no-coach there.
 - Investigate why the opening alone lost margin against no-coach Hunter.
-  The armed units get the same initial waypoint they would choose unaided.
-  The scouts fan out instead of staying near their pads. The scores alone
-  cannot tell us how that changed the fight.
+  See the integration review below.
 - Give up fewer lobs to sounds and old sightings when there is no coach.
 - A stronger common opponent than Hunter, so that points can move.
 
@@ -167,6 +165,13 @@ benchmark). The pinned segments did not change. Pushed for the overseer's
 review; no pull request yet.
 
 ## Integration with Switchback · 2026-12-29
+
+**Correction from the integration review.** The original report attributed
+the loss of margin to the coach sending armed units to a worse starting
+point. The opening order and the autonomous fallback both use
+`Sight::staging()`, computed from the gate and field geometry. The scouts
+fan out instead of staying near their pads. The scores alone cannot tell
+us how that changed the fight.
 
 Ken accepted having the coach direct scouts while the guns pick targets.
 For this first test season he also accepted practice against a published

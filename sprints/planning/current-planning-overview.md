@@ -24,18 +24,20 @@ branch now includes both new teams. Neither has played the other.
 twice. In one game the coach keeps calling plays. In the other the coach
 goes silent after the opening. A third version plays without a coach.
 
-Against Hunter, continued coaching gave Longwatch **1,146 more points**
-of average margin but **zero extra wins**. Both versions won all 96 rounds.
-Switchback went from **95 wins to 96**. Its average gain was 125 points
-overall and just 38 on the 24 scenarios it hadn't practised on. Hunter
-leaves little room to improve. We still need to see each coach face the
-other council team.
+In development, [Longwatch](../../docs/eval/2026-12-28-longwatch.md) gained
+**1,146 points** of average margin against Hunter but **zero extra wins**.
+Both versions won all 96 rounds, each played from both starting positions.
+[Switchback](../013-switchback.md#headline-development-matrix--keep-version-2)
+went from **95 wins to 96**. Its average gain was 125 points overall and
+just 38 on the 24 development seeds it hadn't used for tuning. Hunter
+leaves little room to improve.
 
 ## What happens next
 
-1. **Now · Check the combined build.** Both competition lineups share a list
-   alongside the nine reference rosters. Verify that the runner, viewer and
-   evaluator all field the original robots in the original order.
+1. **Now · A combined build.** The runner, viewer and evaluator share both
+   lineups and the nine reference rosters. Fable's review found no blocker.
+   The build and lineup checks passed. The full regression suite still
+   needs to run because some tests play games.
 2. **Then · The coach experiment.** With Ken's approval, freeze both programs,
    lineups, opponents and comparisons together. Test each team against the
    other full team and Hunter from both sides of every gate pair. Report
