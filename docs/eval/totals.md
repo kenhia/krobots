@@ -7,12 +7,14 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 
 | Author | Team | Purpose | Runs | Errors | Unfinished | Segments completed | Failed | Interrupted | Ticks | Machine hours | Worker hours | Segments an hour |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| astra | switchback | development | 3 | 0 | 0 | 3960 | 0 | 0 | 3466399 | 0.06 | 0.63 | 61991 |
+| astra | switchback | tuning | 2 | 0 | 0 | 576 | 0 | 0 | 503472 | 0.01 | 0.09 | 64779 |
 | claude | longwatch | development | 2 | 0 | 0 | 3457 | 0 | 1 | 8278209 | 0.07 and 1 unknown | 0.73 and 1 unknown | 47290 |
 | claude | longwatch | tuning | 23 | 0 | 0 | 10248 | 0 | 0 | 14830540 | 0.30 | 3.00 | 33762 |
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
 | claude | shared | development | 6 | 0 | 0 | 576 | 0 | 0 | 2607567 | 0.02 | 0.11 and 3 unknown | 24124 |
 | claude | shared | reproduction | 7 | 0 | 0 | 1922 | 0 | 0 | 8745415 | 0.07 and 1 unknown | 0.67 and 1 unknown | 28171 |
-| **All** |  |  | 39 | 0 | 0 | 17739 | 0 | 1 | 41479080 | 0.53 and 2 unknown | 5.07 and 5 unknown | 33784 |
+| **All** |  |  | 44 | 0 | 0 | 22275 | 0 | 1 | 45448951 | 0.60 and 2 unknown | 5.79 and 5 unknown | 37259 |
 
 ## By machine and load
 
@@ -22,7 +24,7 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | desktop-20-threads | 1 of 20 | hand | 2 | 0 | 0 | 2 | 0 | 1 | 4779 | unknown | unknown | none |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 32 | 0 | 0 | 17448 | 0 | 0 | 40198956 | 0.51 | 5.05 | 34190 |
+| desktop-20-threads | 10 of 20 | harness | 37 | 0 | 0 | 21984 | 0 | 0 | 44168827 | 0.58 | 5.77 | 37702 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.

@@ -10,8 +10,8 @@ strategies can compete and whether a spectator can tell why a team won.
 
 On `main` (sprints 001–011), Wanderer and Hunter can play a scored game
 on Crossroads. We can watch the whole field, replay the game on another
-machine and run thousands of games to test an idea. The two new teams
-are on separate branches.
+machine and run thousands of games to test an idea. The local integration
+branch now includes both new teams. Neither has played the other.
 
 | Team | How it plays | What the coach changes after the opening |
 | --- | --- | --- |
@@ -33,10 +33,9 @@ other council team.
 
 ## What happens next
 
-1. **Now · One build for both teams.** The branches register their lineups
-   differently. Give both teams a common roster list alongside the reference
-   lineups. Independently check that every game mode fields the original
-   robots in the original order.
+1. **Now · Check the combined build.** Both competition lineups share a list
+   alongside the nine reference rosters. Verify that the runner, viewer and
+   evaluator all field the original robots in the original order.
 2. **Then · The coach experiment.** With Ken's approval, freeze both programs,
    lineups, opponents and comparisons together. Test each team against the
    other full team and Hunter from both sides of every gate pair. Report

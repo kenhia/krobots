@@ -79,8 +79,10 @@ whose keep-away ignores extra-small contacts (enemy scouts); and sprint 010
 made results the same on every machine (`krobots_api::maths`, version
 `krobots-maths-1`, recorded with every result); and sprint 011 built the
 evaluation harness, `krobots-eval`, which measures what a team's coach adds
-and counts every run. Next: the council's first two teams, one by Claude and
-one by Astra, measured with the harness. After them: iterating the viewer's
+and counts every run. Longwatch (012, Claude) and Switchback (013, Astra)
+are together on a local integration branch for the coach experiment.
+See [the planning overview](sprints/planning/current-planning-overview.md).
+After them: iterating the viewer's
 look with Ken, per-team fog-of-war views, the inset map, and the box score
 (work item 5574).
 The ruleset is draft v12 and the numbers are ref-12 (Ken's rulings of
@@ -116,15 +118,14 @@ position.
 `krobots-teams` holds every team, one folder each, with a registry
 (`Program`, in `src/lib.rs`) that the runner and the window field teams
 from. A team's code is at `crates/krobots-teams/src/internal/<team>/` for
-the council's teams (today the test teams Wanderer, the no-coach fixture,
-and Hunter, a coached pack with a group helper, written as reference for
-managers) and, later, `src/<model_tag>_<team_name>/` for a
+the council's teams (Wanderer and Hunter for reference, Longwatch and
+Switchback for competition) and, later, `src/<model_tag>_<team_name>/` for a
 manager's; the crate README says how to find, read and add one. It depends
 on `krobots-api` only: the compiler-held boundary for team code (the
 program, coach and controller contracts, orders, random draws, the
 picture, designs, public mechanics, geometry and helpers), which `krobots-sim` also depends on and re-exports.
-`krobots-run` plays a headless Crossroads segment between two test teams
-(`wanderer` and `hunter`) and prints the result record (labelled `compute:
+`krobots-run` plays a headless Crossroads segment between two teams
+(`wanderer` and `hunter` by default) and prints the result record (labelled `compute:
 unmetered`): the score, the ending, the tallies and metrics, and the
 final-state hash; `--records FILE` writes every team draw and order
 replacement as JSON Lines; `--scripted-hits` plays the life-cycle
@@ -143,12 +144,13 @@ segment through read-only accessors (`Segment::field`, `rules`,
 
 ### The council
 
-The rules are not one person's to change. They are agreed by a council of
-three: Ken, Claude, and GPT-6.3 Astra (reached through the Codex CLI,
-read-only). Ken gives notes; Claude incorporates them; Claude and Astra go
-back and forth until they agree or need Ken; Ken reviews.
-`sprints/planning/ruleset/README.md` describes the process, and every draft,
-every note of Ken's (verbatim) and every review is kept beside it.
+Ken makes the rulings. For the current trial Codex chairs and Claude Fable
+reviews independently. The chair normally steps out of setting comparison
+criteria, certifying either team and voting on the freeze because Astra
+wrote Switchback. Ken allows flexibility to avoid delays on routine matters.
+Managers may practise against published rosters using their own code and
+must leave opposing code alone. The original council process and its
+archive are in `sprints/planning/ruleset/README.md`.
 
 - In the ruleset, **[Ken]** is his decision, **[agreed]** is something he
   explicitly accepted, **[council]** is agreed by Claude and Astra and not yet
@@ -193,7 +195,7 @@ every note of Ken's (verbatim) and every review is kept beside it.
   `--scripted-hits` plays the life-cycle demonstration script.
   `--diagnostic` sets the whole segment up as a diagnostic run, never
   official; Unarmed wall, which has no armed unit, plays only with it.
-  `--help` lists the reference rosters.
+  `--help` lists the reference and council rosters and all programs.
 - `cargo run -p krobots-shell -- --seed N` opens the window (same match
   options as `krobots-run`; `--help` lists the keys). `--screenshot FILE
   --at-tick T [--fight | --view X,Y,SCALE]`, repeatable, runs it unattended:

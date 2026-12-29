@@ -130,12 +130,14 @@ Reading it:
 ## What I would change next
 
 - Find out why gates 1-2 differ: watch full against no-coach there.
-- A better opening: it is a fixed fan, and the autonomous result above says
-  it sometimes sends the armed units to a worse place than their own reading.
+- Investigate why the opening alone lost margin against no-coach Hunter.
+  The armed units get the same initial waypoint they would choose unaided.
+  The scouts fan out instead of staying near their pads. The scores alone
+  cannot tell us how that changed the fight.
 - Give up fewer lobs to sounds and old sightings when there is no coach.
 - A stronger common opponent than Hunter, so that points can move.
 
-## Decide-with-Ken
+## Questions at the end of the build
 
 - **Council rosters:** is `krobots-sim/src/council.rs` the right home, apart
   from the reference rosters? I chose it because the reference tables are the
@@ -163,3 +165,14 @@ reproduced.
 `just check` on Windows: 615 passed, 0 failed, 1 ignored (the scout
 benchmark). The pinned segments did not change. Pushed for the overseer's
 review; no pull request yet.
+
+## Integration with Switchback · 2026-12-29
+
+Ken accepted having the coach direct scouts while the guns pick targets.
+For this first test season he also accepted practice against a published
+roster using the manager's own code. The Mobile games above used Longwatch
+code on both sides. They tell us nothing about Switchback's program.
+
+The joint build keeps the two beam guards and all other units in their
+original order. Both teams' lineups live in `krobots-sim/src/council.rs`.
+The nine reference rosters retain their original definitions and order.

@@ -27,9 +27,8 @@ and lobs, units that are stunned, reboot and are disabled, scoring and
 segment end. Coaches direct their teams, and a window watches a segment
 live.
 
-- [The teams](crates/krobots-teams/README.md): where every team's code
-  lives, starting with the council's test teams, written as reference for
-  team managers.
+- [The teams](crates/krobots-teams/README.md) include the reference teams
+  Wanderer and Hunter and the council competitors Longwatch and Switchback.
 
 - [The evaluation harness](crates/krobots-eval/README.md): plays teams over
   many seeds and measures what a coach adds; [results](docs/eval/README.md).

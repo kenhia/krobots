@@ -7,6 +7,7 @@ What `krobots-eval` has measured. How it works and how to run it is in
 | --- | --- |
 | [2026-12-28-baselines.md](2026-12-28-baselines.md) | Hunter's three variants and Wanderer against Wanderer and full Hunter |
 | [2026-12-28-longwatch.md](2026-12-28-longwatch.md) | Longwatch's three variants against Hunter, Wanderer and each other; development, not evidence for a claim |
+| [Switchback development](../../sprints/013-switchback.md#headline-development-matrix--keep-version-2) | Switchback's three variants against Hunter, Wanderer and each other, including both sides of self-play |
 | [totals.md](totals.md) | every run so far, by author, team and purpose |
 
 ## Baselines, 2026-12-28

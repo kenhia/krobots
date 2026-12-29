@@ -113,8 +113,9 @@ The fuller version of this plan, with what each step has to prove, is
   It counts every run in a ledger, for the training budget (work item 5606).
   First figures: [docs/eval/](../../docs/eval/README.md).
 - **In progress: the council's first two teams.** Longwatch (012, Claude)
-  and Switchback (013, Astra) are built and reviewed on separate branches.
-  Next is one checked build for the [coach experiment](../../docs/eval/README.md#plan-for-the-council-teams-experiment).
+  and Switchback (013, Astra) are together on a local integration branch.
+  The [coach experiment](../../docs/eval/README.md#plan-for-the-council-teams-experiment)
+  awaits a joint freeze and permission to play.
 - **After them: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
