@@ -2,51 +2,52 @@
 
 *29 December 2026 · V0, before the first test season*
 
-**Both teams are built and reviewed. Their first matchup is still ahead.**
-Before we invite managers into a league, we want to see whether different
-strategies can compete and whether a spectator can tell why a team won.
+**Longwatch and Switchback have played their first 96 development rounds.**
+Longwatch won 52, Switchback 44. Switchback won more individual games and
+won its rounds by wider margins. Both teams benefited from continued coaching.
+
+Run `just watch-picks` on the integration branch. **Space** starts play,
+**G** swaps sides after the first game, and closing the window brings up
+the next round. [Viewing guide and results](../../docs/eval/2026-12-29-first-meeting.md)
 
 ## What can we play today?
 
 On `main` (sprints 001–011), Wanderer and Hunter can play a scored game
 on Crossroads. We can watch the whole field, replay the game on another
 machine and run thousands of games to test an idea. The local integration
-branch now includes both new teams. Neither has played the other.
+branch includes both new teams. Ken froze the programs, lineups and
+experiment plan together at `council-freeze-01` before they met.
 
 | Team | How it plays | What the coach changes after the opening |
 | --- | --- | --- |
 | **Longwatch** · Claude · 012 | Scouts find opponents. The guns use the shared picture to choose targets. | Moves the scouts as the fight develops. |
 | **Switchback** · Astra · 013 | Two mobile groups and a reserve fight with beams. | Renews search orders and brings the groups together to concentrate fire. |
 
-## Why the first matchup matters
+## What we learned
 
 **What does the coach add after the opening?** Give a team the same start
 twice. In one game the coach keeps calling plays. In the other the coach
 goes silent after the opening. A third version plays without a coach.
 
-In development, [Longwatch](../../docs/eval/2026-12-28-longwatch.md) gained
-**1,146 points** of average margin against Hunter but **zero extra wins**.
-Both versions won all 96 rounds, each played from both starting positions.
-[Switchback](../013-switchback.md#headline-development-matrix--keep-version-2)
-went from **95 wins to 96**. Its average gain was 125 points overall and
-just 38 on the 24 development seeds it hadn't used for tuning. Hunter
-leaves little room to improve.
+| Wins out of 96 | No coach | Opening orders only | Full coach |
+| --- | ---: | ---: | ---: |
+| Longwatch against full Switchback | 14 | 20 | 52 |
+| Switchback against full Longwatch | 30 | 21 | 44 |
+
+Hunter left almost no room to improve. Continuing after the opening earned
+Longwatch zero extra wins against Hunter and Switchback one. Against each
+other the coaches earned 32 and 23 extra wins respectively. One puzzle
+is why Switchback did better without orders than with just its opening.
 
 ## What happens next
 
-1. **Complete · A combined build.** The runner, viewer and evaluator share
-   both lineups and the nine reference rosters. Fable found no blocker.
-   The full `just check` gate passed on Windows, including the four pinned
-   games that check whether the simulator reproduces known results.
-2. **Next · The coach experiment.** With Ken's approval, freeze both programs,
-   lineups, opponents and comparisons together. Test each team against the
-   other full team and Hunter from both sides of every gate pair. Report
-   wins, combat and the survivor bonus separately. The 100 reserved seeds
-   remain unused and require a separate go-ahead.
-3. **Make the games easy to follow.** Review the [unit designs](../../docs/unit-study/README.md)
+1. **Review the games together.** Compare the same teams from opposite
+   sides and see what the viewer makes easy or hard to follow. The 100
+   reserved seeds remain unused and require a separate go-ahead.
+2. **Make the games easy to follow.** Review the [unit designs](../../docs/unit-study/README.md)
    with Ken, then add each team's fog-of-war view, an inset map and a
    baseball-style box score that explains the result.
-4. **Try a season.** Build the league round runner, field more styles of
+3. **Try a season.** Build the league round runner, field more styles of
    team and use preseason games to see whether scoring rewards good play
    across starting positions.
 

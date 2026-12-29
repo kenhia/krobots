@@ -14,17 +14,21 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
 | claude | shared | development | 6 | 0 | 0 | 576 | 0 | 0 | 2607567 | 0.02 | 0.11 and 3 unknown | 24124 |
 | claude | shared | reproduction | 7 | 0 | 0 | 1922 | 0 | 0 | 8745415 | 0.07 and 1 unknown | 0.67 and 1 unknown | 28171 |
-| **All** |  |  | 44 | 0 | 0 | 22275 | 0 | 1 | 45448951 | 0.60 and 2 unknown | 5.79 and 5 unknown | 37259 |
+| codex | longwatch | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 3580823 | 0.03 | 0.30 | 38582 |
+| codex | shared | development | 1 | 0 | 0 | 1728 | 0 | 0 | 1704183 | 0.03 | 0.27 | 62467 |
+| codex | shared | reproduction | 1 | 0 | 0 | 4 | 0 | 0 | 4173 | 0.00 | unknown | 2281 |
+| codex | switchback | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 1120465 | 0.02 | 0.24 | 46871 |
+| **All** |  |  | 48 | 0 | 0 | 26311 | 0 | 1 | 51858595 | 0.68 and 2 unknown | 6.61 and 6 unknown | 38597 |
 
 ## By machine and load
 
 | Machine | Workers of logical processors | Entered by | Runs | Errors | Unfinished | Segments completed | Failed | Interrupted | Ticks | Machine hours | Worker hours | Segments an hour |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | desk | 10 of 20 | harness | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.00 | 0.02 | 25268 |
-| desktop-20-threads | 1 of 20 | hand | 2 | 0 | 0 | 2 | 0 | 1 | 4779 | unknown | unknown | none |
+| desktop-20-threads | 1 of 20 | hand | 3 | 0 | 0 | 6 | 0 | 1 | 8952 | 0.00 and 2 unknown | unknown | 2281 |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 37 | 0 | 0 | 21984 | 0 | 0 | 44168827 | 0.58 | 5.77 | 37702 |
+| desktop-20-threads | 10 of 20 | harness | 40 | 0 | 0 | 26016 | 0 | 0 | 50574298 | 0.67 | 6.59 | 39110 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.

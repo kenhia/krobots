@@ -478,4 +478,5 @@ All five runs were entered by the harness.
 The joint build registers Switchback in `krobots-sim/src/council.rs`,
 preserving the two groups of Lookouts and Runners and the final reserve
 Runner. The [combined totals](../docs/eval/totals.md) include this team's
-five runs once. The two teams have yet to play each other.
+five runs once. After the joint freeze they played their
+[first development rounds](../docs/eval/2026-12-29-first-meeting.md).
