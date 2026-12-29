@@ -1,7 +1,8 @@
 # Roadmap
 
-> The general plan for this project. Keep it current; detail lives in the
-> sprint records.
+> Start with [Where we are](current-planning-overview.md) for the current
+> experiment and what comes next. This roadmap keeps the sprint history
+> and the longer V0 plan.
 
 The fuller version of this plan, with what each step has to prove, is
 [ruleset/v0-first-steps.md](ruleset/v0-first-steps.md).
@@ -111,8 +112,9 @@ The fuller version of this plan, with what each step has to prove, is
   of each gate pair, and reports the paired differences with 95% intervals.
   It counts every run in a ledger, for the training budget (work item 5606).
   First figures: [docs/eval/](../../docs/eval/README.md).
-- **Next: the council's first two teams**, one by Claude and one by Astra,
-  measured with the harness.
+- **In progress: the council's first two teams.** Longwatch (012, Claude)
+  and Switchback (013, Astra) are built and reviewed on separate branches.
+  Next is one checked build for the [coach experiment](../../docs/eval/README.md#plan-for-the-council-teams-experiment).
 - **After them: iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
@@ -142,9 +144,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    balanced, scout-and-artillery, fast evasive, ambush, hider.
 8. First council review of play.
 
-The first two teams of step 7 come next, one by Claude and one by Astra: the
-evaluation harness (sprint 011) can now measure what their coaches add. The rest
-of steps 4 and 5 follows.
+We brought the first two teams of step 7 forward to measure what their
+coaches add. After that experiment, return to steps 4 and 5.
 
 ## Later / Ideas
 

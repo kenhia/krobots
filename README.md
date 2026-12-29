@@ -36,7 +36,8 @@ live.
 - [The ruleset](sprints/planning/ruleset/ruleset.md)
 - [How the ruleset was written](sprints/planning/ruleset/README.md): a council
   of one person and two AI models, with every draft and review kept.
-- [Roadmap](sprints/planning/roadmap.md)
+- [Where we are and what's next](sprints/planning/current-planning-overview.md)
+  · [Detailed roadmap](sprints/planning/roadmap.md)
 
 ## Development
 
