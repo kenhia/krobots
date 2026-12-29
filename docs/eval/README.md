@@ -5,6 +5,7 @@ What `krobots-eval` has measured. How it works and how to run it is in
 
 | File | What it is |
 | --- | --- |
+| [Frozen experiment on 100 held-out seeds](2026-12-29-heldout.md) | Four primary comparisons, score and placement, gate effects, controls and links to all three evaluator reports |
 | [Longwatch meets Switchback](2026-12-29-first-meeting.md) | Watch two rounds, see the scores and compare the coaches on the frozen build |
 | [Cross-team figures](2026-12-29-council.md) | All nine pairings over dev-32, by gate pair and assignment |
 | [2026-12-28-baselines.md](2026-12-28-baselines.md) | Hunter's three variants and Wanderer against Wanderer and full Hunter |
@@ -66,6 +67,11 @@ Mean segment margin, autonomous minus full, 32 segments in each cell:
   before putting it down to travel distance.
 
 ## Plan for the council teams' experiment
+
+Ken froze this plan at `council-freeze-01` before development play.
+The [held-out experiment](2026-12-29-heldout.md) is complete. All
+100 seeds in `heldout-100` have been used. Future experiments need
+fresh seeds for new evidence.
 
 Agreed by Claude and Astra
 ([review](../../sprints/planning/ruleset/reviews/s011-cp2-astra.md),

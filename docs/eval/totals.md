@@ -14,11 +14,14 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
 | claude | shared | development | 6 | 0 | 0 | 576 | 0 | 0 | 2607567 | 0.02 | 0.11 and 3 unknown | 24124 |
 | claude | shared | reproduction | 7 | 0 | 0 | 1922 | 0 | 0 | 8745415 | 0.07 and 1 unknown | 0.67 and 1 unknown | 28171 |
+| codex | longwatch | held-out | 1 | 0 | 0 | 10800 | 0 | 0 | 25685413 | 0.17 | 3.04 | 63525 |
 | codex | longwatch | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 3580823 | 0.03 | 0.30 | 38582 |
 | codex | shared | development | 1 | 0 | 0 | 1728 | 0 | 0 | 1704183 | 0.03 | 0.27 | 62467 |
+| codex | shared | held-out | 1 | 0 | 0 | 5400 | 0 | 0 | 5282374 | 0.06 | 1.11 | 86817 |
 | codex | shared | reproduction | 1 | 0 | 0 | 4 | 0 | 0 | 4173 | 0.00 | unknown | 2281 |
+| codex | switchback | held-out | 1 | 0 | 0 | 10800 | 0 | 0 | 9513652 | 0.09 | 1.67 | 115070 |
 | codex | switchback | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 1120465 | 0.02 | 0.24 | 46871 |
-| **All** |  |  | 48 | 0 | 0 | 26311 | 0 | 1 | 51858595 | 0.68 and 2 unknown | 6.61 and 6 unknown | 38597 |
+| **All** |  |  | 51 | 0 | 0 | 53311 | 0 | 1 | 92340034 | 1.01 and 2 unknown | 12.44 and 6 unknown | 52902 |
 
 ## By machine and load
 
@@ -29,6 +32,7 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
 | desktop-20-threads | 10 of 20 | harness | 40 | 0 | 0 | 26016 | 0 | 0 | 50574298 | 0.67 | 6.59 | 39110 |
+| desktop-20-threads | 18 of 20 | harness | 3 | 0 | 0 | 27000 | 0 | 0 | 40481439 | 0.33 | 5.83 | 82805 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.
@@ -40,7 +44,13 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 
 ## Held-out exposure
 
-No run is known to have seen held-out seeds.
+3 runs have seen held-out seeds, 100 different ones that were recorded. As first entered; no correction changes this.
+
+| Run | Author | Team | Purpose | Build | Seeds |
+| --- | --- | --- | --- | --- | --- |
+| 20261229T203617Z-68452344-53972-0 | codex | shared | held-out | 6f83a9ce49f6 | 100 |
+| 20261229T204004Z-1890c016-53284-0 | codex | longwatch | held-out | 6f83a9ce49f6 | 100 |
+| 20261229T205019Z-62e7841c-53168-0 | codex | switchback | held-out | 6f83a9ce49f6 | 100 |
 
 ## Corrections: 2
 

@@ -2,13 +2,14 @@
 
 *29 December 2026 · V0, before the first test season*
 
-**Longwatch and Switchback have played their first 96 development rounds.**
-Longwatch won 52, Switchback 44. Switchback won more individual games and
-won its rounds by wider margins. Both teams benefited from continued coaching.
+**The first coach experiment is complete.** On 100 held-out seeds,
+Longwatch won 152 rounds to Switchback's 148. Switchback won 340 of the
+600 individual games. Both teams benefited from continued coaching.
+[Read the findings](../../docs/eval/2026-12-29-heldout.md)
 
 Run `just watch-picks` on the integration branch. **Space** starts play,
 **G** swaps sides after the first game, and closing the window brings up
-the next round. [Viewing guide and results](../../docs/eval/2026-12-29-first-meeting.md)
+the next round. These are two [development picks](../../docs/eval/2026-12-29-first-meeting.md).
 
 ## What can we play today?
 
@@ -29,24 +30,27 @@ experiment plan together at `council-freeze-01` before they met.
 twice. In one game the coach keeps calling plays. In the other the coach
 goes silent after the opening. A third version plays without a coach.
 
-| Wins out of 96 | No coach | Opening orders only | Full coach |
+| Round wins out of 300 | No coach | Opening orders only | Full coach |
 | --- | ---: | ---: | ---: |
-| Longwatch against full Switchback | 14 | 20 | 52 |
-| Switchback against full Longwatch | 30 | 21 | 44 |
+| Longwatch against full Switchback | 28 | 53 | 152 |
+| Switchback against full Longwatch | 113 | 72 | 148 |
 
-Hunter left almost no room to improve. Continuing after the opening earned
-Longwatch zero extra wins against Hunter and Switchback one. Against each
-other the coaches earned 32 and 23 extra wins respectively. One puzzle
-is why Switchback did better without orders than with just its opening.
+Against full Hunter, continuing after the opening earned Longwatch zero
+extra wins and Switchback one. Against each other the coaches earned 99
+and 76 extra wins respectively. Of those 76, **69 came on gates 2–3**.
+Switchback again did better with no orders than with just its opening.
+Compared with no coach, Switchback gained 35 rounds in total, including
+48 more on 2–3 and 13 fewer on 1–3.
+All 100 reserved seeds have now been used.
 
 ## What happens next
 
-1. **Review the games together.** Compare the same teams from opposite
-   sides and see what the viewer makes easy or hard to follow. The 100
-   reserved seeds remain unused and require a separate go-ahead.
-2. **Make the games easy to follow.** Review the [unit designs](../../docs/unit-study/README.md)
-   with Ken, then add each team's fog-of-war view, an inset map and a
-   baseball-style box score that explains the result.
+1. **Try the viewer together.** Ken could see the scouts working and the
+   guns reacting in the development picks. Compare the [unit designs](../../docs/unit-study/README.md)
+   in motion on the same plays. Start in the viewer, where we can change
+   what a spectator sees without changing play.
+2. **Show what the teams knew.** Explore each team's fog-of-war view,
+   an inset map and a baseball-style box score that explains the result.
 3. **Try a season.** Build the league round runner, field more styles of
    team and use preseason games to see whether scoring rewards good play
    across starting positions.

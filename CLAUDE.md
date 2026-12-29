@@ -80,7 +80,8 @@ made results the same on every machine (`krobots_api::maths`, version
 `krobots-maths-1`, recorded with every result); and sprint 011 built the
 evaluation harness, `krobots-eval`, which measures what a team's coach adds
 and counts every run. Longwatch (012, Claude) and Switchback (013, Astra)
-are together on a local integration branch for the coach experiment.
+are together on a local integration branch. The [frozen coach experiment](docs/eval/2026-12-29-heldout.md)
+is complete. Use `just watch-picks` for two development rounds.
 See [the planning overview](sprints/planning/current-planning-overview.md).
 After them: iterating the viewer's
 look with Ken, per-team fog-of-war views, the inset map, and the box score
@@ -204,7 +205,9 @@ archive are in `sprints/planning/ruleset/README.md`.
   wrap both.
 - `cargo run --release -p krobots-eval -- run ...` plays a matrix; `--help`
   and `crates/krobots-eval/README.md` say how. **Never run
-  `eval/seeds/heldout-100.txt`** before the programs are frozen. Segments
+  `eval/seeds/heldout-100.txt`** before the programs are frozen. All 100
+  were used by `council-freeze-01`. Use development seeds for practice
+  and a fresh list for a new held-out experiment. Segments
   played with other tools while working up a team are entered with
   `krobots-eval import`. Never edit the ledger: `krobots-eval correct` puts an
   entry right.

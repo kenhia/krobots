@@ -135,4 +135,5 @@ final state hashes.
 Each seed contributes the mean of its three gate pairs. Intervals use
 Student's t over 32 development seeds. Many comparisons share those
 seeds, some used in tuning. There is no adjustment for multiple
-comparisons. All 100 reserved seeds remain unused.
+comparisons. At this point all 100 reserved seeds were still unused.
+See the subsequent [held-out experiment](2026-12-29-heldout.md).

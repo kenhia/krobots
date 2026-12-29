@@ -116,9 +116,10 @@ The fuller version of this plan, with what each step has to prove, is
   and Switchback (013, Astra) are together on a local integration branch.
   Ken froze the teams and [coach experiment](../../docs/eval/README.md#plan-for-the-council-teams-experiment)
   together. Their [first development games](../../docs/eval/2026-12-29-first-meeting.md)
-  are ready to watch with `just watch-picks`. Reserved seeds remain unused.
-- **After them: iterate the look with Ken, the rest of the
-  viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
+  are ready to watch with `just watch-picks`. The [held-out experiment](../../docs/eval/2026-12-29-heldout.md)
+  is complete. All 100 reserved seeds have been used.
+- **Next, iterate the look with Ken, the rest of the
+  viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (work item 5694, docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
 
