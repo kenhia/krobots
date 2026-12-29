@@ -6,10 +6,14 @@ use std::path::PathBuf;
 
 pub const USAGE: &str = "\
 krobots [--seed N] [--gate1 ROSTER] [--gate2 ROSTER] [--program1 PROGRAM] [--program2 PROGRAM]
+        [--gates A-B]
         [--ticks N] [--diagnostic] [--speed 0.5|1|2|4|8|16] [--paused] [--size WIDTHxHEIGHT]
         [--screenshot FILE.png [--at-tick T] [--fight | --view X,Y,SCALE]]...
 
 Plays one Crossroads segment live, as krobots-run plays it headless.
+--gates A-B assigns entrants 1 and 2 to two different gates (default 1-2).
+The program and roster options keep their entrant numbers. For example,
+--gates 3-2 puts --program1 with --gate1 at gate 3.
 --screenshot runs unattended: it plays to each shot's tick (the segment's
 end if none), saves the frame and exits after the last. --fight frames the
 latest fight; --view centres on X,Y metres at SCALE points a metre.
@@ -17,7 +21,7 @@ latest fight; --view centres on X,Y metres at SCALE points a metre.
 wall and other rosters with no armed unit, and its result is never official.
 
 Keys: Space pause, Right or . single step, [ and ] slower and faster,
-F fit the field, R restart, Tab or Esc settings (pauses).
+F fit the field, R restart, G swap gates and restart, Tab or Esc settings (pauses).
 Mouse: drag to pan, wheel to zoom about the pointer.";
 
 /// How a screenshot frames the field.
@@ -43,6 +47,8 @@ pub struct Shot {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {
     pub seed: u64,
+    /// Physical gates for entrants 1 and 2, in that order.
+    pub gates: [u32; 2],
     pub gate1: String,
     pub gate2: String,
     pub programs: Vec<Program>,
@@ -60,6 +66,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             seed: 1,
+            gates: [1, 2],
             gate1: "Balanced".into(),
             gate2: "Scout net".into(),
             programs: vec![Program::Wanderer, Program::Hunter],
@@ -114,6 +121,16 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
         };
         match key.as_str() {
             "--seed" => o.seed = value()?.parse().map_err(|e| format!("--seed: {e}"))?,
+            "--gates" => {
+                let v = value()?;
+                o.gates = v
+                    .split_once('-')
+                    .and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?]))
+                    .filter(|[a, b]| a != b && (1..=3).contains(a) && (1..=3).contains(b))
+                    .ok_or(format!(
+                        "--gates {v}: two distinct Crossroads gates, e.g. 2-3"
+                    ))?;
+            }
             "--gate1" => o.gate1 = value()?.clone(),
             "--gate2" => o.gate2 = value()?.clone(),
             "--program1" | "--program2" => {
@@ -184,12 +201,23 @@ mod tests {
     #[test]
     fn defaults_match_krobots_run() {
         let o = parse(&[]).unwrap();
+        assert_eq!(o.gates, [1, 2]);
         assert_eq!(
             (o.seed, o.gate1.as_str(), o.gate2.as_str()),
             (1, "Balanced", "Scout net")
         );
         assert_eq!(o.programs, vec![Program::Wanderer, Program::Hunter]);
         assert!(!o.unattended());
+    }
+
+    #[test]
+    fn gates_are_in_entrant_order() {
+        for (pair, want) in [("1-3", [1, 3]), ("3-2", [3, 2]), ("2-1", [2, 1])] {
+            assert_eq!(parse(&args(&["--gates", pair])).unwrap().gates, want);
+        }
+        for bad in ["0-1", "3-4", "2-2", "1", "1-2-3", "a-b"] {
+            assert!(parse(&args(&["--gates", bad])).is_err(), "{bad}");
+        }
     }
 
     #[test]

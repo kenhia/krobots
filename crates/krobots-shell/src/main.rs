@@ -43,7 +43,7 @@ const SHOT_TIMEOUT: Duration = Duration::from_secs(10);
 /// A fight is framed with this much field around it, metres.
 const FIGHT_MARGIN: f64 = 30.0;
 const KEYS: &str =
-    "Space pause · → step · [ ] speed · F fit · R restart · Tab settings · drag pan · wheel zoom";
+    "Space pause · → step · [ ] speed · F fit · R restart · G swap gates · Tab settings · drag pan · wheel zoom";
 
 /// The zoom factor for one mouse-wheel event.
 #[expect(clippy::disallowed_methods, reason = "drawing only")]
@@ -72,7 +72,10 @@ fn build(o: &Options) -> Result<(Match, Segment), String> {
     };
     let m = Match {
         seed: o.seed,
-        teams: vec![(1, 1, roster(&o.gate1)?), (2, 2, roster(&o.gate2)?)],
+        teams: vec![
+            (1, o.gates[0], roster(&o.gate1)?),
+            (2, o.gates[1], roster(&o.gate2)?),
+        ],
         hits: Vec::new(),
         hold_fire: false,
         programs: o.programs.clone(),
@@ -144,6 +147,22 @@ impl App {
         }
     }
 
+    /// Move each entrant with its program and roster. Swapping the program
+    /// names alone would assign different random streams.
+    fn swap_gates(&mut self) {
+        let mut next = self.options.clone();
+        next.gates.swap(0, 1);
+        match build(&next) {
+            Ok((m, segment)) => {
+                self.options = next;
+                self.m = m;
+                self.segment = segment;
+                self.fitted = true;
+            }
+            Err(e) => eprintln!("krobots: could not swap gates: {e}"),
+        }
+    }
+
     fn play(&mut self, ticks: u32) {
         for _ in 0..ticks {
             if self.segment.finished() {
@@ -193,6 +212,9 @@ impl App {
         }
         if pressed(Key::R) {
             self.restart();
+        }
+        if pressed(Key::G) {
+            self.swap_gates();
         }
     }
 
@@ -320,7 +342,7 @@ impl App {
         for t in scene::team_lines(s) {
             swatches.push((rows.len(), t.colour));
             rows.push((
-                format!("{}  {}", t.roster, t.raw),
+                format!("{}  {}  ·  gate {}", t.roster, t.raw, t.gate),
                 Color32::from_gray(235),
                 16.0,
             ));
@@ -350,6 +372,13 @@ impl App {
                     15.0,
                 ));
             }
+            if self.unattended.is_none() {
+                rows.push((
+                    "G  ·  Play the other side".into(),
+                    palette::SECONDARY_TEXT,
+                    13.0,
+                ));
+            }
             panel(
                 painter,
                 rect.center_top() + egui::vec2(0.0, 80.0),
@@ -374,6 +403,7 @@ impl App {
         let mut open = true;
         let mut fit = false;
         let mut restart = false;
+        let mut swap = false;
         egui::Window::new("settings")
             .title_bar(false)
             .resizable(false)
@@ -402,6 +432,10 @@ impl App {
                     open = !ui.button("Close").on_hover_text("Tab or Esc").clicked();
                     fit = ui.button("Fit field").on_hover_text("F").clicked();
                     restart = ui.button("Restart").on_hover_text("R").clicked();
+                    swap = ui
+                        .button("Swap gates")
+                        .on_hover_text("G · Restart on the other side")
+                        .clicked();
                 });
                 ui.label(egui::RichText::new(KEYS).weak().small());
             });
@@ -410,6 +444,10 @@ impl App {
         }
         if restart {
             self.restart();
+        }
+        if swap {
+            self.swap_gates();
+            open = false;
         }
         if !open {
             self.open_settings(false);
@@ -748,6 +786,56 @@ mod tests {
         assert!((wheel_zoom(egui::MouseWheelUnit::Line, -1.0) - 1.0 / 1.2).abs() < 1e-12);
         assert!((wheel_zoom(egui::MouseWheelUnit::Point, 50.0) - 1.2).abs() < 1e-12);
         assert_eq!(wheel_zoom(egui::MouseWheelUnit::Point, 0.0), 1.0);
+    }
+
+    /// Compare the viewer directly with both legs recorded by the evaluator
+    /// at council-freeze-01. Reversing the program list changes the seeds.
+    #[test]
+    fn both_sides_of_the_featured_rounds_match_the_frozen_run() {
+        for (seed, gates, hashes) in [
+            (
+                "1119",
+                "1-2",
+                [0x0883_b4c5_5988_bf12, 0x043d_e748_d37a_bfeb],
+            ),
+            (
+                "1117",
+                "2-3",
+                [0x2cad_9b9b_1c95_83f5, 0x49e0_c553_ddbc_35e9],
+            ),
+        ] {
+            let args = [
+                "--seed",
+                seed,
+                "--gates",
+                gates,
+                "--program1",
+                "longwatch",
+                "--gate1",
+                "Longwatch",
+                "--program2",
+                "switchback",
+                "--gate2",
+                "Switchback",
+            ];
+            let o = options::parse(&args.map(String::from)).unwrap();
+            let original = o.gates;
+            let (m, s) = build(&o).unwrap();
+            let mut app = App::new(o, m, s);
+            for expected in hashes {
+                app.play(app.segment.tick_limit());
+                assert!(app.segment.finished());
+                assert_eq!(
+                    app.segment.state_hash(),
+                    expected,
+                    "{seed} {:?}",
+                    app.options.gates
+                );
+                app.swap_gates();
+                assert_eq!(app.segment.tick(), 0);
+            }
+            assert_eq!(app.options.gates, original);
+        }
     }
 
     #[test]

@@ -21,6 +21,15 @@ fmt:
 watch *ARGS:
     cargo run -p krobots-shell -- {{ARGS}}
 
+# Longwatch vs Switchback. Space starts play, G swaps gates for the second leg.
+watch-round seed gates:
+    cargo run --release -p krobots-shell -- --seed {{seed}} --gates {{gates}} --program1 longwatch --gate1 Longwatch --program2 switchback --gate2 Switchback --speed 2 --paused
+
+# First meeting highlights. Close the first window to open the next round.
+watch-picks:
+    just watch-round 1119 1-2
+    just watch-round 1117 2-3
+
 # Remake the viewer screenshots in docs/viewer (see its README)
 shots:
     cargo run -p krobots-shell -- --seed 20261219 --screenshot docs/viewer/whole-field-tick-1591.png --at-tick 1591 --screenshot docs/viewer/fight-tick-1591.png --at-tick 1591 --fight --screenshot docs/viewer/launch-pads-tick-30.png --at-tick 30 --view 1280,450,4.5 --screenshot docs/viewer/segment-end.png
