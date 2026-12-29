@@ -34,11 +34,11 @@ leaves little room to improve.
 
 ## What happens next
 
-1. **Now · A combined build.** The runner, viewer and evaluator share both
-   lineups and the nine reference rosters. Fable's review found no blocker.
-   The build and lineup checks passed. The full regression suite still
-   needs to run because some tests play games.
-2. **Then · The coach experiment.** With Ken's approval, freeze both programs,
+1. **Complete · A combined build.** The runner, viewer and evaluator share
+   both lineups and the nine reference rosters. Fable found no blocker.
+   The full `just check` gate passed on Windows, including the four pinned
+   games that check whether the simulator reproduces known results.
+2. **Next · The coach experiment.** With Ken's approval, freeze both programs,
    lineups, opponents and comparisons together. Test each team against the
    other full team and Hunter from both sides of every gate pair. Report
    wins, combat and the survivor bonus separately. The 100 reserved seeds
