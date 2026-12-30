@@ -112,8 +112,8 @@ The fuller version of this plan, with what each step has to prove, is
   of each gate pair, and reports the paired differences with 95% intervals.
   It counts every run in a ledger, for the training budget (work item 5606).
   First figures: [docs/eval/](../../docs/eval/README.md).
-- **In progress: the council's first two teams.** Longwatch (012, Claude)
-  and Switchback (013, Astra) are together on a local integration branch.
+- **Complete.** Longwatch (012, Claude) and Switchback (013, Astra)
+  are the council's first two teams.
   Ken froze the teams and [coach experiment](../../docs/eval/README.md#plan-for-the-council-teams-experiment)
   together. Their [first development games](../../docs/eval/2026-12-29-first-meeting.md)
   are ready to watch with `just watch-picks`. The [held-out experiment](../../docs/eval/2026-12-29-heldout.md)
@@ -148,7 +148,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
 8. First council review of play.
 
 We brought the first two teams of step 7 forward to measure what their
-coaches add. After that experiment, return to steps 4 and 5.
+coaches add. Ken is taking the viewer into a separate session. Steps 4
+and 5 can proceed alongside step 6, the proposed next league work.
 
 ## Later / Ideas
 

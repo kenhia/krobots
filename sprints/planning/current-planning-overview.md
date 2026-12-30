@@ -7,16 +7,15 @@ Longwatch won 152 rounds to Switchback's 148. Switchback won 340 of the
 600 individual games. Both teams benefited from continued coaching.
 [Read the findings](../../docs/eval/2026-12-29-heldout.md)
 
-Run `just watch-picks` on the integration branch. **Space** starts play,
+Run `just watch-picks`. **Space** starts play,
 **G** swaps sides after the first game, and closing the window brings up
 the next round. These are two [development picks](../../docs/eval/2026-12-29-first-meeting.md).
 
 ## What can we play today?
 
-On `main` (sprints 001–011), Wanderer and Hunter can play a scored game
-on Crossroads. We can watch the whole field, replay the game on another
-machine and run thousands of games to test an idea. The local integration
-branch includes both new teams. Ken froze the programs, lineups and
+Longwatch, Switchback, Wanderer and Hunter can play scored games on
+Crossroads. We can watch the field, replay a game on another machine
+and run thousands of games to test an idea. Ken froze the programs, lineups and
 experiment plan together at `council-freeze-01` before they met.
 
 | Team | How it plays | What the coach changes after the opening |
@@ -45,15 +44,20 @@ All 100 reserved seeds have now been used.
 
 ## What happens next
 
-1. **Try the viewer together.** Ken could see the scouts working and the
-   guns reacting in the development picks. Compare the [unit designs](../../docs/unit-study/README.md)
-   in motion on the same plays. Start in the viewer, where we can change
-   what a spectator sees without changing play.
-2. **Show what the teams knew.** Explore each team's fog-of-war view,
-   an inset map and a baseball-style box score that explains the result.
-3. **Try a season.** Build the league round runner, field more styles of
-   team and use preseason games to see whether scoring rewards good play
-   across starting positions.
+**League work, recommended next.** Build the [league round runner](ruleset/ruleset.md).
+With two teams and three eligible gates on Crossroads, play all six
+assignments, sum each team's raw scores, then award placement once.
+The held-out games show why the distinction matters. Counting gate pairs
+separately gave Longwatch 152–148. Grouping the same games by seed gave
+Switchback 55–45. Neither count is an official season result.
+
+Then field more team styles and play a preseason. Track combat, survival
+bonuses and placement separately so we can assess scoring fairness before
+changing the rules.
+
+**Viewer work, separate session.** Compare [unit designs](../../docs/unit-study/README.md)
+in motion on the same development games. Then explore each team's
+fog-of-war view, an inset map and a baseball-style box score.
 
 ## How the council is running the trial
 

@@ -66,7 +66,7 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 011), every team's code
+`krobots` watches one live** (sprints 001 to 013), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
@@ -80,7 +80,7 @@ made results the same on every machine (`krobots_api::maths`, version
 `krobots-maths-1`, recorded with every result); and sprint 011 built the
 evaluation harness, `krobots-eval`, which measures what a team's coach adds
 and counts every run. Longwatch (012, Claude) and Switchback (013, Astra)
-are together on a local integration branch. The [frozen coach experiment](docs/eval/2026-12-29-heldout.md)
+are available in the runner, viewer and evaluator. The [frozen coach experiment](docs/eval/2026-12-29-heldout.md)
 is complete. Use `just watch-picks` for two development rounds.
 See [the planning overview](sprints/planning/current-planning-overview.md).
 After them: iterating the viewer's
