@@ -18,7 +18,7 @@
 //! one team on one side ([`crate::schedule::Schedule::comparisons`]).
 
 use crate::variant::Variant;
-use krobots_sim::reference;
+use krobots_sim::council;
 use krobots_sim::roster::Roster;
 use krobots_sim::segment::{TeamEntry, TeamProgram};
 use krobots_teams::Program;
@@ -89,7 +89,7 @@ pub struct Entry {
 impl Entry {
     /// From `PROGRAM[:VARIANT]@ROSTER`, for example
     /// `hunter:opening-only@Balanced`. The variant is `full` if left out;
-    /// the roster is a reference roster's name.
+    /// the roster is one that `council::fieldable` lists.
     pub fn parse(s: &str) -> Result<Self, String> {
         let (team, roster) = s
             .split_once('@')
@@ -104,10 +104,10 @@ impl Entry {
                 "{s:?}: no variant named {variant:?} ({})",
                 Variant::ALL.map(Variant::name).join(", ")
             ))?,
-            roster: reference::rosters()
+            roster: council::fieldable()
                 .into_iter()
                 .find(|r| r.name == roster)
-                .ok_or(format!("{s:?}: no reference roster named {roster:?}"))?,
+                .ok_or(format!("{s:?}: no roster named {roster:?}"))?,
         })
     }
 

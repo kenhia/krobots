@@ -10,10 +10,9 @@
 //!             [--scripted-hits] [--diagnostic] [--records FILE]
 //! ```
 //!
-//! Rosters are the reference rosters, by name; the team at gate 1 is
-//! entrant 1 and the team at gate 2 entrant 2. Programs come from the
-//! `krobots-teams` registry: the test teams `wanderer` (gate 1's default)
-//! and `hunter` (gate 2's). `--ticks` plays a
+//! Choose a roster and a program separately for each gate. Gate 1 holds
+//! entrant 1 and gate 2 holds entrant 2. The programs default to `wanderer`
+//! and `hunter`. Use `--help` to list all programs and rosters. `--ticks` plays a
 //! shorter segment than the configuration's 6000, for fixtures: it must be
 //! between 1 and 6000, and the result records it as an override.
 //! `--shuffle` lists the teams
@@ -35,7 +34,7 @@
 #![forbid(clippy::disallowed_methods)]
 
 use krobots_run::{play, report_with, Match, Shuffle};
-use krobots_sim::reference;
+use krobots_sim::{council, reference};
 use krobots_teams::Program;
 use std::process::ExitCode;
 
@@ -93,7 +92,7 @@ fn run() -> Result<(), String> {
             "--records" => records = Some(value()?),
             "--help" | "-h" => {
                 println!("{USAGE}");
-                let names: Vec<String> = reference::rosters()
+                let names: Vec<String> = council::fieldable()
                     .into_iter()
                     .map(|r| {
                         if reference::is_diagnostic(&r.name) {
@@ -111,10 +110,10 @@ fn run() -> Result<(), String> {
         }
     }
     let roster = |name: &str| {
-        let r = reference::rosters()
+        let r = council::fieldable()
             .into_iter()
             .find(|r| r.name == name)
-            .ok_or(format!("no reference roster named {name:?}"))?;
+            .ok_or(format!("no roster named {name:?}"))?;
         if reference::is_diagnostic(name) && !diagnostic {
             return Err(format!(
                 "{name} is a diagnostic roster with no armed unit, not a competitive entry \

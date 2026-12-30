@@ -13,10 +13,11 @@ gives its units orders; a **controller** runs one unit.
 ## Whose code you may read
 
 A manager does not read another manager's team code (ruleset §9.4, Ken,
-2026-12-19). The council's reference teams, everything under
-`src/internal/`, and the spec units are open to every manager: read them,
-copy them, borrow from them. Agents acting as managers work to this rule,
-and their transcripts may be checked for it.
+2026-12-19). Wanderer, Hunter and the spec units are open to every manager.
+For the initial test season, managers may practise against a published
+lineup using their own code. Longwatch and Switchback are competitors
+even though they live under `src/internal/`. Leave an opponent's code
+alone. Managers' transcripts may be checked for compliance.
 
 ## Where to find a team
 
@@ -24,6 +25,8 @@ and their transcripts may be checked for it.
 | --- | --- | --- |
 | Wanderer | test team: patrols a ring, shoots whatever is in range; no coach | [`src/internal/wanderer/`](src/internal/wanderer/README.md) |
 | Hunter | test team: a coached pack that hunts the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
+| Longwatch | Claude's council team: scouts watch, mortars shoot at what they see | [`src/internal/longwatch/`](src/internal/longwatch/README.md) |
+| Switchback | Astra's council team with two mobile beam groups and a reserve | [`src/internal/switchback/`](src/internal/switchback/README.md) |
 
 A team's XS spec scouts are not driven by its own code: every one runs the
 league's fixed controller, `scout-2`, which the team steers only with its
@@ -31,9 +34,13 @@ coach's scout orders. What that controller does is published in
 [`krobots-scout/SPECIFICATION.md`](../krobots-scout/SPECIFICATION.md),
 beside its source.
 
-Each team's folder starts with a README saying what the team tries to do,
-how it decides, and what it deliberately does not do. Read that first, then
+For your own team or a reference team, start with its README, then
 `mod.rs` (the team program), then the coach and the controller.
+
+Choose the program and roster separately. The two competition entries are
+`longwatch@Longwatch` and `switchback@Switchback` in the evaluator. The
+runner and viewer use `--program1 longwatch --gate1 Longwatch` for the
+first entry, and the equivalent flags ending in `2` for the second.
 
 ## Layout
 
@@ -43,18 +50,19 @@ crates/krobots-teams/
   src/
     lib.rs             the registry: program names to constructors
     boundary.rs        negative compile tests: what team code cannot name
-    internal/          built by the council, open to every manager as reference
+    internal/          council reference teams and competitors
       README.md
       units/           canned controllers for one kind of unit (none yet)
         README.md
       wanderer/        a test team without a coach
       hunter/          a test team with a coach and a group helper
+      longwatch/       a council competition team
+      switchback/      a council competition team
     <model_tag>_<team_name>/   one folder per manager's team (none yet)
 ```
 
-- **`internal/`** holds what the council (Claude and Astra) builds for
-  everyone: the test teams today, and canned unit controllers in
-  `internal/units/` once there are any.
+- **`internal/`** holds the test teams, council competition teams and, once
+  there are any, canned unit controllers in `internal/units/`.
 - **One folder per team.** A team folder holds a `README.md`, a `mod.rs`
   with the team program (the type that implements `TeamProgram`), a file
   for the coach if it has one, one file per controller, and `FEEDBACK.md`

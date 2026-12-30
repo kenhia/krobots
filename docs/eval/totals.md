@@ -7,20 +7,32 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 
 | Author | Team | Purpose | Runs | Errors | Unfinished | Segments completed | Failed | Interrupted | Ticks | Machine hours | Worker hours | Segments an hour |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| astra | switchback | development | 3 | 0 | 0 | 3960 | 0 | 0 | 3466399 | 0.06 | 0.63 | 61991 |
+| astra | switchback | tuning | 2 | 0 | 0 | 576 | 0 | 0 | 503472 | 0.01 | 0.09 | 64779 |
+| claude | longwatch | development | 2 | 0 | 0 | 3457 | 0 | 1 | 8278209 | 0.07 and 1 unknown | 0.73 and 1 unknown | 47290 |
+| claude | longwatch | tuning | 23 | 0 | 0 | 10248 | 0 | 0 | 14830540 | 0.30 | 3.00 | 33762 |
 | claude | shared | baseline | 1 | 0 | 0 | 1536 | 0 | 0 | 7017349 | 0.06 | 0.56 | 27267 |
 | claude | shared | development | 6 | 0 | 0 | 576 | 0 | 0 | 2607567 | 0.02 | 0.11 and 3 unknown | 24124 |
 | claude | shared | reproduction | 7 | 0 | 0 | 1922 | 0 | 0 | 8745415 | 0.07 and 1 unknown | 0.67 and 1 unknown | 28171 |
-| **All** |  |  | 14 | 0 | 0 | 4034 | 0 | 0 | 18370331 | 0.15 and 1 unknown | 1.35 and 4 unknown | 27177 |
+| codex | longwatch | held-out | 1 | 0 | 0 | 10800 | 0 | 0 | 25685413 | 0.17 | 3.04 | 63525 |
+| codex | longwatch | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 3580823 | 0.03 | 0.30 | 38582 |
+| codex | shared | development | 1 | 0 | 0 | 1728 | 0 | 0 | 1704183 | 0.03 | 0.27 | 62467 |
+| codex | shared | held-out | 1 | 0 | 0 | 5400 | 0 | 0 | 5282374 | 0.06 | 1.11 | 86817 |
+| codex | shared | reproduction | 1 | 0 | 0 | 4 | 0 | 0 | 4173 | 0.00 | unknown | 2281 |
+| codex | switchback | held-out | 1 | 0 | 0 | 10800 | 0 | 0 | 9513652 | 0.09 | 1.67 | 115070 |
+| codex | switchback | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 1120465 | 0.02 | 0.24 | 46871 |
+| **All** |  |  | 51 | 0 | 0 | 53311 | 0 | 1 | 92340034 | 1.01 and 2 unknown | 12.44 and 6 unknown | 52902 |
 
 ## By machine and load
 
 | Machine | Workers of logical processors | Entered by | Runs | Errors | Unfinished | Segments completed | Failed | Interrupted | Ticks | Machine hours | Worker hours | Segments an hour |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | desk | 10 of 20 | harness | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.00 | 0.02 | 25268 |
-| desktop-20-threads | 1 of 20 | hand | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | unknown | unknown | none |
+| desktop-20-threads | 1 of 20 | hand | 3 | 0 | 0 | 6 | 0 | 1 | 8952 | 0.00 and 2 unknown | unknown | 2281 |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 8 | 0 | 0 | 3744 | 0 | 0 | 17092657 | 0.13 | 1.32 | 28001 |
+| desktop-20-threads | 10 of 20 | harness | 40 | 0 | 0 | 26016 | 0 | 0 | 50574298 | 0.67 | 6.59 | 39110 |
+| desktop-20-threads | 18 of 20 | harness | 3 | 0 | 0 | 27000 | 0 | 0 | 40481439 | 0.33 | 5.83 | 82805 |
 | desktop-20-threads | 3 of 20 | hand | 1 | 0 | 0 | 72 | 0 | 0 | 318254 | 0.01 | unknown | 10992 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.
@@ -32,16 +44,23 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 
 ## Held-out exposure
 
-No run is known to have seen held-out seeds.
+3 runs have seen held-out seeds, 100 different ones that were recorded. As first entered; no correction changes this.
 
-## Corrections: 1
+| Run | Author | Team | Purpose | Build | Seeds |
+| --- | --- | --- | --- | --- | --- |
+| 20261229T203617Z-68452344-53972-0 | codex | shared | held-out | 6f83a9ce49f6 | 100 |
+| 20261229T204004Z-1890c016-53284-0 | codex | longwatch | held-out | 6f83a9ce49f6 | 100 |
+| 20261229T205019Z-62e7841c-53168-0 | codex | switchback | held-out | 6f83a9ce49f6 | 100 |
+
+## Corrections: 2
 
 | Corrected by | Corrections |
 | --- | --- |
-| claude | 1 |
+| claude | 2 |
 
 Every entry that was superseded, oldest first within its run. Only the last form of a run counts above. For a run that saw held-out seeds, that is its corrected costs with the work it last reported itself.
 
 | Superseded | What it said | Reason | Replaced by | What it says | By | When |
 | --- | --- | --- | --- | --- | --- | --- |
 | 20261228T104317Z-3cb75436-38584-0 | claude, shared, reproduction, "small matrix with correction records", repeats 20261228T101800Z-10d21784-40812-0; build d9a7230622ec; complete: 192 completed, 0 failed, 0 interrupted, 903699 ticks; desktop-20-threads, 10 workers of 20, wall 22841 ms, workers 221491 ms | Entered as a reproduction of the 96-segment matrix, but its arguments were mistyped: it played a different 192-segment schedule and reproduces nothing | correction-20261228T104404Z-40812-0 | claude, shared, development, "mistyped small matrix, 192 segments (output now in eval/out/small-d9a7230-192)"; build d9a7230622ec; complete: 192 completed, 0 failed, 0 interrupted, 903699 ticks; desktop-20-threads, 10 workers of 20, wall 22841 ms, workers 221491 ms | claude | 2026-12-28T10:44:04Z |
+| import-claude longwatch single segments 2026-12-28 a | claude, longwatch, development, "krobots-run and one window run to tick 950, looking into a loss"; build unknown; imported: 2 completed, 0 failed, 0 interrupted, 2450 ticks; desktop-20-threads, 1 workers of 20, wall unknown ms, workers unknown ms | The window run was stopped at tick 950 of 6000, so it was interrupted, not completed | correction-20261228T210606Z-44392-0 | claude, longwatch, development, "krobots-run and one window run to tick 950, looking into a loss"; build unknown; imported: 1 completed, 0 failed, 1 interrupted, 2450 ticks; desktop-20-threads, 1 workers of 20, wall unknown ms, workers unknown ms | claude | 2026-12-28T21:06:06Z |

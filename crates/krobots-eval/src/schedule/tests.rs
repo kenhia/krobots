@@ -20,6 +20,25 @@ fn hunters() -> Vec<Entry> {
 const FIXTURE: Option<u32> = Some(1);
 
 #[test]
+fn council_entries_keep_their_program_and_roster_in_every_variant() {
+    for (program, roster) in [
+        (Program::Longwatch, council::longwatch()),
+        (Program::Switchback, council::switchback()),
+    ] {
+        for variant in Variant::ALL {
+            let label = format!("{}:{}@{}", program.name(), variant.name(), roster.name);
+            let e = entry(&label);
+            assert_eq!(e.program, Team::Registered(program));
+            assert_eq!(e.variant, variant);
+            assert_eq!(e.roster, roster);
+            assert_eq!(e.label(), label);
+        }
+    }
+    // Published lineups can also be used with an independent program.
+    assert_eq!(entry("hunter@Switchback").roster, council::switchback());
+}
+
+#[test]
 fn an_entry_reads_back_from_its_label() {
     let e = entry("hunter@Scout net");
     assert_eq!(e.variant, Variant::Full);

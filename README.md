@@ -27,16 +27,16 @@ and lobs, units that are stunned, reboot and are disabled, scoring and
 segment end. Coaches direct their teams, and a window watches a segment
 live.
 
-- [The teams](crates/krobots-teams/README.md): where every team's code
-  lives, starting with the council's test teams, written as reference for
-  team managers.
-
+- [The teams](crates/krobots-teams/README.md) include the reference teams
+  Wanderer and Hunter and the council competitors Longwatch and Switchback.
+  Run `just watch-picks` to [watch two rounds from their first meeting](docs/eval/2026-12-29-first-meeting.md).
 - [The evaluation harness](crates/krobots-eval/README.md): plays teams over
   many seeds and measures what a coach adds; [results](docs/eval/README.md).
 - [The ruleset](sprints/planning/ruleset/ruleset.md)
 - [How the ruleset was written](sprints/planning/ruleset/README.md): a council
   of one person and two AI models, with every draft and review kept.
-- [Roadmap](sprints/planning/roadmap.md)
+- [Where we are and what's next](sprints/planning/current-planning-overview.md)
+  · [Detailed roadmap](sprints/planning/roadmap.md)
 
 ## Development
 

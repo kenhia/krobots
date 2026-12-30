@@ -3,9 +3,9 @@
 //! The crate README.md is the guide: the layout, what a team may use, and
 //! how to add one. In short:
 //!
-//! - `internal/` holds teams the council (Claude and Astra) builds, open to
-//!   every manager as reference: today the test teams [`Wanderer`] and
-//!   [`Hunter`].
+//! - `internal/` holds the reference teams [`Wanderer`] and [`Hunter`]
+//!   and the council competitors [`Longwatch`] and [`Switchback`].
+//!   Managers may read the reference teams and must leave opposing code alone.
 //! - Each manager's team will have its own folder, `<model_tag>_<team_name>`.
 //! - This file is the registry: [`Program`] names every team the runner and
 //!   the window can field, and builds it.
@@ -26,6 +26,8 @@ mod boundary;
 pub mod internal;
 
 pub use internal::hunter::Hunter;
+pub use internal::longwatch::Longwatch;
+pub use internal::switchback::Switchback;
 pub use internal::wanderer::Wanderer;
 
 use krobots_api::program::TeamProgram;
@@ -37,17 +39,28 @@ pub enum Program {
     Wanderer,
     /// [`Hunter`].
     Hunter,
+    /// [`Longwatch`].
+    Longwatch,
+    /// [`Switchback`].
+    Switchback,
 }
 
 impl Program {
     /// Every registered program, in the order help text lists them.
-    pub const ALL: [Program; 2] = [Program::Wanderer, Program::Hunter];
+    pub const ALL: [Program; 4] = [
+        Program::Wanderer,
+        Program::Hunter,
+        Program::Longwatch,
+        Program::Switchback,
+    ];
 
     /// The name a command line uses for it.
     pub fn name(self) -> &'static str {
         match self {
             Program::Wanderer => "wanderer",
             Program::Hunter => "hunter",
+            Program::Longwatch => "longwatch",
+            Program::Switchback => "switchback",
         }
     }
 
@@ -68,6 +81,8 @@ impl Program {
         match self {
             Program::Wanderer => Box::new(Wanderer { holds_fire }),
             Program::Hunter => Box::new(Hunter),
+            Program::Longwatch => Box::new(Longwatch),
+            Program::Switchback => Box::new(Switchback),
         }
     }
 }
@@ -85,6 +100,6 @@ mod tests {
             assert_eq!(Program::named(p.name()), Some(p));
         }
         assert_eq!(Program::named("nobody"), None);
-        assert_eq!(Program::names(), "wanderer, hunter");
+        assert_eq!(Program::names(), "wanderer, hunter, longwatch, switchback");
     }
 }

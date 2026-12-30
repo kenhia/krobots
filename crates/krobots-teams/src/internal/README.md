@@ -1,13 +1,16 @@
 # internal: the council's teams
 
-Teams and unit controllers the council (Claude and Astra) builds, open to
-every manager as reference. Read them, copy them, borrow from them.
+Wanderer and Hunter are open to every manager as reference. Longwatch and
+Switchback compete in the initial experiment. Managers may use a published
+opposing lineup with their own program and must leave opposing code alone.
 
 | Folder | What it is |
 | --- | --- |
 | [`units/`](units/README.md) | canned controllers for one kind of unit, reusable by any team (none yet) |
 | [`wanderer/`](wanderer/README.md) | test team: patrols a ring, shoots whatever is in range |
 | [`hunter/`](hunter/README.md) | test team: moves as a pack toward the best evidence of an enemy, with a coach |
+| [`longwatch/`](longwatch/README.md) | Claude's council team: scouts watch, mortars shoot at what they see |
+| [`switchback/`](switchback/README.md) | Astra's council team with two mobile beam groups and a reserve |
 
 ## The test teams are not good teams
 
@@ -35,4 +38,5 @@ gate 1 with the `Balanced` reference roster, Hunter at gate 2 with
 `Scout net`. The rosters are chosen by the match, not the team; both teams
 take whatever roster they are given. The reference rosters and unit designs
 are rule numbers (reference configuration §8 and §9.3), so they stay in
-`krobots-sim` (`reference.rs`).
+`krobots-sim` (`reference.rs`). The competition rosters live alongside them
+in [`council.rs`](../../../krobots-sim/src/council.rs).

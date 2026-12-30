@@ -1,7 +1,8 @@
 # Roadmap
 
-> The general plan for this project. Keep it current; detail lives in the
-> sprint records.
+> Start with [Where we are](current-planning-overview.md) for the current
+> experiment and what comes next. This roadmap keeps the sprint history
+> and the longer V0 plan.
 
 The fuller version of this plan, with what each step has to prove, is
 [ruleset/v0-first-steps.md](ruleset/v0-first-steps.md).
@@ -111,10 +112,14 @@ The fuller version of this plan, with what each step has to prove, is
   of each gate pair, and reports the paired differences with 95% intervals.
   It counts every run in a ledger, for the training budget (work item 5606).
   First figures: [docs/eval/](../../docs/eval/README.md).
-- **Next: the council's first two teams**, one by Claude and one by Astra,
-  measured with the harness.
-- **After them: iterate the look with Ken, the rest of the
-  viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (docs/look.md,
+- **Complete.** Longwatch (012, Claude) and Switchback (013, Astra)
+  are the council's first two teams.
+  Ken froze the teams and [coach experiment](../../docs/eval/README.md#plan-for-the-council-teams-experiment)
+  together. Their [first development games](../../docs/eval/2026-12-29-first-meeting.md)
+  are ready to watch with `just watch-picks`. The [held-out experiment](../../docs/eval/2026-12-29-heldout.md)
+  is complete. All 100 reserved seeds have been used.
+- **Next, iterate the look with Ken, the rest of the
+  viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (work item 5694, docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
   box score is work item 5574.
 
@@ -142,9 +147,9 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    balanced, scout-and-artillery, fast evasive, ambush, hider.
 8. First council review of play.
 
-The first two teams of step 7 come next, one by Claude and one by Astra: the
-evaluation harness (sprint 011) can now measure what their coaches add. The rest
-of steps 4 and 5 follows.
+We brought the first two teams of step 7 forward to measure what their
+coaches add. Ken is taking the viewer into a separate session. Steps 4
+and 5 can proceed alongside step 6, the proposed next league work.
 
 ## Later / Ideas
 

@@ -65,15 +65,17 @@ under fog of war, two to five teams to a field. Teams are meant to be
 optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
-**Status: planning.** The ruleset is drafted and there is no simulation yet.
-One placeholder crate, `krobots-sim`, exists so `just check` is a real gate.
+**Status: pre-league.** The simulator plays scored games. Longwatch and
+Switchback have completed the first coach experiment. Start with
+`sprints/planning/current-planning-overview.md` and `CLAUDE.md` for current
+project details. Use development seeds for practice. The 100 seeds in
+`heldout-100` have already been used.
 
 ### The council
 
-The rules are not one person's to change. They are agreed by a council of
-three: Ken, Claude, and GPT-6.3 Astra (reached through the Codex CLI,
-read-only). Ken gives notes; Claude incorporates them; Claude and Astra go
-back and forth until they agree or need Ken; Ken reviews.
+Ken makes the rulings. Codex chairs the current trial and Claude Fable
+reviews independently. Managers may practise against published lineups
+using their own code. Opposing code stays off limits to managers.
 `sprints/planning/ruleset/README.md` describes the process, and every draft,
 every note of Ken's (verbatim) and every review is kept beside it.
 
@@ -88,9 +90,9 @@ every note of Ken's (verbatim) and every review is kept beside it.
 
 - **Stack as ksim:** eframe (wgpu + winit + egui) for the window, not Bevy.
   Simulation on the CPU. A sim crate never depends on a window or a GPU.
-- **Planned crates:** `krobots-sim` (rules), `krobots-teams` (the teams, kept
-  apart so the boundary a team may touch is a crate boundary), `krobots-run`
-  (headless rounds), `krobots-shell` (the window; binary `krobots`).
+- **Crates.** `krobots-teams` and `krobots-scout` each depend only on
+  `krobots-api`. The other crates are `krobots-sim` (rules), `krobots-run`
+  (headless games), `krobots-eval` (evaluation) and `krobots-shell` (window).
 - **Randomness is part of the game**, and the same seed, rosters, controllers
   and build play out identically. Tests pin the build, not just the seed.
 - **V0 is pre-league.** No outside team managers; Claude and Astra write the
@@ -117,7 +119,5 @@ every note of Ken's (verbatim) and every review is kept beside it.
   document. That matters once there is a league.
 - **Fairness is a tested property.** No result may depend on team order,
   array order, thread count or which machine ran it.
-- **One clone,** on cleo. Unlike ksim there is no second clone to keep in
-  step.
 - **Incremental builds are off** (`Cargo.toml`), for the reason ksim found:
   on cleo the incremental cache was left half-written and failed the link.
