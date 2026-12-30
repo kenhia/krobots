@@ -118,6 +118,10 @@ The fuller version of this plan, with what each step has to prove, is
   together. Their [first development games](../../docs/eval/2026-12-29-first-meeting.md)
   are ready to watch with `just watch-picks`. The [held-out experiment](../../docs/eval/2026-12-29-heldout.md)
   is complete. All 100 reserved seeds have been used.
+- **Sprint 014, [league rounds](../014-league-round.md)** (proposal 5701,
+  work item 5700). Crossroads supports a full round for two or three teams.
+  Four and five teams use test fields. The runner records combat, survival
+  bonus and placement separately for the preseason review (work item 5677).
 - **Next, iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (work item 5694, docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
@@ -142,14 +146,14 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    map. Units have character (see `docs/look.md`). First slice (live
    ground truth, plain shapes) in sprint 004.
 5. Box score, first pass. Expect this one to repeat.
-6. League round runner: all gate assignments, placement points, 2 to 5 teams.
+6. ~~League round runner~~ completed in sprint 014.
 7. Pre-league teams, written by Claude and Astra: minimal swarm, very heavy,
    balanced, scout-and-artillery, fast evasive, ambush, hider.
 8. First council review of play.
 
 We brought the first two teams of step 7 forward to measure what their
 coaches add. Ken is taking the viewer into a separate session. Steps 4
-and 5 can proceed alongside step 6, the proposed next league work.
+and 5 can proceed alongside the rest of step 7.
 
 ## Later / Ideas
 

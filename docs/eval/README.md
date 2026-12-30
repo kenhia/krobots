@@ -5,6 +5,7 @@ What `krobots-eval` has measured. How it works and how to run it is in
 
 | File | What it is |
 | --- | --- |
+| [First league rounds](../../sprints/014-league-round.md#development-seed-1119) | Two and three teams on development seed 1119 with full records from `krobots-run` |
 | [Frozen experiment on 100 held-out seeds](2026-12-29-heldout.md) | Four primary comparisons, score and placement, gate effects, controls and links to all three evaluator reports |
 | [Longwatch meets Switchback](2026-12-29-first-meeting.md) | Watch two rounds, see the scores and compare the coaches on the frozen build |
 | [Cross-team figures](2026-12-29-council.md) | All nine pairings over dev-32, by gate pair and assignment |
