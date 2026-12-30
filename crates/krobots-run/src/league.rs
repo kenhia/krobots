@@ -1,7 +1,7 @@
 //! A league round (ruleset §1) scores the full schedule once. The
 //! evaluator's two-game experimental rounds share just the placement rule.
 
-use crate::{play_on, report, Match, Shuffle, Status};
+use crate::{play_on, report_with, Match, Shuffle, Status};
 use krobots_sim::field::Field;
 use krobots_sim::roster::Roster;
 use krobots_sim::scoring::{show, zero, Credit};
@@ -171,11 +171,12 @@ impl Round {
     }
 
     /// Replay one assignment without producing any round placement.
-    /// Optionally return the complete draw and order log for this game.
+    /// With a log path, return its contents for the caller to write
+    /// before publishing the report, as in [`crate::report_with`].
     pub fn replay(
         &self,
         assignment: &[u32],
-        log: bool,
+        log: Option<&str>,
     ) -> Result<(String, Option<String>), String> {
         if assignment.len() != self.entrants.len()
             || assignment
@@ -189,12 +190,12 @@ impl Round {
         let (m, s) = self
             .simulate(assignment)
             .map_err(|e| format!("{out}assignment: {}\n{e}", numbers(assignment)))?;
-        let game = Game::from_segment(&m, &s);
+        let game = Game::from_segment(&m, &s, log);
         out.push_str(&game.record);
         if game.scores.is_none() {
             return Err(out);
         }
-        Ok((out, log.then(|| crate::records::records(&s))))
+        Ok((out, log.map(|_| crate::records::records(&s))))
     }
 
     fn play_game(&self, gates: &[u32]) -> Game {
@@ -202,7 +203,7 @@ impl Round {
         // An unexpected runner panic must not lose the other games in a chunk.
         let result = std::panic::catch_unwind(|| {
             self.simulate(gates)
-                .map(|(m, s)| Game::from_segment(&m, &s))
+                .map(|(m, s)| Game::from_segment(&m, &s, None))
         });
         result
             .unwrap_or_else(|_| Err("worker panicked, ticks unknown".into()))
@@ -301,13 +302,9 @@ impl Round {
 }
 
 impl Game {
-    fn from_segment(m: &Match, s: &Segment) -> Self {
+    fn from_segment(m: &Match, s: &Segment, log: Option<&str>) -> Self {
         let assignment: Vec<_> = m.teams.iter().map(|t| t.1).collect();
-        let mut record = format!(
-            "\nassignment: {}\n{}",
-            numbers(&assignment),
-            report(m, Shuffle::default(), s)
-        );
+        let mut details = String::new();
         let scores = if Status::of(s) == Status::Official {
             // Segment reports and scores are in gate order. Gate ownership
             // changes every game, so look up each entrant explicitly.
@@ -318,7 +315,7 @@ impl Game {
                 .map(|(id, g, _)| {
                     let team = teams.iter().find(|t| t.entrant == *id && t.gate == *g);
                     let Some(t) = team.and_then(|_| by_gate.iter().find(|t| t.gate == *g)) else {
-                        writeln!(record, "missing entrant {id} or score at gate {g}").unwrap();
+                        writeln!(details, "missing entrant {id} or score at gate {g}").unwrap();
                         return None;
                     };
                     let score = Score {
@@ -326,13 +323,18 @@ impl Game {
                         combat: t.net_of_combat(),
                         bonus: t.bonus.clone(),
                     };
-                    writeln!(record, "exact entrant {id}: {score}").unwrap();
+                    writeln!(details, "exact entrant {id}: {score}").unwrap();
                     Some(score)
                 })
                 .collect()
         } else {
             None
         };
+        let record = format!(
+            "\nassignment: {}\n{}{details}",
+            numbers(&assignment),
+            report_with(m, Shuffle::default(), s, scores.as_ref().and(log))
+        );
         Self {
             assignment,
             record,

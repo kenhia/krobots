@@ -65,7 +65,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<(), String> {
     }
     let round = Round::new(field, seed.ok_or("--seed required")?, entrants, gates)?;
     if let Some(assignment) = assignment {
-        let (report, log) = round.replay(&assignment, records.is_some())?;
+        let (report, log) = round.replay(&assignment, records.as_deref())?;
         if let (Some(path), Some(log)) = (records, log) {
             std::fs::write(&path, log).map_err(|e| format!("{path}: {e}"))?;
         }

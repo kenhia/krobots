@@ -115,10 +115,12 @@ fn sequential_parallel_and_standalone_agree() {
             ticks: a.ticks,
         };
         let s = crate::play(&m, Shuffle::default()).unwrap();
-        let expected = report(&m, Shuffle::default(), &s);
+        let expected = crate::report(&m, Shuffle::default(), &s);
         assert!(sequential.record.contains(&expected));
-        let (one, log) = b.replay(&gates, true).unwrap();
-        assert!(one.contains(&expected));
+        let path = Some("game.jsonl");
+        let (one, log) = b.replay(&gates, path).unwrap();
+        assert!(one.contains(&report_with(&m, Shuffle::default(), &s, path)));
+        assert!(one.contains("each written to game.jsonl"));
         assert!(!one.contains("placement "));
         assert_eq!(log.unwrap(), crate::records::records(&s));
     }
@@ -241,6 +243,19 @@ impl Controller for Fault {
 }
 
 #[test]
+fn wrong_identity_names_the_missing_entrant_and_voids_placement() {
+    let round = fixture(2, 2);
+    let (mut m, s) = round.simulate(&[7, 9]).unwrap();
+    m.teams[0].0 = 999;
+    let mut games = blank_games(&round);
+    games[0] = Game::from_segment(&m, &s, Some("unused.jsonl"));
+    let err = round.finish(&round.assignments(), games).unwrap_err();
+    assert!(err.contains("missing entrant 999 or score at gate 7"));
+    assert!(!err.contains("written to unused.jsonl"));
+    assert!(err.contains("no placement"));
+}
+
+#[test]
 fn one_bad_segment_invalidates_the_whole_round() {
     let round = Round::new(Field::crossroads(), 1119, entrants(2), vec![1, 2, 3]).unwrap();
     let mut m = Match {
@@ -288,7 +303,7 @@ fn one_bad_segment_invalidates_the_whole_round() {
     ] {
         assert_eq!(Status::of(&s), status);
         let mut games = blank_games(&round);
-        games[0] = Game::from_segment(&m, &s);
+        games[0] = Game::from_segment(&m, &s, None);
         let err = round.finish(&round.assignments(), games).unwrap_err();
         assert!(err.contains("no placement"));
         if status == Status::Failed {
