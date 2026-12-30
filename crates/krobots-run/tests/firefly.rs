@@ -1,5 +1,7 @@
 //! The new competitor must play through the same paths as any other team.
 use krobots_run::{play, Match, Shuffle, Status};
+use krobots_sim::metrics::Annotation;
+use krobots_sim::orders::{mode, Order, Target};
 use krobots_sim::{council, reference};
 use krobots_teams::Program;
 
@@ -21,6 +23,31 @@ fn firefly_plays_cleanly_under_reordering() {
     let firefly = &a.metrics().teams[&1];
     assert!(firefly.beams.valid > 0);
     assert!(firefly.lobs_launched > 0);
+    let aims: Vec<_> = a
+        .metrics()
+        .annotations
+        .iter()
+        .filter(|(source, _)| source.gate == 1)
+        .collect();
+    assert_eq!(aims.len() as u64, firefly.lobs_launched);
+    assert!(aims.iter().all(
+        |(source, basis)| source.roster_index == 7 && matches!(basis, Annotation::Known { .. })
+    ));
+    // Both runners start in reserve and receive a contact to attack.
+    for runner in [18, 19] {
+        let orders: Vec<_> = a
+            .order_records()
+            .iter()
+            .filter_map(|r| match r.order {
+                Order::Unit(o) if r.gate == 1 && r.roster_index == runner => Some(o),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(orders[0].mode, mode::ESCORT);
+        assert!(orders
+            .iter()
+            .any(|o| o.mode == mode::ATTACK && matches!(o.target, Some(Target::Enemy(_)))));
+    }
     let b = play(
         &m,
         Shuffle {

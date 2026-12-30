@@ -19,7 +19,7 @@ impl TeamProgram for Firefly {
         "firefly"
     }
     fn version(&self) -> &str {
-        "1"
+        "2"
     }
     fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
         Some(Box::new(coach::Conductor))

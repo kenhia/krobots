@@ -13,18 +13,28 @@ use std::collections::BTreeMap;
 pub(super) struct Gunner {
     // An observation bounds the start of a stun from above. Never assume
     // access to an enemy timer or a stunned friendly's current position.
-    stunned: BTreeMap<ContactId, u32>,
+    stunned: BTreeMap<ContactId, (u32, u32)>,
     last: BTreeMap<usize, Vec2>,
 }
 
 impl Gunner {
+    fn track(&mut self, c: &Observation) {
+        if c.state == UnitState::Stunned {
+            // A gap can conceal a reboot and a second stun. Repeated
+            // reads of the same stale observation do not close the gap.
+            let (first, last) = self.stunned.entry(c.contact).or_insert((c.tick, c.tick));
+            if c.tick > *last + 1 {
+                *first = c.tick;
+            }
+            *last = c.tick;
+        } else {
+            self.stunned.remove(&c.contact);
+        }
+    }
+
     pub(super) fn observe(&mut self, v: &View) {
         for c in &v.picture.contacts {
-            if c.state == UnitState::Stunned {
-                self.stunned.entry(c.contact).or_insert(c.tick);
-            } else {
-                self.stunned.remove(&c.contact);
-            }
+            self.track(c);
         }
         for f in v.team {
             if let FriendStatus::Active { pos, .. } = f.status {
@@ -35,8 +45,8 @@ impl Gunner {
 
     pub(super) fn record(&self, words: &mut Vec<u64>) {
         words.push(self.stunned.len() as u64);
-        for (&id, &tick) in &self.stunned {
-            words.extend([u64::from(id.0), u64::from(tick)]);
+        for (&id, &(first, last)) in &self.stunned {
+            words.extend([u64::from(id.0), u64::from(first), u64::from(last)]);
         }
         words.push(self.last.len() as u64);
         for (&i, p) in &self.last {
@@ -50,7 +60,7 @@ impl Gunner {
             UnitState::Stunned => self
                 .stunned
                 .get(&c.contact)
-                .is_some_and(|&first| impact >= first + grace),
+                .is_some_and(|&(first, _)| impact >= first + grace),
             UnitState::Disabled => false,
         }
     }
@@ -197,5 +207,44 @@ impl Gunner {
             }
         }
         shots
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use krobots_api::sensing::TeamLabel;
+
+    #[test]
+    fn time_the_landing_and_restart_grace_after_a_gap() {
+        let mut gun = Gunner::default();
+        let mut enemy = Observation {
+            contact: ContactId(9),
+            pos: Vec2::default(),
+            velocity: Vec2::default(),
+            size: SizeClass::M,
+            team: TeamLabel(1),
+            state: UnitState::Stunned,
+            tick: 100,
+        };
+        for t in 100..=120 {
+            enemy.tick = t;
+            gun.track(&enemy);
+        }
+        assert!(!gun.vulnerable(&enemy, 119 + 40, 60));
+        assert!(gun.vulnerable(&enemy, 120 + 40, 60));
+        gun.track(&enemy);
+        let mut before = vec![];
+        gun.record(&mut before);
+        enemy.tick = 300;
+        gun.track(&enemy);
+        let mut after = vec![];
+        gun.record(&mut after);
+        assert_ne!(before, after);
+        assert!(!gun.vulnerable(&enemy, 300 + 40, 60));
+        enemy.state = UnitState::Active { protected: true };
+        gun.track(&enemy);
+        assert!(gun.stunned.is_empty());
+        assert!(!gun.vulnerable(&enemy, 400, 60));
     }
 }

@@ -30,7 +30,11 @@ fn destination(v: &View) -> Vec2 {
         let delta = c.pos - me;
         let axis = direction(delta);
         let d = delta.len();
-        let sign = if v.me.roster_index % 2 == 0 { -1. } else { 1. };
+        let sign = if v.me.roster_index.is_multiple_of(2) {
+            -1.
+        } else {
+            1.
+        };
         let lateral = across(axis) * sign;
         if mortar(v.spec) {
             // Keep a minimum range even if a target closes on the pack.
@@ -55,6 +59,21 @@ fn steering(v: &View) -> MoveCommand {
     let me = v.me.pos;
     let dest = destination(v);
     let mut desired = direction(dest - me);
+    // A distant flash may mean a lob is coming. A straight charge
+    // gives the other team an easy lead. Cross the predicted line
+    // in staggered waves without waiting to learn who was targeted.
+    if !mortar(v.spec)
+        && v.picture
+            .reveals
+            .iter()
+            .rev()
+            .take_while(|r| v.tick - r.tick <= 40)
+            .any(|r| me.dist(r.pos) > 155.)
+    {
+        let phase = (v.tick + 13 * v.me.roster_index as u32) / 24;
+        let bend = if phase.is_multiple_of(2) { 0.82 } else { -0.82 };
+        desired = direction(desired + across(desired) * bend);
+    }
     for f in v.team {
         if f.roster_index == v.me.roster_index {
             continue;
@@ -107,7 +126,9 @@ fn steering(v: &View) -> MoveCommand {
     }
     let turn = signed_turn(v.me.heading, goal);
     let mut speed = v.spec.top_speed;
-    if v.me.energy < 23.0 {
+    // The light mortar would spend almost its entire recharge moving.
+    // Slow it long enough to bank the next shot.
+    if v.me.energy < if mortar(v.spec) { 48.0 } else { 23.0 } {
         speed = maths::min(speed, 0.55 * v.spec.recharge / v.spec.energy_per_metre);
     }
     if turn.abs() > 1.2 || me.dist(dest) < 10. {
@@ -131,6 +152,8 @@ impl Controller for Pilot {
                 v.spec.acceleration,
             );
         let heading = v.me.heading + maths::clamp(cmd.turn, -v.spec.turn_rate, v.spec.turn_rate);
+        let affordable = v.me.energy / v.spec.energy_per_metre;
+        let speed = maths::clamp(speed, -affordable, affordable);
         self.origin = v.me.pos + Vec2::from_heading(heading) * speed;
         cmd
     }
