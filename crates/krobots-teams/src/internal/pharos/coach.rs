@@ -36,24 +36,31 @@ impl Coach for Signal {
         let mut gun = 0;
         for (slot, entry) in slots.iter_mut().zip(v.roster) {
             if entry.spec.kind == UnitKind::Scout {
-                // The outside scouts look behind cover. The inside pair
-                // approach from either side of the firing line.
-                let lane = [-2., -1., 1., 2., 0.][scout % 5];
+                // Two wide spotters. A third scouts the far side of the mark.
+                let lane = [-1., 1., 0.][scout % 3];
                 scout += 1;
                 let p = if mark.is_some() {
-                    goal - axis * 110. + cross * (lane * 68.)
+                    if lane == 0. {
+                        goal + axis * 175.
+                    } else {
+                        goal - axis * 65. + cross * (lane * 160.)
+                    }
                 } else {
-                    goal + axis * 115. + cross * (lane * 126.)
+                    goal + axis * 105. + cross * (lane * 205.)
                 };
                 *slot = Some(Order::Scout(ScoutOrder::go_to(bound(v.arena, p))));
                 continue;
             }
-            let lane = (gun % 3) as f64 - 1.;
+            let lane = [-1.1, -0.38, 0.38, 1.1][gun % 4];
             gun += 1;
             let (m, p) = if let Some(o) = mark {
                 let retreat = here.dist(goal) < 220. && o.state.senses();
-                // Keeper forward, Lamps wide enough for crossing shots.
-                let back = if lane == 0. { 198. } else { 235. };
+                // Keepers forward, Lamps wide enough for crossing shots.
+                let back = if entry.spec.emitters.len() == 1 {
+                    145.
+                } else {
+                    235.
+                };
                 let back = if o.state.senses() { back } else { 120. };
                 (
                     if retreat { mode::RETREAT } else { mode::ATTACK },

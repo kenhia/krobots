@@ -10,6 +10,14 @@ use krobots_api::sensing::{ContactId, UnitState};
 use krobots_api::unit::Emitter;
 use std::collections::BTreeMap;
 
+fn radius_of(size: SizeClass) -> f64 {
+    match size {
+        SizeClass::XS => 3.,
+        SizeClass::S => 5.,
+        SizeClass::M => 8.,
+        SizeClass::L => 12.,
+    }
+}
 #[derive(Default)]
 pub(super) struct Gunner {
     origin: Vec2,
@@ -47,7 +55,11 @@ impl Gunner {
             }
             let r = v.roster[i].spec.radius;
             let (centre, margin) = match f.status {
-                FriendStatus::Active { pos, velocity, .. } => (pos + velocity, r + 1.5),
+                FriendStatus::Active { pos, velocity, .. } => {
+                    let spec = &v.roster[i].spec;
+                    let error = spec.acceleration + spec.top_speed * spec.turn_rate;
+                    (pos + velocity, r + 1. + error)
+                }
                 FriendStatus::Stunned { .. } => {
                     let Some(last) = self.positions[i] else {
                         return true;
@@ -79,12 +91,7 @@ impl Gunner {
             {
                 continue;
             }
-            let radius = match o.size {
-                SizeClass::XS => 3.,
-                SizeClass::S => 5.,
-                SizeClass::M => 8.,
-                SizeClass::L => 12.,
-            };
+            let radius = radius_of(o.size);
             let pos = o.pos + o.velocity;
             let dist = self.origin.dist(pos) - radius;
             if dist > range {
@@ -100,14 +107,14 @@ impl Gunner {
                 front.contact != o.contact
                     && front.tick == v.tick
                     && front.state == UnitState::Stunned
-                    && point_segment_dist(front.pos, self.origin, edge) < 8.
+                    && point_segment_dist(front.pos, self.origin, edge) <= radius_of(front.size)
             }) {
                 continue;
             }
             let motion = o.velocity.cross(ray).abs();
             let mut merit = radius * (1. - 0.6 * dist / range) / (1. + motion * 0.5);
             if finish {
-                merit *= 1.4;
+                merit *= 2.5;
             }
             if focus == Some(Target::Enemy(o.contact)) {
                 merit *= 1.45;
