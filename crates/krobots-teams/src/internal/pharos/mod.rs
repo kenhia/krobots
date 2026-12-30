@@ -16,7 +16,7 @@ impl TeamProgram for Pharos {
         "pharos"
     }
     fn version(&self) -> &str {
-        "1"
+        "2"
     }
     fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
         Some(Box::new(coach::Signal))
@@ -47,7 +47,7 @@ fn quarry(p: &Picture, tick: u32, from: Vec2) -> Option<&Observation> {
             + 2. * (tick - o.tick) as f64
             + if o.size == SizeClass::XS { 380. } else { 0. }
             + if o.state == UnitState::Stunned {
-                75.
+                240.
             } else {
                 0.
             }

@@ -1,4 +1,5 @@
 use super::{quarry, search, side, unit};
+use krobots_api::catalogue::SizeClass;
 use krobots_api::clearance::block_dist_to_segment;
 use krobots_api::geom::{point_segment_dist, Vec2};
 use krobots_api::helpers::{heading_to, signed_turn};
@@ -11,7 +12,9 @@ use krobots_api::sensing::{cell_square, Picture};
 pub(super) fn signal(v: &View) -> Option<UnitOrder> {
     match *v.order {
         Order::Unit(o)
-            if o.mode != mode::HOLD && v.tick - o.data[0] < v.mechanics.params.coach_period =>
+            if o.mode != mode::HOLD
+                && v.tick.abs_diff(o.data[0]) < v.mechanics.params.coach_period
+                && o.data[0] <= v.tick =>
         {
             Some(o)
         }
@@ -49,23 +52,31 @@ fn course(v: &View) -> Vec2 {
         } else {
             -1.
         };
-        if blocked(v.picture, me, o.pos, 0.) {
+        if o.size == SizeClass::XS || !o.state.senses() {
+            d = side(to) * sign + d * 0.35;
+        } else if blocked(v.picture, me, o.pos, 0.) {
             // Move past a corner instead of waiting for a covered mark.
             d = to + side(to) * (sign * 0.7);
-        } else if o.state.senses() && range < 290. {
+        } else if range < 300. {
             let stand = if v.spec.emitters.len() > 1 {
-                238.
+                266.
             } else {
-                191.
+                215.
             };
-            let radial = maths::clamp((range - stand) / 55., -1., 1.);
-            // Cross the line of fire. Alternate the direction along the arc.
-            let sweep = if (v.tick / 80).is_multiple_of(2) {
+            // Keep opening distance. At the boundary turn in the direction
+            // that leaves more open field, rather than reversing every volley.
+            let radial = maths::clamp((range - stand) / 45., -1., 1.);
+            let centre = Vec2::new(v.arena.width * 0.5, v.arena.height * 0.5);
+            let cross = side(to);
+            let space = cross.dot(centre - me);
+            let sweep = if space.abs() < 60. {
                 sign
+            } else if space > 0. {
+                1.
             } else {
-                -sign
+                -1.
             };
-            d = d * 0.45 + to * radial + side(to) * (0.84 * sweep);
+            d = d * 0.25 + to * radial + cross * (0.45 * sweep);
         }
     }
     for f in v.team {
@@ -110,7 +121,7 @@ pub(super) fn command(v: &View) -> MoveCommand {
     }
     let turn = signed_turn(v.me.heading, aim);
     let mut speed = v.spec.top_speed;
-    if v.me.energy < 160. {
+    if v.me.energy < 90. {
         let shots: f64 = v
             .spec
             .emitters
