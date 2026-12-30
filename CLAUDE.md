@@ -66,7 +66,7 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 013), every team's code
+`krobots` watches one live** (sprints 001 to 014), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
@@ -125,7 +125,9 @@ manager's; the crate README says how to find, read and add one. It depends
 on `krobots-api` only: the compiler-held boundary for team code (the
 program, coach and controller contracts, orders, random draws, the
 picture, designs, public mechanics, geometry and helpers), which `krobots-sim` also depends on and re-exports.
-`krobots-run` plays a headless Crossroads segment between two teams
+The [league runner](crates/krobots-run/README.md) plays all eligible
+assignments with fresh programs and awards placement once per field.
+`krobots-run` without a subcommand plays a headless Crossroads segment between two teams
 (`wanderer` and `hunter` by default) and prints the result record (labelled `compute:
 unmetered`): the score, the ending, the tallies and metrics, and the
 final-state hash; `--records FILE` writes every team draw and order
@@ -188,6 +190,9 @@ archive are in `sprints/planning/ruleset/README.md`.
 - `just check` is the gate: `cargo fmt --check`, clippy with warnings as
   errors (and again in release for the crates that decide results),
   `cargo test`. Extend it; do not weaken it.
+- `cargo run --release -p krobots-run -- round --help` explains full
+  development rounds on Crossroads and single-assignment replays. Use
+  `krobots-eval import` to account for both.
 - `cargo run -p krobots-run -- --seed N` plays one headless segment
   (`--program1`/`--program2` pick teams from the `krobots-teams` registry, `--ticks N` a shorter
   fixture, 1 to 6000, recorded as an override);

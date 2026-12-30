@@ -44,16 +44,20 @@ All 100 reserved seeds have now been used.
 
 ## What happens next
 
-**League work, recommended next.** Build the [league round runner](ruleset/ruleset.md).
-With two teams and three eligible gates on Crossroads, play all six
-assignments, sum each team's raw scores, then award placement once.
-The held-out games show why the distinction matters. Counting gate pairs
-separately gave Longwatch 152–148. Grouping the same games by seed gave
-Switchback 55–45. Neither count is an official season result.
+**League rounds now work.** [Play a round](../../crates/krobots-run/README.md)
+on Crossroads with two or three teams. Each plays all six assignments.
+Sum raw scores across the field and award placement once. This distinction
+matters. Grouping the earlier held-out games by seed gave Switchback 55–45,
+where counting gate pairs separately gave Longwatch 152–148.
 
-Then field more team styles and play a preseason. Track combat, survival
-bonuses and placement separately so we can assess scoring fairness before
-changing the rules.
+On [development seed 1119](../014-league-round.md#development-seed-1119),
+Longwatch won both rounds. With Hunter on the field, Switchback earned
+more combat points and Longwatch won on survival bonuses. One seed
+shows how that can happen. It cannot tell us how often.
+
+**League work, recommended next.** Add contrasting competitive teams
+and play a preseason. Compare placement with combat and bonuses by gate
+before deciding whether the scoring needs adjustment (work item 5677).
 
 **Viewer work, separate session.** Compare [unit designs](../../docs/unit-study/README.md)
 in motion on the same development games. Then explore each team's

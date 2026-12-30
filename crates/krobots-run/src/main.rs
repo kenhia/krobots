@@ -33,6 +33,8 @@
 // has the list). `forbid`, so that no `#[allow]` further in can lift it.
 #![forbid(clippy::disallowed_methods)]
 
+mod round_cli;
+
 use krobots_run::{play, report_with, Match, Shuffle};
 use krobots_sim::{council, reference};
 use krobots_teams::Program;
@@ -51,6 +53,9 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), String> {
+    if std::env::args().nth(1).as_deref() == Some("round") {
+        return round_cli::run(std::env::args().skip(2));
+    }
     let mut seed = 1u64;
     let mut gate1 = "Balanced".to_string();
     let mut gate2 = "Scout net".to_string();
@@ -92,6 +97,9 @@ fn run() -> Result<(), String> {
             "--records" => records = Some(value()?),
             "--help" | "-h" => {
                 println!("{USAGE}");
+                println!(
+                    "krobots-run round --help   Play a full league round or replay one assignment."
+                );
                 let names: Vec<String> = council::fieldable()
                     .into_iter()
                     .map(|r| {
