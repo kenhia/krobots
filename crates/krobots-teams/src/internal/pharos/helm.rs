@@ -46,7 +46,7 @@ fn course(v: &View) -> Vec2 {
     if let Some(o) = mark.filter(|o| v.tick - o.tick < 10) {
         let to = unit(o.pos - me);
         let range = me.dist(o.pos);
-        let sign = if v.me.roster_index.is_multiple_of(2) {
+        let sign = if (v.me.roster_index / 2).is_multiple_of(2) {
             1.
         } else {
             -1.
@@ -58,7 +58,7 @@ fn course(v: &View) -> Vec2 {
             let stand = if v.spec.emitters.len() > 1 {
                 238.
             } else {
-                146.
+                191.
             };
             let radial = maths::clamp((range - stand) / 55., -1., 1.);
             // Cross the line of fire. Alternate the direction along the arc.

@@ -1,4 +1,4 @@
-//! Pharos, two twin-beam Lamps and two forward observers.
+//! Pharos, two Lamps with short-range backup and an all-round Keeper.
 mod coach;
 mod gunner;
 mod helm;
@@ -16,7 +16,7 @@ impl TeamProgram for Pharos {
         "pharos"
     }
     fn version(&self) -> &str {
-        "3"
+        "4"
     }
     fn coach(&self, _: &CoachSetup) -> Option<Box<dyn Coach>> {
         Some(Box::new(coach::Signal))
@@ -47,7 +47,7 @@ fn quarry(p: &Picture, tick: u32, from: Vec2) -> Option<&Observation> {
             + 2. * (tick - o.tick) as f64
             + if o.size == SizeClass::XS { 380. } else { 0. }
             + if o.state == UnitState::Stunned {
-                120.
+                75.
             } else {
                 0.
             }

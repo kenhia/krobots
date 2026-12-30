@@ -73,29 +73,36 @@ pub fn firefly() -> Roster {
     )
 }
 
-/// Pharos. A pair of forward observers with their own B3s and two Lamps.
+/// Pharos. Three heavy units, with a mast between two Lamps.
 pub fn pharos() -> Roster {
     let lamp = UnitChoice::Custom(CustomDesign::new(
         "Lamp",
         Chassis::L,
-        vec![Part::new(D3), Part::new(P3), Part::new(B3), Part::new(B3)],
+        vec![
+            Part::new(D3),
+            Part::new(P3),
+            Part::new(B3),
+            Part::new(B1),
+            Part::new(B1),
+            Part::new(B1),
+        ],
     ));
     let keeper = UnitChoice::Custom(CustomDesign::new(
         "Keeper",
-        Chassis::M,
+        Chassis::L,
         vec![
-            Part::new(D2),
-            Part::new(P2),
+            Part::new(D3),
+            Part::new(P3),
             Part::new(B3),
-            Part::sensor(S1, Mount::Front),
+            Part::sensor(S3, Mount::Front),
         ],
     ));
     Roster::from_groups(
         "Pharos",
         vec![
-            (3, UnitChoice::Scout),
+            (6, UnitChoice::Scout),
             (1, lamp.clone()),
-            (2, keeper),
+            (1, keeper),
             (1, lamp),
         ],
     )
@@ -133,7 +140,7 @@ mod tests {
             (lw, "Longwatch", (11, 990, 120)),
             (sb, "Switchback", (9, 988, 0)),
             (ff, "Firefly", (20, 998, 210)),
-            (ph, "Pharos", (7, 994, 90)),
+            (ph, "Pharos", (9, 990, 180)),
         ] {
             assert_eq!(roster.name, name);
             let b = rules.build_roster(roster).unwrap();
@@ -154,23 +161,30 @@ mod tests {
         let mortar = reference::mortar_carrier();
         let runner = reference::twin_beam_runner();
         let scout = UnitChoice::Scout;
-        assert_eq!(ph.units[..3], vec![scout.clone(); 3]);
+        assert_eq!(ph.units[..6], vec![scout.clone(); 6]);
         let lamp = UnitChoice::Custom(CustomDesign::new(
             "Lamp",
             Chassis::L,
-            vec![Part::new(D3), Part::new(P3), Part::new(B3), Part::new(B3)],
+            vec![
+                Part::new(D3),
+                Part::new(P3),
+                Part::new(B3),
+                Part::new(B1),
+                Part::new(B1),
+                Part::new(B1),
+            ],
         ));
         let keeper = UnitChoice::Custom(CustomDesign::new(
             "Keeper",
-            Chassis::M,
+            Chassis::L,
             vec![
-                Part::new(D2),
-                Part::new(P2),
+                Part::new(D3),
+                Part::new(P3),
                 Part::new(B3),
-                Part::sensor(S1, Mount::Front),
+                Part::sensor(S3, Mount::Front),
             ],
         ));
-        assert_eq!(ph.units[3..], [lamp.clone(), keeper.clone(), keeper, lamp]);
+        assert_eq!(ph.units[6..], [lamp.clone(), keeper, lamp]);
         assert_eq!(ff.units[..7], vec![scout.clone(); 7]);
         assert_eq!(ff.units[7], reference::light_mortar());
         assert_eq!(ff.units[8..18], vec![reference::minimum_armed(); 10]);

@@ -72,7 +72,7 @@ impl Gunner {
         })
     }
 
-    fn aim(&self, v: &View, range: f64) -> Option<(f64, bool)> {
+    fn aim(&self, v: &View, range: f64) -> Option<f64> {
         let focus = helm::signal(v).and_then(|o| o.target);
         let params = &v.mechanics.params;
         let grace = params.stun_grace(params.reboot_ticks);
@@ -114,7 +114,7 @@ impl Gunner {
             let motion = o.velocity.cross(ray).abs();
             let mut merit = radius * (1. - 0.6 * dist / range) / (1. + motion * 0.5);
             if finish {
-                merit *= 2.5;
+                merit *= 3.;
             }
             if focus == Some(Target::Enemy(o.contact)) {
                 merit *= 1.45;
@@ -124,8 +124,7 @@ impl Gunner {
             }
             if merit > value {
                 value = merit;
-                let single = finish || matches!(o.size, SizeClass::XS | SizeClass::S);
-                best = heading_to(self.origin, pos).map(|h| (h, single));
+                best = heading_to(self.origin, pos);
             }
         }
         best
@@ -154,14 +153,9 @@ impl Controller for Gunner {
                 continue;
             };
             if ready[i] <= v.tick && energy >= b.energy {
-                if let Some((angle, single)) = self.aim(v, b.range) {
+                if let Some(angle) = self.aim(v, b.range) {
                     shots.push(FireRequest::beam(i, angle));
                     energy -= b.energy;
-                    // If one hit could stun or finish, look again next tick
-                    // before committing the other emitter to a cooldown.
-                    if single {
-                        break;
-                    }
                 }
             }
         }
