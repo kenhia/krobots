@@ -66,7 +66,7 @@ optimized and played in a league. korg project: `krobots`. Sibling of `ksim`,
 whose stack and look it shares; it shares no code with ksim or with CROBOTS.
 
 **Status: a scored segment with shooting plays headless, and the window
-`krobots` watches one live** (sprints 001 to 014), every team's code
+`krobots` watches one live** (sprints 001 to 015), every team's code
 lives in `krobots-teams`, one folder per team, sprint 006 built the coach
 and orders interface (roadmap step 3): a coach per team, standing orders,
 refusal notices, private random streams with every draw recorded, and the
@@ -79,9 +79,11 @@ whose keep-away ignores extra-small contacts (enemy scouts); and sprint 010
 made results the same on every machine (`krobots_api::maths`, version
 `krobots-maths-1`, recorded with every result); and sprint 011 built the
 evaluation harness, `krobots-eval`, which measures what a team's coach adds
-and counts every run. Longwatch (012, Claude) and Switchback (013, Astra)
-are available in the runner, viewer and evaluator. The [frozen coach experiment](docs/eval/2026-12-29-heldout.md)
-is complete. Use `just watch-picks` for two development rounds.
+and counts every run. Longwatch (012, Claude), Switchback (013, Astra)
+and Firefly (015, Codex) are available in the runner, viewer and evaluator.
+The [frozen coach experiment](docs/eval/2026-12-29-heldout.md)
+covered the first two. Use `just watch-picks` for their two development
+rounds or `just watch-firefly` to see the swarm against Longwatch.
 See [the planning overview](sprints/planning/current-planning-overview.md).
 After them: iterating the viewer's
 look with Ken, per-team fog-of-war views, the inset map, and the box score
@@ -119,8 +121,8 @@ position.
 `krobots-teams` holds every team, one folder each, with a registry
 (`Program`, in `src/lib.rs`) that the runner and the window field teams
 from. A team's code is at `crates/krobots-teams/src/internal/<team>/` for
-the council's teams (Wanderer and Hunter for reference, Longwatch and
-Switchback for competition) and, later, `src/<model_tag>_<team_name>/` for a
+the council's teams (Wanderer and Hunter for reference, Longwatch,
+Switchback and Firefly for competition) and, later, `src/<model_tag>_<team_name>/` for a
 manager's; the crate README says how to find, read and add one. It depends
 on `krobots-api` only: the compiler-held boundary for team code (the
 program, coach and controller contracts, orders, random draws, the

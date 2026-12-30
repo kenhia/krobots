@@ -6,6 +6,42 @@ use krobots_sim::{council, reference};
 use krobots_teams::Program;
 
 #[test]
+fn the_mortar_can_finish_a_beam_stun() {
+    use krobots_sim::{life::Life, segment::Weapon};
+    let m = Match {
+        seed: 1101,
+        teams: vec![(1, 1, council::firefly()), (2, 2, council::longwatch())],
+        programs: vec![Program::Firefly, Program::Longwatch],
+        hits: vec![],
+        hold_fire: false,
+        diagnostic: false,
+        ticks: None,
+    };
+    let s = play(&m, Shuffle::default()).unwrap();
+    assert_eq!(Status::of(&s), Status::Official);
+    // Require the stun to precede launch. A beam could also stun a
+    // target while a lob aimed at an active unit was in flight.
+    assert!(s.hits().iter().any(|h| {
+        let Life::Stunned { since } = h.target_life else {
+            return false;
+        };
+        h.firer_gate == 1
+            && h.weapon == Weapon::Lob
+            && h.target_gate == 2
+            && h.valid
+            && h.launch_tick > since
+            && s.metrics().stuns.iter().any(|st| {
+                st.gate == 2
+                    && st.roster_index == h.target_roster_index
+                    && st.tick == since
+                    && st.beam
+                    && !st.lob
+                    && !st.friendly
+            })
+    }));
+}
+
+#[test]
 fn firefly_plays_cleanly_under_reordering() {
     let m = Match {
         seed: 1101,

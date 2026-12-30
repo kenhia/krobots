@@ -28,8 +28,10 @@ segment end. Coaches direct their teams, and a window watches a segment
 live.
 
 - [The teams](crates/krobots-teams/README.md) include the reference teams
-  Wanderer and Hunter and the council competitors Longwatch and Switchback.
-  Run `just watch-picks` to [watch two rounds from their first meeting](docs/eval/2026-12-29-first-meeting.md).
+  Wanderer and Hunter and the council competitors Longwatch, Switchback
+  and [Firefly](crates/krobots-teams/src/internal/firefly/README.md).
+  Run `just watch-picks` for [Longwatch against Switchback](docs/eval/2026-12-29-first-meeting.md)
+  or `just watch-firefly` for the swarm against Longwatch.
 - [Play a league round](crates/krobots-run/README.md) on Crossroads
   with two or three teams and score all six games together.
 - [The evaluation harness](crates/krobots-eval/README.md): plays teams over

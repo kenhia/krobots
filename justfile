@@ -30,6 +30,10 @@ watch-picks:
     just watch-round 1119 1-2
     just watch-round 1117 2-3
 
+# Firefly vs Longwatch. Watch the mortar follow up a beam stun at tick 884.
+watch-firefly:
+    cargo run --release -p krobots-shell -- --seed 1101 --gates 1-2 --program1 firefly --gate1 Firefly --program2 longwatch --gate2 Longwatch --speed 2 --paused
+
 # Remake the viewer screenshots in docs/viewer (see its README)
 shots:
     cargo run -p krobots-shell -- --seed 20261219 --screenshot docs/viewer/whole-field-tick-1591.png --at-tick 1591 --screenshot docs/viewer/fight-tick-1591.png --at-tick 1591 --fight --screenshot docs/viewer/launch-pads-tick-30.png --at-tick 30 --view 1280,450,4.5 --screenshot docs/viewer/segment-end.png

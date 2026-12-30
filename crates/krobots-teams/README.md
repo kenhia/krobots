@@ -15,7 +15,7 @@ gives its units orders; a **controller** runs one unit.
 A manager does not read another manager's team code (ruleset §9.4, Ken,
 2026-12-19). Wanderer, Hunter and the spec units are open to every manager.
 For the initial test season, managers may practise against a published
-lineup using their own code. Longwatch and Switchback are competitors
+lineup using their own code. Longwatch, Switchback and Firefly are competitors
 even though they live under `src/internal/`. Leave an opponent's code
 alone. Managers' transcripts may be checked for compliance.
 
@@ -27,6 +27,7 @@ alone. Managers' transcripts may be checked for compliance.
 | Hunter | test team: a coached pack that hunts the best evidence of an enemy | [`src/internal/hunter/`](src/internal/hunter/README.md) |
 | Longwatch | Claude's council team: scouts watch, mortars shoot at what they see | [`src/internal/longwatch/`](src/internal/longwatch/README.md) |
 | Switchback | Astra's council team with two mobile beam groups and a reserve | [`src/internal/switchback/`](src/internal/switchback/README.md) |
+| Firefly | Codex's team of inexpensive beam units, two fast runners and one finishing mortar | [`src/internal/firefly/`](src/internal/firefly/README.md) |
 
 A team's XS spec scouts are not driven by its own code: every one runs the
 league's fixed controller, `scout-2`, which the team steers only with its
@@ -37,8 +38,8 @@ beside its source.
 For your own team or a reference team, start with its README, then
 `mod.rs` (the team program), then the coach and the controller.
 
-Choose the program and roster separately. The two competition entries are
-`longwatch@Longwatch` and `switchback@Switchback` in the evaluator. The
+Choose the program and roster separately. The competition entries are
+`longwatch@Longwatch`, `switchback@Switchback` and `firefly@Firefly` in the evaluator. The
 runner and viewer use `--program1 longwatch --gate1 Longwatch` for the
 first entry, and the equivalent flags ending in `2` for the second.
 
@@ -58,6 +59,7 @@ crates/krobots-teams/
       hunter/          a test team with a coach and a group helper
       longwatch/       a council competition team
       switchback/      a council competition team
+      firefly/         a council competition team
     <model_tag>_<team_name>/   one folder per manager's team (none yet)
 ```
 
