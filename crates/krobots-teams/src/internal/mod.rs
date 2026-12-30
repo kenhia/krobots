@@ -4,6 +4,7 @@
 //! `units/` has no code yet, so it has no module; its README says what will
 //! go there.
 
+pub mod firefly;
 pub mod hunter;
 pub mod longwatch;
 pub mod switchback;

@@ -4,7 +4,7 @@
 //! how to add one. In short:
 //!
 //! - `internal/` holds the reference teams [`Wanderer`] and [`Hunter`]
-//!   and the council competitors [`Longwatch`] and [`Switchback`].
+//!   and the council competitors [`Longwatch`], [`Switchback`] and [`Firefly`].
 //!   Managers may read the reference teams and must leave opposing code alone.
 //! - Each manager's team will have its own folder, `<model_tag>_<team_name>`.
 //! - This file is the registry: [`Program`] names every team the runner and
@@ -25,6 +25,7 @@
 mod boundary;
 pub mod internal;
 
+pub use internal::firefly::Firefly;
 pub use internal::hunter::Hunter;
 pub use internal::longwatch::Longwatch;
 pub use internal::switchback::Switchback;
@@ -43,15 +44,18 @@ pub enum Program {
     Longwatch,
     /// [`Switchback`].
     Switchback,
+    /// [`Firefly`].
+    Firefly,
 }
 
 impl Program {
     /// Every registered program, in the order help text lists them.
-    pub const ALL: [Program; 4] = [
+    pub const ALL: [Program; 5] = [
         Program::Wanderer,
         Program::Hunter,
         Program::Longwatch,
         Program::Switchback,
+        Program::Firefly,
     ];
 
     /// The name a command line uses for it.
@@ -61,6 +65,7 @@ impl Program {
             Program::Hunter => "hunter",
             Program::Longwatch => "longwatch",
             Program::Switchback => "switchback",
+            Program::Firefly => "firefly",
         }
     }
 
@@ -83,6 +88,7 @@ impl Program {
             Program::Hunter => Box::new(Hunter),
             Program::Longwatch => Box::new(Longwatch),
             Program::Switchback => Box::new(Switchback),
+            Program::Firefly => Box::new(Firefly),
         }
     }
 }
@@ -100,6 +106,9 @@ mod tests {
             assert_eq!(Program::named(p.name()), Some(p));
         }
         assert_eq!(Program::named("nobody"), None);
-        assert_eq!(Program::names(), "wanderer, hunter, longwatch, switchback");
+        assert_eq!(
+            Program::names(),
+            "wanderer, hunter, longwatch, switchback, firefly"
+        );
     }
 }
