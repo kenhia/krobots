@@ -20,6 +20,7 @@
 // has the list). `forbid`, so that no `#[allow]` further in can lift it.
 #![forbid(clippy::disallowed_methods)]
 
+pub mod league;
 pub mod records;
 
 use krobots_sim::config::CONFIG_VERSION;
@@ -201,6 +202,10 @@ pub struct Shuffle {
 
 /// Sets a Crossroads segment up, each team playing its program.
 pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
+    setup_on(m, shuffle, Field::crossroads())
+}
+
+fn setup_on(m: &Match, shuffle: Shuffle, field: Field) -> Result<Segment, SetupError> {
     let mut entries: Vec<TeamEntry> = m
         .teams
         .iter()
@@ -222,7 +227,7 @@ pub fn setup(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
     if shuffle.reverse_teams {
         entries.reverse();
     }
-    let mut s = setup_entries(entries, m.seed, m.ticks, m.diagnostic, shuffle)?;
+    let mut s = setup_entries_on(entries, m.seed, m.ticks, m.diagnostic, shuffle, field)?;
     s.script_hits(m.hits.iter().copied());
     Ok(s)
 }
@@ -238,7 +243,24 @@ pub fn setup_entries(
     diagnostic: bool,
     shuffle: Shuffle,
 ) -> Result<Segment, SetupError> {
-    let mut field = Field::crossroads();
+    setup_entries_on(
+        entries,
+        seed,
+        ticks,
+        diagnostic,
+        shuffle,
+        Field::crossroads(),
+    )
+}
+
+fn setup_entries_on(
+    entries: Vec<TeamEntry>,
+    seed: u64,
+    ticks: Option<u32>,
+    diagnostic: bool,
+    shuffle: Shuffle,
+    mut field: Field,
+) -> Result<Segment, SetupError> {
     if shuffle.reverse_gates {
         field.gates.reverse();
     }
@@ -258,7 +280,11 @@ pub fn setup_entries(
 
 /// Plays a segment to the end.
 pub fn play(m: &Match, shuffle: Shuffle) -> Result<Segment, SetupError> {
-    let mut s = setup(m, shuffle)?;
+    play_on(m, shuffle, Field::crossroads())
+}
+
+fn play_on(m: &Match, shuffle: Shuffle, field: Field) -> Result<Segment, SetupError> {
+    let mut s = setup_on(m, shuffle, field)?;
     while !s.finished() {
         if let Some(key) = shuffle.unit_key {
             s.permute_units(key ^ u64::from(s.tick()));
@@ -333,7 +359,7 @@ pub fn report_with(m: &Match, shuffle: Shuffle, s: &Segment, records: Option<&st
     line("compute: unmetered".to_string());
     // Ruleset v11 §10.3 [agreed]: "Record the random-service version".
     line(format!("random service: {RANDOM_SERVICE_VERSION}"));
-    line("field: Crossroads".to_string());
+    line(format!("field: {}", s.field().name));
     line(format!("competition seed: {}", m.seed));
     line(format!("segment seed: {:#018x}", s.seed()));
     line(format!("shuffle: {shuffle:?}"));

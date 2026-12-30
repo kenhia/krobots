@@ -18,33 +18,7 @@ use crate::schedule::SIDES;
 use krobots_run::Status;
 use krobots_sim::scoring::{ratio, zero, Credit};
 
-/// Placement points, **in half points** so that they stay whole numbers,
-/// for teams with these round totals: raw score and gross hostile credit
-/// (`H`), each summed over the round's segments. Scores are compared
-/// exactly (ruleset §9.2 v10: "Compare scores and test for zero hostile
-/// credit using their exact values").
-pub fn placement_half_points(teams: &[(Credit, Credit)]) -> Vec<u64> {
-    teams
-        .iter()
-        .enumerate()
-        .map(|(me, (raw, hostile))| {
-            teams
-                .iter()
-                .enumerate()
-                .filter(|(other, _)| *other != me)
-                .map(|(_, (their_raw, their_hostile))| {
-                    if raw > their_raw {
-                        2
-                    } else if raw < their_raw || (*hostile == zero() && *their_hostile == zero()) {
-                        0
-                    } else {
-                        1
-                    }
-                })
-                .sum()
-        })
-        .collect()
-}
+pub use krobots_run::league::placement_half_points;
 
 /// One pairing's round on one seed and gate pair: both assignments.
 #[derive(Clone, Debug, PartialEq)]

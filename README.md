@@ -30,6 +30,8 @@ live.
 - [The teams](crates/krobots-teams/README.md) include the reference teams
   Wanderer and Hunter and the council competitors Longwatch and Switchback.
   Run `just watch-picks` to [watch two rounds from their first meeting](docs/eval/2026-12-29-first-meeting.md).
+- [Play a league round](crates/krobots-run/README.md) on Crossroads
+  with two or three teams and score all six games together.
 - [The evaluation harness](crates/krobots-eval/README.md): plays teams over
   many seeds and measures what a coach adds; [results](docs/eval/README.md).
 - [The ruleset](sprints/planning/ruleset/ruleset.md)
