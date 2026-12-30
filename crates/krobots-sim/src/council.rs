@@ -50,12 +50,36 @@ pub fn switchback() -> Roster {
     )
 }
 
+/// Firefly, 998 credits. Launch the slow mortar before the pack.
+pub fn firefly() -> Roster {
+    let runner = UnitChoice::Custom(CustomDesign::new(
+        "Firefly runner",
+        Chassis::S,
+        vec![
+            Part::new(D2),
+            Part::new(P1),
+            Part::new(B1),
+            Part::sensor(S1, Mount::Front),
+        ],
+    ));
+    Roster::from_groups(
+        "Firefly",
+        vec![
+            (7, UnitChoice::Scout),
+            (1, reference::light_mortar()),
+            (10, reference::minimum_armed()),
+            (2, runner),
+        ],
+    )
+}
+
 /// Every roster a command line may name: the reference rosters, then the
 /// council teams'.
 pub fn fieldable() -> Vec<Roster> {
     let mut v = reference::rosters();
     v.push(longwatch());
     v.push(switchback());
+    v.push(firefly());
     v
 }
 
@@ -72,13 +96,14 @@ mod tests {
         let fixtures = reference::rosters();
         assert_eq!(fixtures.len(), 9);
         assert!(all.starts_with(&fixtures));
-        let [lw, sb] = &all[fixtures.len()..] else {
-            panic!("expected the two council rosters after the reference rosters");
+        let [lw, sb, ff] = &all[fixtures.len()..] else {
+            panic!("expected three council rosters after the reference rosters");
         };
         let rules = Rules::ref9();
         for (roster, name, expected) in [
             (lw, "Longwatch", (11, 990, 120)),
             (sb, "Switchback", (9, 988, 0)),
+            (ff, "Firefly", (20, 998, 210)),
         ] {
             assert_eq!(roster.name, name);
             let b = rules.build_roster(roster).unwrap();
@@ -99,6 +124,25 @@ mod tests {
         let mortar = reference::mortar_carrier();
         let runner = reference::twin_beam_runner();
         let scout = UnitChoice::Scout;
+        assert_eq!(ff.units[..7], vec![scout.clone(); 7]);
+        assert_eq!(ff.units[7], reference::light_mortar());
+        assert_eq!(ff.units[8..18], vec![reference::minimum_armed(); 10]);
+        assert_eq!(
+            ff.units[18..],
+            vec![
+                UnitChoice::Custom(CustomDesign::new(
+                    "Firefly runner",
+                    Chassis::S,
+                    vec![
+                        Part::new(D2),
+                        Part::new(P1),
+                        Part::new(B1),
+                        Part::sensor(S1, Mount::Front)
+                    ]
+                ));
+                2
+            ]
+        );
         assert_eq!(
             lw.units.iter().collect::<Vec<_>>(),
             [
