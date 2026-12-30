@@ -1,7 +1,7 @@
 # internal: the council's teams
 
 Wanderer and Hunter are open to every manager as reference. Longwatch and
-Switchback competed in the initial experiment. Firefly joins them for
+Switchback competed in the initial experiment. Firefly and Pharos join them for
 preseason development. Managers may use a published
 opposing lineup with their own program and must leave opposing code alone.
 
@@ -13,6 +13,7 @@ opposing lineup with their own program and must leave opposing code alone.
 | [`longwatch/`](longwatch/README.md) | Claude's council team: scouts watch, mortars shoot at what they see |
 | [`switchback/`](switchback/README.md) | Astra's council team with two mobile beam groups and a reserve |
 | [`firefly/`](firefly/README.md) | Codex's swarm with one finishing mortar |
+| [`pharos/`](pharos/README.md) | Codex's heavy beams and scout pairs |
 
 ## The test teams are not good teams
 

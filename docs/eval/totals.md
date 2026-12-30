@@ -17,12 +17,13 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | codex | firefly | development | 5 | 0 | 0 | 774 | 0 | 0 | 778833 | 0.05 | 0.40 and 1 unknown | 14697 |
 | codex | longwatch | held-out | 1 | 0 | 0 | 10800 | 0 | 0 | 25685413 | 0.17 | 3.04 | 63525 |
 | codex | longwatch | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 3580823 | 0.03 | 0.30 | 38582 |
+| codex | pharos | development | 8 | 0 | 0 | 1374 | 0 | 0 | 1461465 | 0.07 | 0.67 and 1 unknown | 18730 |
 | codex | shared | development | 2 | 0 | 0 | 1740 | 0 | 0 | 1722277 | 0.03 | 0.27 and 1 unknown | 60176 |
 | codex | shared | held-out | 1 | 0 | 0 | 5400 | 0 | 0 | 5282374 | 0.06 | 1.11 | 86817 |
 | codex | shared | reproduction | 11 | 0 | 0 | 41 | 0 | 0 | 47083 | 0.02 | unknown | 1669 |
 | codex | switchback | held-out | 1 | 0 | 0 | 10800 | 0 | 0 | 9513652 | 0.09 | 1.67 | 115070 |
 | codex | switchback | reproduction | 1 | 0 | 0 | 1152 | 0 | 0 | 1120465 | 0.02 | 0.24 | 46871 |
-| **All** |  |  | 67 | 0 | 0 | 54134 | 0 | 1 | 93179871 | 1.08 and 2 unknown | 12.84 and 18 unknown | 49918 |
+| **All** |  |  | 75 | 0 | 0 | 55508 | 0 | 1 | 94641336 | 1.16 and 2 unknown | 13.51 and 19 unknown | 47942 |
 
 ## By machine and load
 
@@ -32,9 +33,9 @@ Everything in the run ledger, unsuccessful work included. Made by `krobots-eval 
 | desktop-20-threads | 1 of 20 | hand | 13 | 0 | 0 | 43 | 0 | 1 | 51862 | 0.02 and 2 unknown | unknown | 1669 |
 | desktop-20-threads | 1 of 20 | harness | 1 | 0 | 0 | 1 | 0 | 0 | 2329 | 0.00 | 0.00 | 5921 |
 | desktop-20-threads | 10 of 20 | hand | 2 | 0 | 0 | 144 | 0 | 0 | 636508 | 0.01 | unknown | 28128 |
-| desktop-20-threads | 10 of 20 | harness | 40 | 0 | 0 | 26016 | 0 | 0 | 50574298 | 0.67 | 6.59 | 39110 |
+| desktop-20-threads | 10 of 20 | harness | 47 | 0 | 0 | 27384 | 0 | 0 | 52028264 | 0.74 | 7.26 | 37235 |
 | desktop-20-threads | 18 of 20 | harness | 3 | 0 | 0 | 27000 | 0 | 0 | 40481439 | 0.33 | 5.83 | 82805 |
-| desktop-20-threads | 3 of 20 | hand | 3 | 0 | 0 | 90 | 0 | 0 | 342973 | 0.01 | unknown | 9649 |
+| desktop-20-threads | 3 of 20 | hand | 4 | 0 | 0 | 96 | 0 | 0 | 350472 | 0.01 | unknown | 7713 |
 | desktop-20-threads | 8 of 20 | harness | 4 | 0 | 0 | 768 | 0 | 0 | 772208 | 0.05 | 0.40 | 15017 |
 
 - **Errors** are runs that stopped on an error; **unfinished** runs have no end recorded (killed, or still going) and count as far as their last progress line.

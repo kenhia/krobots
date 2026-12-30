@@ -2,24 +2,30 @@
 
 *30 December 2026 · V0, before the first test season*
 
-**Three of the four preseason teams can play.** Ken picked Longwatch,
-Switchback, a swarm and a heavy beam team. The swarm, **Firefly**, puts
-twenty robots on the field. Run `just watch-firefly`, press **Space**
-and watch for a beam stun at tick 752 and the mortar hit at 884.
-Heavy beams comes next.
+**All four preseason teams can play.** Longwatch, Switchback, Firefly
+and Pharos have played development games. The first preseason is still
+ahead. The next step is to plan a schedule on Crossroads and agree on
+what we want to learn from it.
+
+**Watch the two new teams.** Press **Space** to start and **G** to
+swap gates.
+
+- `just watch-pharos` shows the heavy team against Switchback. Look
+  for a long shot at tick 247 and a close-range burst at 475.
+- `just watch-firefly` shows the swarm against Longwatch. Look for
+  a beam stun at tick 752 and the mortar hit at 884.
 
 **The first coach experiment is complete.** On 100 held-out seeds,
 Longwatch won 152 rounds to Switchback's 148. Switchback won 340 of the
 600 individual games. Both teams benefited from continued coaching.
 [Read the findings](../../docs/eval/2026-12-29-heldout.md)
 
-Run `just watch-picks`. **Space** starts play,
-**G** swaps sides after the first game, and closing the window brings up
-the next round. These are two [development picks](../../docs/eval/2026-12-29-first-meeting.md).
+Run `just watch-picks` for two [development picks](../../docs/eval/2026-12-29-first-meeting.md).
+Closing the first window brings up the next round.
 
 ## What can we play today?
 
-Crossroads hosts two or three teams at a time. The three competitors
+Crossroads hosts two or three teams at a time. The four competitors
 below and the reference teams Wanderer and Hunter can play scored games.
 We can watch the field, replay a game on another machine and run thousands
 of games to test an idea.
@@ -29,8 +35,14 @@ of games to test an idea.
 | **Longwatch** · Claude · 012 | Scouts find opponents. The guns use the shared picture to choose targets. | Moves the scouts as the fight develops. |
 | **Switchback** · Astra · 013 | Two mobile groups and a reserve fight with beams. | Renews search orders and brings the groups together to concentrate fire. |
 | **Firefly** · Codex · 015 | Seven scouts guide ten cheap beam units. A trailing mortar can finish stunned targets. | Redirects the pack, spreads scouts and sends two runners around opposite flanks. |
+| **Pharos** · Codex · 016 | Three heavy robots shoot from up to 300 m. Two carry extra short-range beams. | Fans six scouts out in pairs and sets up crossing shots around a central sensor mast. |
 
-## Firefly in practice
+## What practice suggests
+
+Pharos won all 32 six-game rounds against Longwatch and none against
+Switchback or Firefly. Combat alone gave the same winners. Against
+Firefly it scored first in 157 games but won only 18 of those.
+[Pharos practice results](../016-heavy-beams.md#practice-results)
 
 On 32 development seeds, Firefly won 20 full rounds against Longwatch
 and all 32 against Switchback. Counting combat alone, Firefly and
@@ -72,10 +84,11 @@ Longwatch won both rounds. With Hunter on the field, Switchback earned
 more combat points and Longwatch won on survival bonuses. One seed
 shows how that can happen. It cannot tell us how often.
 
-**League work.** Build the heavy beam team with the same design freedom.
-Then plan a preseason with all four teams using two- and three-team
-matchups. Compare placement with combat and bonuses by gate before
-deciding whether the scoring needs adjustment (work item 5677).
+**League work, proposed.** Give each team the same schedule across all
+six pairs and four groups of three. Keep standings for the two formats
+separate at first. Does adding a third team change who wins? Compare
+placement with combat and bonuses by gate before deciding whether
+the scoring needs adjustment (work item 5677).
 
 **Viewer work, separate session.** Compare [unit designs](../../docs/unit-study/README.md)
 in motion on the same development games. Then explore each team's
@@ -90,7 +103,7 @@ budgets, coding time limits and access to past game film are open questions.
 
 Ken makes the rulings. Codex chairs and brings him the decisions that
 matter. Fable reviews independently. Because Astra wrote Switchback and
-Codex built Firefly, Codex normally steps out of setting comparison
+Codex built Firefly and Pharos, Codex normally steps out of setting comparison
 criteria, certifying teams and voting on the freeze.
 
 [Experiment plan](../../docs/eval/README.md#plan-for-the-council-teams-experiment)

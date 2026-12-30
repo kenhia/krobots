@@ -123,7 +123,9 @@ The fuller version of this plan, with what each step has to prove, is
   Four and five teams use test fields. The runner records combat, survival
   bonus and placement separately for the preseason review (work item 5677).
 - **Sprint 015, [Firefly](../015-swarm.md)** (proposal 5705, work item
-  5704). The swarm is the third competitor. Heavy beams comes next.
+  5704). The swarm is the third competitor.
+- **Sprint 016, [Pharos](../016-heavy-beams.md)** (proposal 5714,
+  work item 5713). Three heavy chassis and six scouts complete the field.
   Ken chose four teams for the first preseason. Crossroads can host
   subsets of two or three at a time.
 - **Next, iterate the look with Ken, the rest of the
@@ -151,8 +153,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    ground truth, plain shapes) in sprint 004.
 5. Box score, first pass. Expect this one to repeat.
 6. ~~League round runner~~ completed in sprint 014.
-7. First preseason with Longwatch, Switchback, Firefly and a heavy beam
-   team. Let each designer pick the roster and tactics. Other ideas for
+7. Plan the first preseason with Longwatch, Switchback, Firefly and Pharos.
+   Let each designer pick the roster and tactics. Other ideas for
    later include ambush and hiding.
 8. First council review of play.
 
