@@ -4,7 +4,8 @@
 Firefly and Pharos. **[Proposed]** Start with three passes (180 games).
 Check the first 60 games before continuing. A second set of three
 would complete the rotation if the records and versions allow it.
-No games in this plan have been played as preseason.
+**[Ken]** Play the opening pass. [The first 60 games](../../docs/eval/preseason-01/pass-1/README.md)
+are complete. We stopped at the first checkpoint.
 The results are for practice and contribute nothing to season standings.
 
 **What changes when someone fills the empty gate?** Take Switchback
