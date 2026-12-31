@@ -2,10 +2,15 @@
 
 *30 December 2026 · V0, before the first test season*
 
-**All four preseason teams can play.** Longwatch, Switchback, Firefly
-and Pharos have played development games. The first preseason is still
-ahead. The next step is to plan a schedule on Crossroads and agree on
-what we want to learn from it.
+**All four teams are on main.** Ken chose all six pairs and all four
+trios for the [first preseason](preseason-01.md). The proposed
+[schedule](preseason-01.csv) starts with three passes on Crossroads,
+60 games each. If the records are complete and versions stay the same,
+three more passes finish the rotation. No preseason games have run.
+
+**What changes when the empty gate fills?** See how Switchback fares
+against Pharos alone, then with Firefly or Longwatch joining them.
+We'll make the same comparison for every pair.
 
 **Watch the two new teams.** Press **Space** to start and **G** to
 swap gates.
@@ -84,11 +89,11 @@ Longwatch won both rounds. With Hunter on the field, Switchback earned
 more combat points and Longwatch won on survival bonuses. One seed
 shows how that can happen. It cannot tell us how often.
 
-**League work, proposed.** Give each team the same schedule across all
-six pairs and four groups of three. Keep standings for the two formats
-separate at first. Does adding a third team change who wins? Compare
-placement with combat and bonuses by gate before deciding whether
-the scoring needs adjustment (work item 5677).
+**League work, proposed.** Review the first pass before continuing.
+Keep the two practice tables separate. Compare placement with combat
+and survival bonuses by gate before deciding whether the scoring
+needs adjustment (work item 5677). Managers can fix their programs
+between matches. Preseason results never count toward season standings.
 
 **Viewer work, separate session.** Compare [unit designs](../../docs/unit-study/README.md)
 in motion on the same development games. Then explore each team's

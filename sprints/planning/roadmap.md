@@ -128,6 +128,9 @@ The fuller version of this plan, with what each step has to prove, is
   work item 5713). Three heavy chassis and six scouts complete the field.
   Ken chose four teams for the first preseason. Crossroads can host
   subsets of two or three at a time.
+- **Sprint 017, [first preseason plan](preseason-01.md)** (proposal
+  5723, work item 5722). Ken chose every pair and every trio.
+  Review the proposed [schedule](preseason-01.csv) before play.
 - **Next, iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (work item 5694, docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
@@ -153,9 +156,9 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    ground truth, plain shapes) in sprint 004.
 5. Box score, first pass. Expect this one to repeat.
 6. ~~League round runner~~ completed in sprint 014.
-7. Plan the first preseason with Longwatch, Switchback, Firefly and Pharos.
-   Let each designer pick the roster and tactics. Other ideas for
-   later include ambush and hiding.
+7. Play the first preseason with Longwatch, Switchback, Firefly and Pharos
+   once the plan is agreed. Look at the survival bonus and gate effects
+   (work item 5677). Other ideas for later include ambush and hiding.
 8. First council review of play.
 
 We brought the first two teams of step 7 forward to measure what their
