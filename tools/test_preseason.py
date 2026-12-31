@@ -33,6 +33,8 @@ def lp(number):
         gates = tuple(map(int, m[1].split(",")))
         block = re.sub(r"segment seed: 0x\w+", "segment seed: " + segment_seed(row.seed, gates), m[0])
         block = re.sub(r"contenders: .*", "contenders: []; bonus: none", block)
+        block = re.sub(r"elimination gate .*",
+                       "\n".join(f"elimination gate {g}: tick 500;" for g in gates), block)
         for gate, key in zip(gates, row.ids):
             v = 20 if key == "L" else 15
             block = re.sub(rf"score gate {gate}: [^\n]*",
@@ -77,6 +79,7 @@ class CollectorTests(unittest.TestCase):
         ticks = int(re.search(r"^ticks: (\d+)", report, re.M)[1])
         report = re.sub(r"ending: .*", "ending: TickLimit after tick 5999 (6000 ticks played); "
                         "firing closed: no; contenders: [1, 2]; bonus: none", report, count=1)
+        report = re.sub(r"elimination gate .*\n", "", report, count=2)
         report = report.replace(f"ticks: {ticks},", "ticks: 6000,", 1)
         report = re.sub(r"6/6  ticks: (\d+)", lambda m: f"6/6  ticks: {int(m[1])+6000-ticks}", report)
         self.assertEqual(collect(row, report, "dc1107521ecc", ROSTERS)[0].ticks, 6000)

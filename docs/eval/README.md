@@ -5,6 +5,7 @@ What `krobots-eval` has measured. How it works and how to run it is in
 
 | File | What it is |
 | --- | --- |
+| [First preseason · three passes](preseason-01/through-3/README.md) | Switchback in different fields, survival by gate and the two practice tables after 180 games |
 | [First preseason · pass 1](preseason-01/pass-1/README.md) | Four viewer picks, ten rounds, placement and survival bonus checks on Crossroads seed 1105 |
 | [Pharos development](../../sprints/016-heavy-beams.md#practice-results) | Heavy beams against each competitor, coaching comparisons and one three-team round |
 | [Firefly development](../../sprints/015-swarm.md#development-results) | Swarm against Longwatch and Switchback, with six-game scores, coach comparisons and one three-team round |

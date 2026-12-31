@@ -38,6 +38,9 @@ live.
   with two or three teams and score all six games together.
 - Run `just watch-preseason` for four games from the
   [opening pass](docs/eval/preseason-01/pass-1/README.md).
+  Run `just watch-switchback` for the same gates on two seeds.
+  [Three passes on Crossroads](docs/eval/preseason-01/through-3/README.md)
+  compares the teams and survival by gate.
   See the [plan](sprints/planning/preseason-01.md) and
   [schedule](sprints/planning/preseason-01.csv) for every pair and trio.
 - [The evaluation harness](crates/krobots-eval/README.md): plays teams over

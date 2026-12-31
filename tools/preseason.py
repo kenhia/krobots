@@ -88,6 +88,7 @@ class Game:
     ending: str
     state: str
     scores: dict[str, Score]
+    eliminations: dict[int, int]
 
 
 def placement(scores, column="raw"):
@@ -201,7 +202,16 @@ def game(row, block, build, rosters):
                        one(lines, "ticks: ")), "controllers or ticks")
     state = one(lines, "final state hash: ")
     check(re.fullmatch(r"0x[0-9a-f]{16}", state), "state hash")
-    return Game(gates, ticks, end[1], state, scores)
+    eliminations = {}
+    for line in lines:
+        if line.startswith("elimination gate "):
+            item = re.match(r"elimination gate (\d+): tick (\d+);", line)
+            check(item, line)
+            gate, tick = map(int, item.groups())
+            check(gate in gates and gate not in eliminations and tick < ticks, line)
+            eliminations[gate] = tick
+    check(set(eliminations) == set(gates) - set(remaining), "eliminations")
+    return Game(gates, ticks, end[1], state, scores, eliminations)
 
 
 def collect(row, report, build, rosters):
