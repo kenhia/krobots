@@ -25,6 +25,7 @@ fn council_entries_keep_their_program_and_roster_in_every_variant() {
         (Program::Longwatch, council::longwatch()),
         (Program::Switchback, council::switchback()),
         (Program::Firefly, council::firefly()),
+        (Program::Pharos, council::pharos()),
     ] {
         for variant in Variant::ALL {
             let label = format!("{}:{}@{}", program.name(), variant.name(), roster.name);

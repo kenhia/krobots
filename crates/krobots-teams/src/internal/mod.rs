@@ -7,5 +7,6 @@
 pub mod firefly;
 pub mod hunter;
 pub mod longwatch;
+pub mod pharos;
 pub mod switchback;
 pub mod wanderer;

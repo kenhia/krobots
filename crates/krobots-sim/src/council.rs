@@ -73,6 +73,41 @@ pub fn firefly() -> Roster {
     )
 }
 
+/// Pharos. Three heavy units, with a mast between two Lamps.
+pub fn pharos() -> Roster {
+    let lamp = UnitChoice::Custom(CustomDesign::new(
+        "Lamp",
+        Chassis::L,
+        vec![
+            Part::new(D3),
+            Part::new(P3),
+            Part::new(B3),
+            Part::new(B1),
+            Part::new(B1),
+            Part::new(B1),
+        ],
+    ));
+    let keeper = UnitChoice::Custom(CustomDesign::new(
+        "Keeper",
+        Chassis::L,
+        vec![
+            Part::new(D3),
+            Part::new(P3),
+            Part::new(B3),
+            Part::sensor(S3, Mount::Front),
+        ],
+    ));
+    Roster::from_groups(
+        "Pharos",
+        vec![
+            (6, UnitChoice::Scout),
+            (1, lamp.clone()),
+            (1, keeper),
+            (1, lamp),
+        ],
+    )
+}
+
 /// Every roster a command line may name: the reference rosters, then the
 /// council teams'.
 pub fn fieldable() -> Vec<Roster> {
@@ -80,6 +115,7 @@ pub fn fieldable() -> Vec<Roster> {
     v.push(longwatch());
     v.push(switchback());
     v.push(firefly());
+    v.push(pharos());
     v
 }
 
@@ -96,14 +132,15 @@ mod tests {
         let fixtures = reference::rosters();
         assert_eq!(fixtures.len(), 9);
         assert!(all.starts_with(&fixtures));
-        let [lw, sb, ff] = &all[fixtures.len()..] else {
-            panic!("expected three council rosters after the reference rosters");
+        let [lw, sb, ff, ph] = &all[fixtures.len()..] else {
+            panic!("expected four council rosters after the reference rosters");
         };
         let rules = Rules::ref9();
         for (roster, name, expected) in [
             (lw, "Longwatch", (11, 990, 120)),
             (sb, "Switchback", (9, 988, 0)),
             (ff, "Firefly", (20, 998, 210)),
+            (ph, "Pharos", (9, 990, 180)),
         ] {
             assert_eq!(roster.name, name);
             let b = rules.build_roster(roster).unwrap();
@@ -124,6 +161,30 @@ mod tests {
         let mortar = reference::mortar_carrier();
         let runner = reference::twin_beam_runner();
         let scout = UnitChoice::Scout;
+        assert_eq!(ph.units[..6], vec![scout.clone(); 6]);
+        let lamp = UnitChoice::Custom(CustomDesign::new(
+            "Lamp",
+            Chassis::L,
+            vec![
+                Part::new(D3),
+                Part::new(P3),
+                Part::new(B3),
+                Part::new(B1),
+                Part::new(B1),
+                Part::new(B1),
+            ],
+        ));
+        let keeper = UnitChoice::Custom(CustomDesign::new(
+            "Keeper",
+            Chassis::L,
+            vec![
+                Part::new(D3),
+                Part::new(P3),
+                Part::new(B3),
+                Part::sensor(S3, Mount::Front),
+            ],
+        ));
+        assert_eq!(ph.units[6..], [lamp.clone(), keeper, lamp]);
         assert_eq!(ff.units[..7], vec![scout.clone(); 7]);
         assert_eq!(ff.units[7], reference::light_mortar());
         assert_eq!(ff.units[8..18], vec![reference::minimum_armed(); 10]);

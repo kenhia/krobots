@@ -4,7 +4,7 @@
 //! how to add one. In short:
 //!
 //! - `internal/` holds the reference teams [`Wanderer`] and [`Hunter`]
-//!   and the council competitors [`Longwatch`], [`Switchback`] and [`Firefly`].
+//!   and the competitors [`Longwatch`], [`Switchback`], [`Firefly`] and [`Pharos`].
 //!   Managers may read the reference teams and must leave opposing code alone.
 //! - Each manager's team will have its own folder, `<model_tag>_<team_name>`.
 //! - This file is the registry: [`Program`] names every team the runner and
@@ -28,6 +28,7 @@ pub mod internal;
 pub use internal::firefly::Firefly;
 pub use internal::hunter::Hunter;
 pub use internal::longwatch::Longwatch;
+pub use internal::pharos::Pharos;
 pub use internal::switchback::Switchback;
 pub use internal::wanderer::Wanderer;
 
@@ -46,16 +47,19 @@ pub enum Program {
     Switchback,
     /// [`Firefly`].
     Firefly,
+    /// [`Pharos`].
+    Pharos,
 }
 
 impl Program {
     /// Every registered program, in the order help text lists them.
-    pub const ALL: [Program; 5] = [
+    pub const ALL: [Program; 6] = [
         Program::Wanderer,
         Program::Hunter,
         Program::Longwatch,
         Program::Switchback,
         Program::Firefly,
+        Program::Pharos,
     ];
 
     /// The name a command line uses for it.
@@ -66,6 +70,7 @@ impl Program {
             Program::Longwatch => "longwatch",
             Program::Switchback => "switchback",
             Program::Firefly => "firefly",
+            Program::Pharos => "pharos",
         }
     }
 
@@ -89,6 +94,7 @@ impl Program {
             Program::Longwatch => Box::new(Longwatch),
             Program::Switchback => Box::new(Switchback),
             Program::Firefly => Box::new(Firefly),
+            Program::Pharos => Box::new(Pharos),
         }
     }
 }
@@ -108,7 +114,7 @@ mod tests {
         assert_eq!(Program::named("nobody"), None);
         assert_eq!(
             Program::names(),
-            "wanderer, hunter, longwatch, switchback, firefly"
+            "wanderer, hunter, longwatch, switchback, firefly, pharos"
         );
     }
 }
