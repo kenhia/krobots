@@ -1,16 +1,15 @@
 # Where krobots stands
 
-*30 December 2026 · V0, before the first test season*
+*31 December 2026 · V0, before the first test season*
 
-**All four teams are on main.** Ken chose all six pairs and all four
-trios for the [first preseason](preseason-01.md). The proposed
-[schedule](preseason-01.csv) starts with three passes on Crossroads,
-60 games each. If the records are complete and versions stay the same,
-three more passes finish the rotation. No preseason games have run.
+**The first 60 preseason games are complete.** Run `just watch-preseason`
+for four picks. Press **Space** to play each one and close the window
+to bring up the next. [Watch notes and results](../../docs/eval/preseason-01/pass-1/README.md)
+cover all six pairs and four trios on development seed 1105.
 
-**What changes when the empty gate fills?** See how Switchback fares
-against Pharos alone, then with Firefly or Longwatch joining them.
-We'll make the same comparison for every pair.
+**What changes when the empty gate fills?** Switchback beat Longwatch
+and Pharos in pairs. Both finished ahead of it every time a third team
+joined. Firefly led both tables. We have one pass of evidence so far.
 
 **Watch the two new teams.** Press **Space** to start and **G** to
 swap gates.
@@ -89,7 +88,9 @@ Longwatch won both rounds. With Hunter on the field, Switchback earned
 more combat points and Longwatch won on survival bonuses. One seed
 shows how that can happen. It cannot tell us how often.
 
-**League work, proposed.** Review the first pass before continuing.
+**League work, proposed.** Play the next two [scheduled passes](preseason-01.csv)
+on 1106 and 1107 using the same build. Check each pass separately.
+Review the [plan](preseason-01.md) before any further extension.
 Keep the two practice tables separate. Compare placement with combat
 and survival bonuses by gate before deciding whether the scoring
 needs adjustment (work item 5677). Managers can fix their programs

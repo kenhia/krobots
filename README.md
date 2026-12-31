@@ -36,7 +36,9 @@ live.
   `just watch-pharos` for the heavy beams against Switchback.
 - [Play a league round](crates/krobots-run/README.md) on Crossroads
   with two or three teams and score all six games together.
-- [First preseason plan](sprints/planning/preseason-01.md) and proposed
+- Run `just watch-preseason` for four games from the
+  [opening pass](docs/eval/preseason-01/pass-1/README.md).
+  See the [plan](sprints/planning/preseason-01.md) and
   [schedule](sprints/planning/preseason-01.csv) for every pair and trio.
 - [The evaluation harness](crates/krobots-eval/README.md): plays teams over
   many seeds and measures what a coach adds; [results](docs/eval/README.md).
