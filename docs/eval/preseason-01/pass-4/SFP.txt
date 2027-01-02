@@ -1,0 +1,330 @@
+league round (development, unmetered)
+field: Crossroads
+seed: 1108
+eligible gates: 1,2,3
+team: 1:pharos@Pharos
+team: 2:firefly@Firefly
+team: 3:switchback@Switchback
+
+assignment: 1,2,3
+build: 06e8b4143972
+rules: draft-12, configuration: ref-12
+scout controller: scout-2
+maths: krobots-maths-1
+segment tick limit: 6000 (ref-12)
+compute: unmetered
+random service: krobots-team-random-v1
+field: Crossroads
+competition seed: 1108
+segment seed: 0x99296c4ddf7e7f25
+shuffle: Shuffle { reverse_teams: false, unit_key: None, reverse_gates: false, reverse_obstacles: false }
+scripted hits: 0
+score: official
+gate 1: entrant 1, roster "Pharos" (9 units, 9 deployed), program pharos v4; picture: 25 contacts, 67 blocks, 1 gates, 2 pads, 158 firing reveals, 23 hit reports, 4 broadcasts
+  coach: 131 calls, 1179 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Lamp 270, Keeper 270, Lamp 270; spent 990 of 1000 (unused 10), standard units 180
+gate 2: entrant 2, roster "Firefly" (20 units, 20 deployed), program firefly v2; picture: 18 contacts, 89 blocks, 2 gates, 14 pads, 231 firing reveals, 54 hit reports, 4 broadcasts
+  coach: 131 calls, 2492 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Light mortar 108, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Firefly runner 75, Firefly runner 75; spent 998 of 1000 (unused 2), standard units 210
+gate 3: entrant 3, roster "Switchback" (9 units, 9 deployed), program switchback v2; picture: 26 contacts, 37 blocks, 1 gates, 0 pads, 127 firing reveals, 36 hit reports, 4 broadcasts
+  coach: 131 calls, 199 replacements accepted, faults {}
+  roster: Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Twin-beam runner 80; spent 988 of 1000 (unused 12), standard units 0
+ending: FiringClosed after tick 2604 (2605 ticks played); firing closed: tick 2604; contenders: [1]; bonus: gate 1, 1000.000
+score gate 1: raw 1855.150 = H 855.150 (hit 444.000, stun 85.000, finish 144.500, cumulative 181.650) - F 0.000 - Q 0.000 + L 1000.000
+score gate 2: raw 1346.977 = H 1346.977 (hit 534.400, stun 120.100, finish 377.500, cumulative 314.977) - F 0.000 - Q 0.000 + L 0.000
+score gate 3: raw 413.873 = H 413.873 (hit 226.000, stun 56.500, finish 53.000, cumulative 78.373) - F 0.000 - Q 0.000 + L 0.000
+tally gate 1: 148 requests (refused: none); beams: 42 valid, 0 grace-invalid, 106 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 42 hostile tags, 0 friendly hits, 23 hits received; IP removed 40.000
+  first contact 115, tags inflicted 280..2604, received 389..1541, eliminated -; credit by beam: 855.150 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 2: 202 requests (refused: none); beams: 49 valid, 5 grace-invalid, 141 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 7 launched, 7 landed, 2 with a valid hit, 3 valid hits, 0 invalid; 52 hostile tags, 0 friendly hits, 55 hits received; IP removed 36.000
+  first contact 90, tags inflicted 201..1541, received 191..2604, eliminated 2604; credit by beam: 1201.852 hostile, 0.000 friendly, 0.000 fouls; by lob: 145.125 hostile, 0.000 friendly, 0.000 fouls; no current contact at aim: 6 lobs (1 stale only, 1 with a current contact), 1 valid hostile hits, 55.125 hostile credit, 0.000 friendly deductions
+tally gate 3: 87 requests (refused: none); beams: 20 valid, 1 grace-invalid, 64 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 2 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 20 hostile tags, 0 friendly hits, 36 hits received; IP removed 18.000
+  first contact 77, tags inflicted 191..551, received 201..644, eliminated 644; credit by beam: 413.873 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+metrics: first contact 77; last score change 2604 (0 ticks remaining after it); first elimination 644; stuns 34 (reboots/all 13/34, reboots/resolved 13/34); scoreless false, all raw zero false
+elimination gate 2: tick 2604; unarmed units left 0 worth 0.000; friendly involvement false
+elimination gate 3: tick 644; unarmed units left 0 worth 0.000; friendly involvement false
+unarmed at end gate 1: 3 units worth 90.000 (no award)
+unarmed at end gate 2: 0 units worth 0.000 (no award)
+unarmed at end gate 3: 0 units worth 0.000 (no award)
+survivor gate 1: credit at the first elimination 150.000 before, 0.000 on that tick; loses on points false, tied false
+life: 4 active, 0 stunned, 34 disabled; 81 life events
+beams: 430 fired, 117 hits (111 valid), 0 fouls
+lobs: 7 launched, 0 in flight, 3 hits (3 valid)
+scoring record: 114 contributions by shot and target, 0 beam fouls (0 at no cost), unpaid 0.000
+orders: 3870 replacements (0 refused)
+random draws: 8 by 5 of 28 programs
+records: 8 draws and 3870 order replacements, not written (--records FILE writes each one, as JSON Lines)
+ticks: 2605, controller calls: 42808, controller faults: 0
+final state hash: 0x9327a72a231d7ca4
+exact entrant 1: hostile 17103/20 combat 17103/20 bonus 1000 raw 37103/20
+exact entrant 2: hostile 59267/44 combat 59267/44 bonus 0 raw 59267/44
+exact entrant 3: hostile 22763/55 combat 22763/55 bonus 0 raw 22763/55
+
+assignment: 1,3,2
+build: 06e8b4143972
+rules: draft-12, configuration: ref-12
+scout controller: scout-2
+maths: krobots-maths-1
+segment tick limit: 6000 (ref-12)
+compute: unmetered
+random service: krobots-team-random-v1
+field: Crossroads
+competition seed: 1108
+segment seed: 0xaafb9410639e31b4
+shuffle: Shuffle { reverse_teams: false, unit_key: None, reverse_gates: false, reverse_obstacles: false }
+scripted hits: 0
+score: official
+gate 1: entrant 1, roster "Pharos" (9 units, 9 deployed), program pharos v4; picture: 29 contacts, 73 blocks, 1 gates, 2 pads, 94 firing reveals, 15 hit reports, 2 broadcasts
+  coach: 63 calls, 567 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Lamp 270, Keeper 270, Lamp 270; spent 990 of 1000 (unused 10), standard units 180
+gate 2: entrant 3, roster "Switchback" (9 units, 9 deployed), program switchback v2; picture: 28 contacts, 40 blocks, 1 gates, 0 pads, 143 firing reveals, 34 hit reports, 2 broadcasts
+  coach: 63 calls, 277 replacements accepted, faults {}
+  roster: Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Twin-beam runner 80; spent 988 of 1000 (unused 12), standard units 0
+gate 3: entrant 2, roster "Firefly" (20 units, 20 deployed), program firefly v2; picture: 18 contacts, 64 blocks, 1 gates, 11 pads, 214 firing reveals, 47 hit reports, 2 broadcasts
+  coach: 63 calls, 1260 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Light mortar 108, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Firefly runner 75, Firefly runner 75; spent 998 of 1000 (unused 2), standard units 210
+ending: FiringClosed after tick 1243 (1244 ticks played); firing closed: tick 1243; contenders: [1]; bonus: gate 1, 927.938
+score gate 1: raw 1391.906 = H 463.969 (hit 220.450, stun 43.963, finish 99.950, cumulative 99.606) - F 0.000 - Q 0.000 + L 927.938
+score gate 2: raw 665.232 = H 665.232 (hit 301.457, stun 70.064, finish 129.150, cumulative 164.561) - F 0.000 - Q 0.000 + L 0.000
+score gate 3: raw 1246.799 = H 1246.799 (hit 583.693, stun 138.573, finish 279.800, cumulative 244.733) - F 0.000 - Q 0.000 + L 0.000
+tally gate 1: 102 requests (refused: none); beams: 21 valid, 0 grace-invalid, 78 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 3 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 21 hostile tags, 0 friendly hits, 15 hits received; IP removed 19.500
+  first contact 81, tags inflicted 299..1243, received 435..897, eliminated -; credit by beam: 463.969 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 2: 123 requests (refused: none); beams: 31 valid, 0 grace-invalid, 90 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 2 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 31 hostile tags, 0 friendly hits, 34 hits received; IP removed 26.000
+  first contact 79, tags inflicted 152..898, received 143..1141, eliminated 1141; credit by beam: 665.232 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 3: 130 requests (refused: none); beams: 42 valid, 5 grace-invalid, 79 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 4 launched, 4 landed, 3 with a valid hit, 3 valid hits, 1 invalid; 45 hostile tags, 0 friendly hits, 48 hits received; IP removed 38.500
+  first contact 81, tags inflicted 143..1141, received 152..1243, eliminated 1243; credit by beam: 1107.149 hostile, 0.000 friendly, 0.000 fouls; by lob: 139.650 hostile, 0.000 friendly, 0.000 fouls; no current contact at aim: 3 lobs (0 stale only, 1 with a current contact), 3 valid hostile hits, 139.650 hostile credit, 0.000 friendly deductions
+metrics: first contact 79; last score change 1243 (0 ticks remaining after it); first elimination 1141; stuns 31 (reboots/all 10/31, reboots/resolved 10/31); scoreless false, all raw zero false
+elimination gate 2: tick 1141; unarmed units left 0 worth 0.000; friendly involvement false
+elimination gate 3: tick 1243; unarmed units left 1 worth 30.000; friendly involvement false
+unarmed at end gate 1: 6 units worth 165.000 (no award)
+unarmed at end gate 2: 0 units worth 0.000 (no award)
+unarmed at end gate 3: 1 units worth 30.000 (no award)
+survivor gate 1: credit at the first elimination 407.094 before, 10.000 on that tick; loses on points false, tied false
+life: 9 active, 0 stunned, 29 disabled; 70 life events
+beams: 351 fired, 99 hits (94 valid), 0 fouls
+lobs: 4 launched, 0 in flight, 4 hits (3 valid)
+scoring record: 97 contributions by shot and target, 0 beam fouls (0 at no cost), unpaid 0.000
+orders: 2104 replacements (0 refused)
+random draws: 7 by 3 of 28 programs
+records: 7 draws and 2104 order replacements, not written (--records FILE writes each one, as JSON Lines)
+ticks: 1244, controller calls: 25214, controller faults: 0
+final state hash: 0xeca4ee42e4af9cc7
+exact entrant 1: hostile 14847/32 combat 14847/32 bonus 14847/16 raw 44541/32
+exact entrant 2: hostile 279283/224 combat 279283/224 bonus 0 raw 279283/224
+exact entrant 3: hostile 37253/56 combat 37253/56 bonus 0 raw 37253/56
+
+assignment: 2,1,3
+build: 06e8b4143972
+rules: draft-12, configuration: ref-12
+scout controller: scout-2
+maths: krobots-maths-1
+segment tick limit: 6000 (ref-12)
+compute: unmetered
+random service: krobots-team-random-v1
+field: Crossroads
+competition seed: 1108
+segment seed: 0x6b02ee1cf50aa8be
+shuffle: Shuffle { reverse_teams: false, unit_key: None, reverse_gates: false, reverse_obstacles: false }
+scripted hits: 0
+score: official
+gate 1: entrant 2, roster "Firefly" (20 units, 20 deployed), program firefly v2; picture: 18 contacts, 87 blocks, 2 gates, 14 pads, 103 firing reveals, 10 hit reports, 1 broadcasts
+  coach: 57 calls, 1138 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Light mortar 108, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Firefly runner 75, Firefly runner 75; spent 998 of 1000 (unused 2), standard units 210
+gate 2: entrant 1, roster "Pharos" (9 units, 9 deployed), program pharos v4; picture: 29 contacts, 46 blocks, 1 gates, 2 pads, 140 firing reveals, 24 hit reports, 1 broadcasts
+  coach: 57 calls, 513 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Lamp 270, Keeper 270, Lamp 270; spent 990 of 1000 (unused 10), standard units 180
+gate 3: entrant 3, roster "Switchback" (9 units, 9 deployed), program switchback v2; picture: 27 contacts, 44 blocks, 1 gates, 0 pads, 85 firing reveals, 33 hit reports, 1 broadcasts
+  coach: 57 calls, 381 replacements accepted, faults {}
+  roster: Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Twin-beam runner 80; spent 988 of 1000 (unused 12), standard units 0
+ending: FiringClosed after tick 1139 (1140 ticks played); firing closed: tick 1139; contenders: [1]; bonus: gate 1, 1000.000
+score gate 1: raw 1774.625 = H 774.625 (hit 291.000, stun 68.750, finish 239.000, cumulative 175.875) - F 0.000 - Q 0.000 + L 1000.000
+score gate 2: raw 213.375 = H 213.375 (hit 120.200, stun 30.050, finish 0.000, cumulative 63.125) - F 0.000 - Q 0.000 + L 0.000
+score gate 3: raw 1111.500 = H 1111.500 (hit 518.600, stun 127.000, finish 232.950, cumulative 232.950) - F 0.000 - Q 0.000 + L 0.000
+tally gate 1: 82 requests (refused: none); beams: 32 valid, 1 grace-invalid, 47 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 2 launched, 2 landed, 1 with a valid hit, 1 valid hits, 0 invalid; 33 hostile tags, 0 friendly hits, 10 hits received; IP removed 19.000
+  first contact 138, tags inflicted 489..1139, received 665..1044, eliminated -; credit by beam: 744.625 hostile, 0.000 friendly, 0.000 fouls; by lob: 30.000 hostile, 0.000 friendly, 0.000 fouls; no current contact at aim: 1 lobs (0 stale only, 1 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 2: 18 requests (refused: none); beams: 4 valid, 0 grace-invalid, 14 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 4 hostile tags, 0 friendly hits, 24 hits received; IP removed 8.000
+  first contact 87, tags inflicted 166..451, received 111..618, eliminated 541; credit by beam: 213.375 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 3: 168 requests (refused: none); beams: 34 valid, 0 grace-invalid, 134 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 34 hostile tags, 0 friendly hits, 37 hits received; IP removed 38.000
+  first contact 74, tags inflicted 111..1044, received 166..1139, eliminated 1139; credit by beam: 1111.500 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+metrics: first contact 74; last score change 1139 (0 ticks remaining after it); first elimination 541; stuns 22 (reboots/all 6/22, reboots/resolved 6/20); scoreless false, all raw zero false
+elimination gate 2: tick 541; unarmed units left 4 worth 90.000; friendly involvement false
+elimination gate 3: tick 1139; unarmed units left 0 worth 0.000; friendly involvement false
+unarmed at end gate 1: 7 units worth 210.000 (no award)
+unarmed at end gate 2: 3 units worth 75.000 (no award)
+unarmed at end gate 3: 0 units worth 0.000 (no award)
+survivor gate 1: credit at the first elimination 40.000 before, 0.000 on that tick; loses on points false, tied false
+life: 20 active, 2 stunned, 16 disabled; 44 life events
+beams: 266 fired, 71 hits (70 valid), 0 fouls
+lobs: 2 launched, 0 in flight, 1 hits (1 valid)
+scoring record: 71 contributions by shot and target, 0 beam fouls (0 at no cost), unpaid 0.000
+orders: 2032 replacements (0 refused)
+random draws: 4 by 2 of 28 programs
+records: 4 draws and 2032 order replacements, not written (--records FILE writes each one, as JSON Lines)
+ticks: 1140, controller calls: 33873, controller faults: 0
+final state hash: 0x3b84f047805fb55a
+exact entrant 1: hostile 1707/8 combat 1707/8 bonus 0 raw 1707/8
+exact entrant 2: hostile 6197/8 combat 6197/8 bonus 1000 raw 14197/8
+exact entrant 3: hostile 2223/2 combat 2223/2 bonus 0 raw 2223/2
+
+assignment: 2,3,1
+build: 06e8b4143972
+rules: draft-12, configuration: ref-12
+scout controller: scout-2
+maths: krobots-maths-1
+segment tick limit: 6000 (ref-12)
+compute: unmetered
+random service: krobots-team-random-v1
+field: Crossroads
+competition seed: 1108
+segment seed: 0xfc523f584fd4f57e
+shuffle: Shuffle { reverse_teams: false, unit_key: None, reverse_gates: false, reverse_obstacles: false }
+scripted hits: 0
+score: official
+gate 1: entrant 3, roster "Switchback" (9 units, 9 deployed), program switchback v2; picture: 22 contacts, 31 blocks, 1 gates, 0 pads, 78 firing reveals, 40 hit reports, 1 broadcasts
+  coach: 49 calls, 141 replacements accepted, faults {}
+  roster: Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Twin-beam runner 80; spent 988 of 1000 (unused 12), standard units 0
+gate 2: entrant 1, roster "Pharos" (9 units, 9 deployed), program pharos v4; picture: 26 contacts, 67 blocks, 1 gates, 2 pads, 103 firing reveals, 36 hit reports, 1 broadcasts
+  coach: 49 calls, 441 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Lamp 270, Keeper 270, Lamp 270; spent 990 of 1000 (unused 10), standard units 180
+gate 3: entrant 2, roster "Firefly" (20 units, 20 deployed), program firefly v2; picture: 18 contacts, 67 blocks, 0 gates, 11 pads, 137 firing reveals, 23 hit reports, 1 broadcasts
+  coach: 49 calls, 978 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Light mortar 108, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Firefly runner 75, Firefly runner 75; spent 998 of 1000 (unused 2), standard units 210
+ending: FiringClosed after tick 969 (970 ticks played); firing closed: tick 969; contenders: [3]; bonus: gate 3, 1000.000
+score gate 1: raw 205.925 = H 205.925 (hit 122.000, stun 26.750, finish 13.250, cumulative 43.925) - F 0.000 - Q 0.000 + L 0.000
+score gate 2: raw 214.075 = H 214.075 (hit 130.600, stun 19.250, finish 47.450, cumulative 16.775) - F 0.000 - Q 0.000 + L 0.000
+score gate 3: raw 2948.000 = H 1948.000 (hit 814.600, stun 194.800, finish 469.300, cumulative 469.300) - F 0.000 - Q 0.000 + L 1000.000
+tally gate 1: 52 requests (refused: none); beams: 9 valid, 0 grace-invalid, 43 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 9 hostile tags, 0 friendly hits, 40 hits received; IP removed 10.000
+  first contact 99, tags inflicted 192..442, received 149..442, eliminated 442; credit by beam: 205.925 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 2: 89 requests (refused: none); beams: 14 valid, 0 grace-invalid, 75 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 14 hostile tags, 0 friendly hits, 39 hits received; IP removed 12.000
+  first contact 70, tags inflicted 324..841, received 411..969, eliminated 969; credit by beam: 214.075 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 3: 169 requests (refused: none); beams: 75 valid, 5 grace-invalid, 83 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 6 launched, 6 landed, 4 with a valid hit, 4 valid hits, 0 invalid; 79 hostile tags, 0 friendly hits, 23 hits received; IP removed 55.000
+  first contact 70, tags inflicted 149..969, received 192..841, eliminated -; credit by beam: 1800.500 hostile, 0.000 friendly, 0.000 fouls; by lob: 147.500 hostile, 0.000 friendly, 0.000 fouls; no current contact at aim: 5 lobs (1 stale only, 1 with a current contact), 3 valid hostile hits, 130.250 hostile credit, 0.000 friendly deductions
+metrics: first contact 70; last score change 969 (0 ticks remaining after it); first elimination 442; stuns 27 (reboots/all 8/27, reboots/resolved 8/27); scoreless false, all raw zero false
+elimination gate 1: tick 442; unarmed units left 0 worth 0.000; friendly involvement false
+elimination gate 2: tick 969; unarmed units left 1 worth 30.000; friendly involvement false
+unarmed at end gate 1: 0 units worth 0.000 (no award)
+unarmed at end gate 2: 1 units worth 30.000 (no award)
+unarmed at end gate 3: 6 units worth 135.000 (no award)
+survivor gate 3: credit at the first elimination 960.786 before, 73.500 on that tick; loses on points false, tied false
+life: 16 active, 0 stunned, 22 disabled; 57 life events
+beams: 304 fired, 103 hits (98 valid), 0 fouls
+lobs: 6 launched, 0 in flight, 4 hits (4 valid)
+scoring record: 102 contributions by shot and target, 0 beam fouls (0 at no cost), unpaid 0.000
+orders: 1560 replacements (0 refused)
+random draws: 1 by 1 of 28 programs
+records: 1 draws and 1560 order replacements, not written (--records FILE writes each one, as JSON Lines)
+ticks: 970, controller calls: 24161, controller faults: 0
+final state hash: 0x159d5a7ab514c836
+exact entrant 1: hostile 8563/40 combat 8563/40 bonus 0 raw 8563/40
+exact entrant 2: hostile 1948 combat 1948 bonus 1000 raw 2948
+exact entrant 3: hostile 8237/40 combat 8237/40 bonus 0 raw 8237/40
+
+assignment: 3,1,2
+build: 06e8b4143972
+rules: draft-12, configuration: ref-12
+scout controller: scout-2
+maths: krobots-maths-1
+segment tick limit: 6000 (ref-12)
+compute: unmetered
+random service: krobots-team-random-v1
+field: Crossroads
+competition seed: 1108
+segment seed: 0x0f3b6ce6eb47d546
+shuffle: Shuffle { reverse_teams: false, unit_key: None, reverse_gates: false, reverse_obstacles: false }
+scripted hits: 0
+score: official
+gate 1: entrant 2, roster "Firefly" (20 units, 20 deployed), program firefly v2; picture: 18 contacts, 63 blocks, 1 gates, 14 pads, 117 firing reveals, 12 hit reports, 1 broadcasts
+  coach: 39 calls, 778 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Light mortar 108, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Firefly runner 75, Firefly runner 75; spent 998 of 1000 (unused 2), standard units 210
+gate 2: entrant 3, roster "Switchback" (9 units, 9 deployed), program switchback v2; picture: 24 contacts, 39 blocks, 1 gates, 0 pads, 107 firing reveals, 35 hit reports, 1 broadcasts
+  coach: 39 calls, 249 replacements accepted, faults {}
+  roster: Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Twin-beam runner 80; spent 988 of 1000 (unused 12), standard units 0
+gate 3: entrant 1, roster "Pharos" (9 units, 9 deployed), program pharos v4; picture: 24 contacts, 47 blocks, 1 gates, 0 pads, 101 firing reveals, 23 hit reports, 1 broadcasts
+  coach: 39 calls, 351 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Lamp 270, Keeper 270, Lamp 270; spent 990 of 1000 (unused 10), standard units 180
+ending: FiringClosed after tick 761 (762 ticks played); firing closed: tick 761; contenders: [1]; bonus: gate 1, 1000.000
+score gate 1: raw 1957.625 = H 957.625 (hit 331.000, stun 82.750, finish 337.000, cumulative 206.875) - F 0.000 - Q 0.000 + L 1000.000
+score gate 2: raw 1001.700 = H 1001.700 (hit 485.800, stun 113.500, finish 163.700, cumulative 238.700) - F 0.000 - Q 0.000 + L 0.000
+score gate 3: raw 165.375 = H 165.375 (hit 88.200, stun 22.050, finish 0.000, cumulative 55.125) - F 0.000 - Q 0.000 + L 0.000
+tally gate 1: 113 requests (refused: none); beams: 39 valid, 4 grace-invalid, 66 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 4 launched, 4 landed, 2 with a valid hit, 2 valid hits, 0 invalid; 41 hostile tags, 0 friendly hits, 12 hits received; IP removed 22.000
+  first contact 100, tags inflicted 278..761, received 344..580, eliminated -; credit by beam: 870.063 hostile, 0.000 friendly, 0.000 fouls; by lob: 87.563 hostile, 0.000 friendly, 0.000 fouls; no current contact at aim: 3 lobs (0 stale only, 1 with a current contact), 1 valid hostile hits, 27.563 hostile credit, 0.000 friendly deductions
+tally gate 2: 123 requests (refused: none); beams: 29 valid, 0 grace-invalid, 93 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 1 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 29 hostile tags, 0 friendly hits, 39 hits received; IP removed 36.000
+  first contact 97, tags inflicted 137..580, received 264..761, eliminated 761; credit by beam: 1001.700 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 3: 32 requests (refused: none); beams: 4 valid, 0 grace-invalid, 28 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 4 hostile tags, 0 friendly hits, 23 hits received; IP removed 6.000
+  first contact 100, tags inflicted 264..394, received 137..560, eliminated 481; credit by beam: 165.375 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+metrics: first contact 97; last score change 761 (0 ticks remaining after it); first elimination 481; stuns 21 (reboots/all 4/21, reboots/resolved 4/21); scoreless false, all raw zero false
+elimination gate 2: tick 761; unarmed units left 0 worth 0.000; friendly involvement false
+elimination gate 3: tick 481; unarmed units left 3 worth 90.000; friendly involvement false
+unarmed at end gate 1: 7 units worth 210.000 (no award)
+unarmed at end gate 2: 0 units worth 0.000 (no award)
+unarmed at end gate 3: 2 units worth 60.000 (no award)
+survivor gate 1: credit at the first elimination 255.700 before, 0.000 on that tick; loses on points false, tied false
+life: 20 active, 0 stunned, 18 disabled; 43 life events
+beams: 264 fired, 76 hits (72 valid), 0 fouls
+lobs: 4 launched, 0 in flight, 2 hits (2 valid)
+scoring record: 74 contributions by shot and target, 0 beam fouls (0 at no cost), unpaid 0.000
+orders: 1378 replacements (0 refused)
+random draws: 1 by 1 of 28 programs
+records: 1 draws and 1378 order replacements, not written (--records FILE writes each one, as JSON Lines)
+ticks: 762, controller calls: 22077, controller faults: 0
+final state hash: 0x38b9170423f65ead
+exact entrant 1: hostile 1323/8 combat 1323/8 bonus 0 raw 1323/8
+exact entrant 2: hostile 7661/8 combat 7661/8 bonus 1000 raw 15661/8
+exact entrant 3: hostile 10017/10 combat 10017/10 bonus 0 raw 10017/10
+
+assignment: 3,2,1
+build: 06e8b4143972
+rules: draft-12, configuration: ref-12
+scout controller: scout-2
+maths: krobots-maths-1
+segment tick limit: 6000 (ref-12)
+compute: unmetered
+random service: krobots-team-random-v1
+field: Crossroads
+competition seed: 1108
+segment seed: 0xe325617568319b7c
+shuffle: Shuffle { reverse_teams: false, unit_key: None, reverse_gates: false, reverse_obstacles: false }
+scripted hits: 0
+score: official
+gate 1: entrant 3, roster "Switchback" (9 units, 9 deployed), program switchback v2; picture: 28 contacts, 41 blocks, 1 gates, 0 pads, 146 firing reveals, 32 hit reports, 1 broadcasts
+  coach: 51 calls, 332 replacements accepted, faults {}
+  roster: Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Lookout 147, Lookout 147, Twin-beam runner 80, Twin-beam runner 80, Twin-beam runner 80; spent 988 of 1000 (unused 12), standard units 0
+gate 2: entrant 2, roster "Firefly" (20 units, 20 deployed), program firefly v2; picture: 18 contacts, 56 blocks, 1 gates, 14 pads, 150 firing reveals, 23 hit reports, 1 broadcasts
+  coach: 51 calls, 1019 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Light mortar 108, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Minimum armed 53, Firefly runner 75, Firefly runner 75; spent 998 of 1000 (unused 2), standard units 210
+gate 3: entrant 1, roster "Pharos" (9 units, 9 deployed), program pharos v4; picture: 29 contacts, 56 blocks, 1 gates, 0 pads, 130 firing reveals, 33 hit reports, 1 broadcasts
+  coach: 51 calls, 459 replacements accepted, faults {}
+  roster: XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, XS scout 30, Lamp 270, Keeper 270, Lamp 270; spent 990 of 1000 (unused 10), standard units 180
+ending: FiringClosed after tick 1004 (1005 ticks played); firing closed: tick 1004; contenders: [2]; bonus: gate 2, 1000.000
+score gate 1: raw 818.621 = H 818.621 (hit 359.171, stun 81.843, finish 188.900, cumulative 188.707) - F 0.000 - Q 0.000 + L 0.000
+score gate 2: raw 2250.366 = H 1250.366 (hit 498.529, stun 117.282, finish 356.050, cumulative 278.505) - F 0.000 - Q 0.000 + L 1000.000
+score gate 3: raw 294.113 = H 294.113 (hit 173.100, stun 43.275, finish 0.000, cumulative 77.738) - F 0.000 - Q 0.000 + L 0.000
+tally gate 1: 147 requests (refused: none); beams: 34 valid, 0 grace-invalid, 111 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 2 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 34 hostile tags, 0 friendly hits, 33 hits received; IP removed 27.000
+  first contact 115, tags inflicted 242..845, received 256..1004, eliminated 1004; credit by beam: 818.621 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 2: 151 requests (refused: none); beams: 43 valid, 3 grace-invalid, 99 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 6 launched, 6 landed, 2 with a valid hit, 2 valid hits, 1 invalid; 45 hostile tags, 0 friendly hits, 23 hits received; IP removed 33.000
+  first contact 76, tags inflicted 313..1004, received 139..845, eliminated -; credit by beam: 1153.616 hostile, 0.000 friendly, 0.000 fouls; by lob: 96.750 hostile, 0.000 friendly, 0.000 fouls; no current contact at aim: 2 lobs (0 stale only, 4 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+tally gate 3: 43 requests (refused: none); beams: 10 valid, 0 grace-invalid, 33 missed, 0 blocked (0 obstacle, 0 friendly, 0 tie), 0 edge, 0 expired; lobs: 0 launched, 0 landed, 0 with a valid hit, 0 valid hits, 0 invalid; 10 hostile tags, 0 friendly hits, 33 hits received; IP removed 14.000
+  first contact 76, tags inflicted 139..432, received 242..592, eliminated 529; credit by beam: 294.113 hostile, 0.000 friendly, 0.000 fouls; by lob: 0; no current contact at aim: 0 lobs (0 stale only, 0 with a current contact), 0 valid hostile hits, 0.000 hostile credit, 0.000 friendly deductions
+metrics: first contact 76; last score change 1004 (0 ticks remaining after it); first elimination 529; stuns 26 (reboots/all 7/26, reboots/resolved 7/26); scoreless false, all raw zero false
+elimination gate 1: tick 1004; unarmed units left 0 worth 0.000; friendly involvement false
+elimination gate 3: tick 529; unarmed units left 4 worth 105.000; friendly involvement false
+unarmed at end gate 1: 0 units worth 0.000 (no award)
+unarmed at end gate 2: 7 units worth 165.000 (no award)
+unarmed at end gate 3: 3 units worth 90.000 (no award)
+survivor gate 2: credit at the first elimination 350.314 before, 130.414 on that tick; loses on points false, tied false
+life: 16 active, 0 stunned, 22 disabled; 55 life events
+beams: 335 fired, 90 hits (87 valid), 0 fouls
+lobs: 6 launched, 0 in flight, 3 hits (2 valid)
+scoring record: 89 contributions by shot and target, 0 beam fouls (0 at no cost), unpaid 0.000
+orders: 1810 replacements (0 refused)
+random draws: 5 by 4 of 28 programs
+records: 5 draws and 1810 order replacements, not written (--records FILE writes each one, as JSON Lines)
+ticks: 1005, controller calls: 27496, controller faults: 0
+final state hash: 0xea51d0428b6f14ac
+exact entrant 1: hostile 23529/80 combat 23529/80 bonus 0 raw 23529/80
+exact entrant 2: hostile 140041/112 combat 140041/112 bonus 1000 raw 252041/112
+exact entrant 3: hostile 114607/140 combat 114607/140 bonus 0 raw 114607/140
+
+assignments: 6/6  ticks: 7726
+entrant 1: hostile 352969/160 combat 352969/160 bonus 30847/16 raw 661439/160 (4133.994 raw), placement 0.0
+entrant 2: hostile 18540103/2464 combat 18540103/2464 bonus 4000 raw 28396103/2464 (11524.392 raw), placement 2.0
+entrant 3: hostile 6493951/1540 combat 6493951/1540 bonus 0 raw 6493951/1540 (4216.851 raw), placement 1.0
