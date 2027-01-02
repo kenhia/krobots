@@ -2,14 +2,16 @@
 
 *31 December 2026 · V0, before the first test season*
 
-**The first 60 preseason games are complete.** Run `just watch-preseason`
-for four picks. Press **Space** to play each one and close the window
-to bring up the next. [Watch notes and results](../../docs/eval/preseason-01/pass-1/README.md)
-cover all six pairs and four trios on development seed 1105.
+**Three preseason passes are complete.** [See the results](../../docs/eval/preseason-01/through-3/README.md)
+of 180 games on Crossroads. Firefly led both practice tables.
+Run `just watch-switchback` to compare the same gates on 1106 and 1107
+or `just watch-preseason` for four [opening picks](../../docs/eval/preseason-01/pass-1/README.md).
+Press **Space** to play and close each window for the next game.
 
-**What changes when the empty gate fills?** Switchback beat Longwatch
-and Pharos in pairs. Both finished ahead of it every time a third team
-joined. Firefly led both tables. We have one pass of evidence so far.
+**What changes when the empty gate fills?** Switchback beat Pharos
+in all three duels and lost their comparison whenever Firefly joined.
+Gate 3 earned 33 survival bonuses in 72 pair starts and two in 72 trio
+starts. Its entrant was eliminated first in 41 trios.
 
 **Watch the two new teams.** Press **Space** to start and **G** to
 swap gates.
@@ -88,9 +90,9 @@ Longwatch won both rounds. With Hunter on the field, Switchback earned
 more combat points and Longwatch won on survival bonuses. One seed
 shows how that can happen. It cannot tell us how often.
 
-**League work, proposed.** Play the next two [scheduled passes](preseason-01.csv)
-on 1106 and 1107 using the same build. Check each pass separately.
-Review the [plan](preseason-01.md) before any further extension.
+**League work, proposed.** Complete the [rotation](preseason-01.csv)
+on 1108–1110 with the same build. Under the [plan](preseason-01.md),
+check each pass separately and revisit the gate 3 exits.
 Keep the two practice tables separate. Compare placement with combat
 and survival bonuses by gate before deciding whether the scoring
 needs adjustment (work item 5677). Managers can fix their programs

@@ -88,7 +88,9 @@ rounds, `just watch-firefly` for the swarm against Longwatch and
 `just watch-pharos` for the heavy beams against Switchback.
 The [opening preseason pass](docs/eval/preseason-01/pass-1/README.md)
 used seed 1105. Run `just watch-preseason` for four picks and
-`just check-preseason` to verify the archived pass with Python 3.10+.
+`just watch-switchback` for the same gates on 1106 and 1107.
+`just check-preseason` verifies the [first three passes](docs/eval/preseason-01/through-3/README.md)
+with Python 3.10+.
 See [the planning overview](sprints/planning/current-planning-overview.md).
 After them: iterating the viewer's
 look with Ken, per-team fog-of-war views, the inset map, and the box score
