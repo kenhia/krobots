@@ -50,12 +50,14 @@ watch-switchback:
     cargo run --release -p krobots-shell -- --seed 1106 --gates 3-1 --program1 switchback --gate1 Switchback --program2 longwatch --gate2 Longwatch --speed 2 --paused
     just watch-round 1107 1-3
 
-# Verify the three preseason passes and collector without playing any games (Python 3.10+)
+# Verify all six preseason passes and the collector without playing games (Python 3.10+)
 check-preseason python="":
     @py="{{python}}"; \
     if [ -z "$py" ]; then py="$(uv python find --offline 2>/dev/null || command -v python3 || command -v python)"; fi; \
     "$py" -B -m unittest discover -s tools -v && \
-    "$py" -B tools/preseason_audit.py
+    "$py" -B tools/preseason_audit.py && \
+    "$py" -B tools/gate_pressure.py && \
+    "$py" -B tools/field_comparison.py
 
 # Remake the viewer screenshots in docs/viewer (see its README)
 shots:

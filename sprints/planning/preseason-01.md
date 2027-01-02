@@ -6,7 +6,9 @@ Check the first 60 games before continuing. A second set of three
 would complete the rotation if the records and versions allow it.
 **[Ken]** Play the [opening pass](../../docs/eval/preseason-01/pass-1/README.md)
 and then two more on the same build. [Three passes](../../docs/eval/preseason-01/through-3/README.md)
-are complete. We stopped at 180 games. The second set remains conditional.
+passed verification. **[Ken]** Finish the rotation with the same teams
+and build. [All 360 games](../../docs/eval/preseason-01/through-6/README.md)
+are complete. The field diagnostics are separate.
 The results are for practice and contribute nothing to season standings.
 
 **What changes when someone fills the empty gate?** Take Switchback

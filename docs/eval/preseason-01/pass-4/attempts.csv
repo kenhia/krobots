@@ -1,0 +1,14 @@
+fixture,assignment,workers,exit,stderr_bytes,games,ticks,ms,arguments
+LS,,3,0,0,6,5709,1219,round --seed 1108 --team 1:switchback@Switchback --team 2:longwatch@Longwatch --jobs 3
+FP,,3,0,0,6,6550,4674,round --seed 1108 --team 1:pharos@Pharos --team 2:firefly@Firefly --jobs 3
+LF,,3,0,0,6,5834,4167,round --seed 1108 --team 1:firefly@Firefly --team 2:longwatch@Longwatch --jobs 3
+SP,,3,0,0,6,5034,3431,round --seed 1108 --team 1:pharos@Pharos --team 2:switchback@Switchback --jobs 3
+LP,,3,0,0,6,7685,3101,round --seed 1108 --team 1:longwatch@Longwatch --team 2:pharos@Pharos --jobs 3
+SF,,3,0,0,6,4263,3126,round --seed 1108 --team 1:firefly@Firefly --team 2:switchback@Switchback --jobs 3
+LSF,,3,0,0,6,7063,5118,round --seed 1108 --team 1:firefly@Firefly --team 2:switchback@Switchback --team 3:longwatch@Longwatch --jobs 3
+LSP,,3,0,0,6,7963,3191,round --seed 1108 --team 1:switchback@Switchback --team 2:longwatch@Longwatch --team 3:pharos@Pharos --jobs 3
+LFP,,3,0,0,6,12061,7494,round --seed 1108 --team 1:longwatch@Longwatch --team 2:pharos@Pharos --team 3:firefly@Firefly --jobs 3
+SFP,,3,0,0,6,7726,6268,round --seed 1108 --team 1:pharos@Pharos --team 2:firefly@Firefly --team 3:switchback@Switchback --jobs 3
+LS,"3,1",1,0,0,1,1066,469,"round --seed 1108 --team 1:switchback@Switchback --team 2:longwatch@Longwatch --assignment 3,1 --records .scratch/020/pass-4/replay-LS.jsonl"
+SP,"2,3",1,0,0,1,824,735,"round --seed 1108 --team 1:pharos@Pharos --team 2:switchback@Switchback --assignment 2,3 --records .scratch/020/pass-4/replay-SP.jsonl"
+LSP,"3,1,2",1,0,0,1,1319,1369,"round --seed 1108 --team 1:switchback@Switchback --team 2:longwatch@Longwatch --team 3:pharos@Pharos --assignment 3,1,2 --records .scratch/020/pass-4/replay-LSP.jsonl"

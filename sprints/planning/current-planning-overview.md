@@ -1,17 +1,18 @@
 # Where krobots stands
 
-*31 December 2026 · V0, before the first test season*
+*1 January 2027 · V0, before the first test season*
 
-**Three preseason passes are complete.** [See the results](../../docs/eval/preseason-01/through-3/README.md)
-of 180 games on Crossroads. Firefly led both practice tables.
+**The first preseason is complete.** [See the results](../../docs/eval/preseason-01/through-6/README.md)
+of 360 games on Crossroads. Firefly swept the duels and led the trios.
 Run `just watch-switchback` to compare the same gates on 1106 and 1107
 or `just watch-preseason` for four [opening picks](../../docs/eval/preseason-01/pass-1/README.md).
 Press **Space** to play and close each window for the next game.
 
-**What changes when the empty gate fills?** Switchback beat Pharos
-in all three duels and lost their comparison whenever Firefly joined.
-Gate 3 earned 33 survival bonuses in 72 pair starts and two in 72 trio
-starts. Its entrant was eliminated first in 41 trios.
+**Why did gate 3 struggle?** Every trio's first hit on an armed
+robot involved gate 3. That gate earned seven of 144 possible bonuses.
+Removing all obstacles left it at seven. Changing the starting triangle
+on open ground raised it to 60 and left Switchback without a single
+bonus from any gate. The layout matters. We haven't settled on a fix.
 
 **Watch the two new teams.** Press **Space** to start and **G** to
 swap gates.
@@ -90,17 +91,15 @@ Longwatch won both rounds. With Hunter on the field, Switchback earned
 more combat points and Longwatch won on survival bonuses. One seed
 shows how that can happen. It cannot tell us how often.
 
-**League work, proposed.** Complete the [rotation](preseason-01.csv)
-on 1108–1110 with the same build. Under the [plan](preseason-01.md),
-check each pass separately and revisit the gate 3 exits.
-Keep the two practice tables separate. Compare placement with combat
-and survival bonuses by gate before deciding whether the scoring
-needs adjustment (work item 5677). Managers can fix their programs
-between matches. Preseason results never count toward season standings.
+**League work, proposed.** Test smaller changes to starting positions
+before adjusting the field or the survival bonus (work item 5677).
+Compare the effect on each team as well as each gate. Preseason
+results never count toward season standings.
 
-**Viewer work, separate session.** Compare [unit designs](../../docs/unit-study/README.md)
-in motion on the same development games. Then explore each team's
-fog-of-war view, an inset map and a baseball-style box score.
+**Viewer work, separate session.** The viewer branch has team views,
+an inset map and a two-roster box score. The [interface decision](../../docs/box-score-contract.md)
+puts the shared scorecard, timeline and JSONL reader and writer in the
+runner. The viewer owns presentation. Implementation is next.
 
 ## How the council is running the trial
 

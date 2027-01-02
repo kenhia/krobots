@@ -3,6 +3,7 @@ import argparse
 import csv
 import io
 from collections import Counter, defaultdict
+from fractions import Fraction
 from statistics import mean
 from pathlib import Path
 
@@ -94,7 +95,7 @@ def by_id(rows):
     for (fixture, team, entrant), group in sorted(groups.items()):
         yield dict(fixture=fixture, team=team, entrant=entrant, rounds=len(group),
                    seeds=" ".join(str(r["seed"]) for r in group),
-                   mean_points=mean(r["points"] for r in group),
+                   mean_points=mean(Fraction(r["points"]) for r in group),
                    mean_raw_margin=mean(r["raw_margin"] for r in group))
 
 
@@ -157,4 +158,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, help="write exact CSV tables")
     args = parser.parse_args()
-    audit([1, 2, 3], args.out)
+    if not args.out:
+        audit([1, 2, 3], None)
+    audit(list(range(1, 7)), args.out)

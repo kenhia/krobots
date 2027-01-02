@@ -135,7 +135,10 @@ The fuller version of this plan, with what each step has to prove, is
   5727, work item 5726). All ten rounds verified on 1105.
 - **Sprint 019, [three passes](../019-preseason-three-passes.md)** (proposal
   5729, work item 5728). The same build completed 1106 and 1107.
-  Review survival from gate 3 before changing scoring or the field.
+- **Sprint 020, [six passes and gate 3](../020-preseason-gate-three.md)**
+  (proposal 5734, work item 5733). Completed all 360 scheduled games
+  and compared three diagnostic layouts. See the separate
+  [box score interface decision](../../docs/box-score-contract.md).
 - **Next, iterate the look with Ken, the rest of the
   viewer, and the box score** (step 4's remainder and step 5). Unit shapes first (work item 5694, docs/look.md,
   docs/unit-study/), then per-team fog-of-war views and the inset map; the
@@ -161,8 +164,8 @@ V0, the pre-league build. Roughly one sprint each, in this order:
    ground truth, plain shapes) in sprint 004.
 5. Box score, first pass. Expect this one to repeat.
 6. ~~League round runner~~ completed in sprint 014.
-7. Continue the first preseason with Longwatch, Switchback, Firefly and
-   Pharos. Look at the survival bonus and gate effects
+7. First preseason complete with Longwatch, Switchback, Firefly and
+   Pharos. Review the survival bonus and gate effects
    (work item 5677). Other ideas for later include ambush and hiding.
 8. First council review of play.
 
